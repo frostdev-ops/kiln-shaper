@@ -20,7 +20,10 @@ internal static class KernelSlabs
     public static async Task<KernelPlan> Plan(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, CellBox readBox,
         Func<SCellVolume> volumeOf)
     {
+        var share = EditShare.Of(ctx);
+        using var planning = share?.Plan(ctx.Caller.Player);
         int slabs = call.Slices && bounds.Count >= MinCells && bounds.SizeZ >= 2 ? Math.Min(ctx.Parallelism, 2) : 1;
+        if (ctx.PreviewOnly && share?.OthersPlan(ctx.Caller.Player) == true) slabs = 1;
         if (slabs < 2)
             return await ctx.OffTick("shaper.plan", cancel =>
             {

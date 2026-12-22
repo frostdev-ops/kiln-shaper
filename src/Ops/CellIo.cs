@@ -76,6 +76,7 @@ public static class CellIo
             {
                 await ctx.NextTick();
                 ctx.Cancel.ThrowIfCancellationRequested();
+                budget = BudgetMs(ctx);
                 tick.Restart();
             }
             if (world.ReadInto(part, cells.AsSpan(checked((int)offset), checked((int)part.Count)))) continue;
@@ -289,8 +290,13 @@ public static class CellIo
 
     private static int FloorDiv(int v, int edge) => (int)Math.Floor(v / (double)edge);
 
-    /// <summary>The time one edit may spend per tick (<see cref="ShaperServerSettings.EditMsPerTick"/>).</summary>
-    public static double BudgetMs(OperationContext ctx) => Math.Clamp(ctx.Services?.Settings.EditMsPerTick ?? 2.0, 0.25, 50);
+    /// <summary>The time this edit may spend of this tick: <see cref="ShaperServerSettings.EditMsPerTick"/>, less when many
+    /// players edit at once (<see cref="EditShare"/>). Ask again every tick.</summary>
+    public static double BudgetMs(OperationContext ctx)
+    {
+        double full = Math.Clamp(ctx.Services?.Settings.EditMsPerTick ?? 2.0, 0.25, 50);
+        return EditShare.Of(ctx)?.Take(ctx.Caller.Player, full, Environment.TickCount64) ?? full;
+    }
 
     /// <summary>The most object calls one edit makes per tick (<see cref="ShaperServerSettings.EditObjectsPerTick"/>).</summary>
     public static int ObjectsPerTick(OperationContext ctx) => Math.Clamp(ctx.Services?.Settings.EditObjectsPerTick ?? 64, 1, 4096);
@@ -300,7 +306,7 @@ public static class CellIo
     /// <remarks><paramref name="throwOnCancel"/> false: a cancel only ends the wait (the caller checks for it itself).</remarks>
     public sealed class Pacer(OperationContext ctx, int perTick, bool throwOnCancel = true)
     {
-        private readonly double budget = BudgetMs(ctx);
+        private double budget = BudgetMs(ctx);
         private readonly Stopwatch watch = Stopwatch.StartNew();
         private int n;
 
@@ -314,6 +320,7 @@ public static class CellIo
             {
                 await ctx.NextTick();
                 if (throwOnCancel) ctx.Cancel.ThrowIfCancellationRequested();
+                budget = BudgetMs(ctx);
                 watch.Restart();
                 n = 0;
             }
@@ -422,7 +429,7 @@ public static class CellIo
                 ctx.Services?.Log($"Kiln Shaper: a canceled edit's undo entry couldn't close at once ({e.Message}); it closes on its next step.");
             }
         });
-        double budget = BudgetMs(ctx);
+        double budget;
         int perTick = Math.Max(0, ctx.Services?.Settings.EditChunksPerTick ?? 0);
         var watch = new Stopwatch();
         int ticks = 0;
@@ -496,6 +503,7 @@ public static class CellIo
                     while (!Stopped())
                     {
                         if (ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
+                        budget = BudgetMs(ctx);
                         watch.Restart();
                         int applied = 0;
                         bool stalled = false;
@@ -564,6 +572,7 @@ public static class CellIo
                 while (objects?.Failure is null && next < chunks.Count && !Stopped())
                 {
                     if (ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
+                    budget = BudgetMs(ctx);
                     watch.Restart();
                     int written = 0;
                     while (next < chunks.Count && !Stopped() && (written == 0 || (watch.Elapsed.TotalMilliseconds < budget && (perTick == 0 || written < perTick))))
