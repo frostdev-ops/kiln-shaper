@@ -351,17 +351,55 @@ public sealed class ProtectScopeTests
         Assert.Equal(RefusalCode.OutsideOwnBases, r.Code);
     }
 
+    /// <summary>One line of cells along z = 0 in a box 20 cells deep.</summary>
+    private static CountingSelection Line => new(new CellBox(0, 0, 0, 40, 4, 20), p => p.Z == 0);
+
     [Theory]
-    [InlineData(2, false, true)]
-    [InlineData(3, true, false)]
-    public void The_border_counts_for_reaching_and_for_covering(int border, bool reachesZ3, bool coveredByZ0To2)
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void The_border_counts_for_what_is_near_not_for_the_cells_an_edit_writes(int border, bool reachesZ3)
     {
-        // One line of cells along z = 0 in a box 20 cells deep: an edit with a border reaches that far past it.
-        var line = new CountingSelection(new CellBox(0, 0, 0, 40, 4, 20), p => p.Z == 0);
-        var reach = FootprintReach.For(OperationFootprint.Of(line) with { Scope = new FootprintScope(line, border) })!;
-        Assert.Equal(reachesZ3, reach.Reaches(new CellBox(0, 0, 3, 40, 4, 1)));
-        Assert.Equal(coveredByZ0To2, reach.Covered([new CellBox(0, 0, 0, 40, 4, 3)]));
-        Assert.False(reach.Covered([new CellBox(0, 0, 0, 40, 4, 1)]));
+        static CellBox Row(int z, int width = 40) => new(0, 0, z, width, 4, 1);
+        var footprint = OperationFootprint.Of(Line) with { Scope = new FootprintScope(Line, border) };
+        var reach = FootprintReach.For(footprint)!;
+        Assert.Equal(reachesZ3, reach.Reaches(Row(3)));
+        Assert.True(reach.Reaches(Row(0), written: true));
+        Assert.False(reach.Reaches(Row(1), written: true));
+        Assert.True(reach.Covered([Row(0)]));
+        Assert.False(reach.Covered([Row(0, width: 39)]));
+        var water = FootprintReach.For(footprint, sides: 1)!; // counts the cell beside it, and no more
+        Assert.True(water.Reaches(Row(1), written: true));
+        Assert.False(water.Reaches(Row(2), written: true));
+    }
+
+    [Fact]
+    public void A_shape_goes_as_near_to_a_base_as_a_box_does()
+    {
+        var op = Shaped();
+        perms.Grant(Ada, ShaperNodes.Bases);
+        foreach (ISelection s in new ISelection[] { Line, new CuboidSelection(new CellBox(0, 0, 0, 40, 4, 1)) })
+        {
+            Select(Ada, s);
+            guard.Found("Bob's base", new CellBox(0, 0, 2, 40, 4, 10), mine: false); // one free row
+            var r = Run(Ada);
+            Assert.True(r.Ok, r.Text);
+            guard.Bases.Clear();
+            guard.Found("Bob's base", new CellBox(0, 0, 1, 40, 4, 10), mine: false); // it touches the base
+            r = Run(Ada);
+            Assert.Equal((RefusalCode.Base, "You can't build in Bob's base."), (r.Code, r.Text));
+            guard.Bases.Clear();
+        }
+
+        // Own bases only: up to the last row of one's own base, on every side.
+        settings.Find("builder")!.OwnBasesOnly = true;
+        Select(Ada, Line);
+        guard.Found("Ada's base", new CellBox(0, 0, 0, 40, 4, 1), mine: true);
+        var own = Run(Ada);
+        Assert.True(own.Ok, own.Text);
+        Assert.True(op.Last!.Edit.InBases);
+        guard.Bases.Clear();
+        guard.Found("Ada's base", new CellBox(0, 0, 0, 40, 3, 1), mine: true);
+        Assert.Equal(RefusalCode.OutsideOwnBases, Run(Ada).Code);
     }
 
     [Fact]

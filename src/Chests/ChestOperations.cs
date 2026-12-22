@@ -93,8 +93,8 @@ public abstract class ChestOperationBase(IChestBackend backend) : IShaperOperati
         return true;
     }
 
-    /// <summary>Whether a non-admin may see or jump to this chest: the same base and own-bases rules as an edit of it.
-    /// Fails closed without the server's guard.</summary>
+    /// <summary>Whether a non-admin may see or jump to this chest: the same base and own-bases rules as for copying there, so one that
+    /// stands right beside a base is listed. Fails closed without the server's guard.</summary>
     protected static bool MayReach(OperationContext context, ChestTarget target)
     {
         if (context.Grant.Admin) return true;
@@ -137,7 +137,9 @@ public sealed class ChestOperation : ChestOperationBase
                 : RequestPipeline.InTheWay(context.Grant, context.Caller.FromCommand, context.Language, zone);
             return OperationFootprint.None;
         }
-        return new(box, 1) { Objects = [new(prepared.At, Taken: false)] };
+        // Kiln's base check counts half a metre under a new object too.
+        int under = context.World.CellOf(prepared.At with { Y = prepared.At.Y - .5 }).Y;
+        return new(box with { Y = under, SizeY = box.End.Y - under }, 1) { Objects = [new(prepared.At, Taken: false)] };
     }
 
     private const string PreviewKey = "m6.chests.preview";

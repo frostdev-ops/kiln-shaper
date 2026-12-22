@@ -94,8 +94,9 @@ public sealed class FootprintReach
     internal static CellBox Beside(CellBox b, int sides) => sides == 0 || b.IsEmpty ? b
         : new(b.X - sides, b.Y, b.Z - sides, b.SizeX + 2 * sides, b.SizeY, b.SizeZ + 2 * sides);
 
-    /// <summary>Whether any reached cell lies in <paramref name="area"/> (true when the budget runs out).</summary>
-    public bool Reaches(CellBox area)
+    /// <summary>Whether any reached cell lies in <paramref name="area"/> (true when the budget runs out). <paramref name="written"/>:
+    /// without the border, which an edit only reads. For a base, whose area has the row that touches it already.</summary>
+    public bool Reaches(CellBox area, bool written = false)
     {
         if (Intersect(area, box) is not { } clip) return false;
         // protect-review: the boxes of objects the edit takes are tests too (one each), so many protected objects or base
@@ -108,7 +109,7 @@ public sealed class FootprintReach
         }
         if (Intersect(Beside(clip, sides), bounds) is not { } inside) return false;
         // A selected cell within the border of the part inside the bounds reaches it.
-        var search = Intersect(Grow(inside, border), bounds)!.Value;
+        var search = Intersect(Grow(inside, written ? 0 : border), bounds)!.Value;
         if (selection is ChangedCells changed)
         {
             // A look a column: a base is as wide as the hill it stands on, and its box as tall.
@@ -176,12 +177,12 @@ public sealed class FootprintReach
     /// <summary>Whether the edit reaches <paramref name="o"/>'s body (<see cref="BodyCells"/>).</summary>
     public bool Reaches(GuardedObject o, IShaperWorld world) => Reaches(BodyCells(o, world));
 
-    /// <summary>Whether <paramref name="areas"/> together cover every reached cell: no reached cell lies in the part of the
-    /// box they leave uncovered. Out of budget: not covered.</summary>
+    /// <summary>Whether <paramref name="areas"/> together cover every cell the edit writes: none lies in the part of the box they
+    /// leave uncovered. Out of budget: not covered.</summary>
     public bool Covered(IReadOnlyList<CellBox> areas)
     {
         foreach (var piece in RequestPipeline.Uncovered(box, areas))
-            if (Reaches(piece)) return false;
+            if (Reaches(piece, written: true)) return false;
         return true;
     }
 

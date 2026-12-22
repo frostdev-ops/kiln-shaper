@@ -38,7 +38,7 @@ We went through every part of Shaper for this version. These are the things you 
 - A protected zone also stops a new loot chest and releasing a kept area, however small the zone is. Undo and redo of objects, water and loot chests follow the zones too.
 - Undo and redo follow the same rules as every other change: other players' bases, own bases only, and protected Flame Altars and chests. A step that isn't allowed stays in your history.
 - Copying a build in a base, or saving it as a Blueprint, now needs the same right as changing it. Admins copy anywhere.
-- Building in the row of blocks right beside a base works when you may build in that base. Beside someone else's base the preview already says no and names the base; before, it looked fine and Enter was refused.
+- Building in the row of blocks right beside a base works when you may build in that base. Beside someone else's base the preview already says no and names the base; before, it looked fine and Enter was refused. Water keeps one more row away from it.
 - Brushes, Make path, Fill hole and round areas are checked only where they reach, not in the whole box around them. A full chest in a cellar under the path, or a Flame Altar, a zone or someone's base beside it, no longer stops them.
 - A change that is partly inside a protected area says so instead of "done". Replace into Water does too.
 - A chest whose contents can't be checked counts as protected.

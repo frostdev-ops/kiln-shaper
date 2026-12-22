@@ -99,6 +99,7 @@ public sealed class WaterTests
     /// <summary>drain-order review: where <see cref="FakeWater.Calls"/> stood at each server tick.</summary>
     private readonly List<int> tickMarks = [];
     private uint nextId = 1;
+    private long later;
 
     private RequestPipeline Pipe()
     {
@@ -109,7 +110,7 @@ public sealed class WaterTests
         ShaperStubs.RegisterMissing(registry);
         perms.Grant(Root, ShaperNodes.Admin);
         perms.Grant(Ada, ShaperNodes.Use);
-        return pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), replies,
+        return pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), replies, () => Environment.TickCount64 + later,
             nextTick: async () => { tickMarks.Add(water.Calls.Count); await Task.Yield(); });
     }
 
@@ -356,6 +357,41 @@ public sealed class WaterTests
         await Select(Ada, "10,0,10", "20,0,20");
         Assert.Equal(RefusalCode.TooLarge, (await Run(Ada, "set", "water")).Code);
         Assert.Empty(water.Begins);
+    }
+
+    /// <summary>Kiln asks about the columns around the water too: when it pours, and before it takes a pour or a drain back.</summary>
+    [Theory]
+    [InlineData("set", "water")]
+    [InlineData("drain")]
+    public async Task Water_keeps_one_more_row_away_from_another_players_base(params string[] line)
+    {
+        perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.WaterDrain, ShaperNodes.Bases);
+        guard.WaterSides = 1;
+        await Select(Ada, "0,0,0", "1,0,1");
+        async Task Both(bool goes, CellBox home, bool mine = false)
+        {
+            guard.Bases.Clear();
+            guard.Found("Bo's base", home, mine);
+            water.Begins.Clear();
+            foreach (var flags in new[] { RequestFlags.Preview, RequestFlags.None })
+            {
+                later += 1_000; // not too fast
+                var r = await Send(Ada, flags, line[0], line[1..]);
+                Assert.True(goes ? r.Ok : r.Code == RefusalCode.Base && r.Text == "You can't build in Bo's base.", $"{home} {flags}: {r.Code} {r.Text}");
+            }
+            Assert.Equal(goes ? 1 : 0, water.Begins.Count);
+        }
+        foreach (int free in new[] { 0, 1, 2 }) // rows between the water and the base
+        {
+            await Both(free > 1, new CellBox(2 + free, 0, 0, 8, 8, 8));
+            await Both(free > 1, new CellBox(-8 - free, 0, 0, 8, 8, 8));
+            await Both(free > 1, new CellBox(0, 0, 2 + free, 8, 8, 8));
+            await Both(free > 1, new CellBox(0, 0, -8 - free, 8, 8, 8));
+            await Both(free > 0, new CellBox(0, 1 + free, 0, 8, 8, 8)); // above and below it only touches
+            await Both(free > 0, new CellBox(0, -8 - free, 0, 8, 8, 8));
+        }
+        await Both(true, new CellBox(3, 0, 0, 8, 8, 8), mine: true);
+        await Both(true, new CellBox(0, 0, 0, 8, 8, 8), mine: true);
     }
 
     [Fact]

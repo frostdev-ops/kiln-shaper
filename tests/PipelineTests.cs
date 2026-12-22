@@ -298,6 +298,73 @@ public sealed class PipelineTests
         Assert.False(TouchedBase.MayBuildIn(guard, Ada, default));
     }
 
+    [Fact]
+    public void Water_gets_no_yes_for_a_base_inside_another_or_unknown_to_the_guard()
+    {
+        CellBox ada = new(0, 0, 0, 20, 20, 20);
+        guard.Found("Ada's base", ada, mine: true);
+        Assert.True(TouchedBase.MayBuildIn(guard, Ada, ada));
+        Assert.True(TouchedBase.MayBuildIn(guard, Ada, new CellBox(2, 2, 2, 9, 9, 9))); // one altar of several
+        Assert.True(TouchedBase.MayBuildIn(guard, Ada, new CellBox(19, 19, 19, 1, 1, 1)));
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, new CellBox(8, 0, 0, 20, 20, 20))); // a base the guard doesn't know, half in Ada's
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, new CellBox(20, 0, 0, 1, 1, 1)));
+
+        CellBox small = new(8, 8, 8, 4, 4, 4), over = new(8, 0, 0, 20, 20, 20);
+        guard.Found("Bob's hut", small, mine: false); // in the middle of Ada's
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, small));
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, ada));
+        guard.Bases.RemoveAt(1);
+        guard.Found("Bob's base", over, mine: false); // half over Ada's
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, over));
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, ada));
+    }
+
+    [Theory]
+    [InlineData(-1, 4, 4)]
+    [InlineData(10, 4, 4)]
+    [InlineData(4, -1, 4)]
+    [InlineData(4, 10, 4)]
+    [InlineData(4, 4, -1)]
+    [InlineData(4, 4, 10)]
+    [InlineData(10, 10, 10)] // only a corner touches
+    public void The_row_beside_a_base_says_the_same_in_the_preview_and_on_Enter_on_every_side(int x, int y, int z)
+    {
+        CellBox home = new(0, 0, 0, 10, 10, 10);
+        var op = new TestOp("fill", Fill) { Previews = true };
+        registry.Register(op);
+        void Both(EntityId who, RefusalCode code, string? text = null)
+        {
+            foreach (var flags in new[] { RequestFlags.Preview, RequestFlags.None })
+            {
+                var r = Run(who, Req("fill", flags));
+                Assert.Equal(code, r.Code);
+                if (text is not null) Assert.Contains(text, r.Text);
+                if (r.Ok) Assert.Equal(guard.Bases.Count > 0, op.Last!.Edit.InBases);
+            }
+        }
+        Select(Ada, x, y, z, 1, 1, 1);
+        Select(Root, x, y, z, 1, 1, 1);
+        guard.Found("Bob's base", home, mine: false);
+        Both(Ada, RefusalCode.Base, "Bob's base");
+        Both(Root, RefusalCode.None);
+        perms.Grant(Ada, ShaperNodes.Bases);
+        Both(Ada, RefusalCode.Base, "You can't build in Bob's base.");
+        guard.Bases.Clear();
+        guard.Found("Ada's base", home, mine: true);
+        Both(Ada, RefusalCode.None);
+        perms.Nodes[Ada.Value].Remove(ShaperNodes.Bases);
+        Both(Ada, RefusalCode.Base, "Ada's base");
+
+        // One cell farther out nothing touches it.
+        guard.Bases.Clear();
+        static int Out(int c) => c < 0 ? c - 1 : c >= 10 ? c + 1 : c;
+        Select(Ada, Out(x), Out(y), Out(z), 1, 1, 1);
+        guard.Found("Bob's base", home, mine: false);
+        var free = Run(Ada, Req("fill"));
+        Assert.True(free.Ok, free.Text);
+        Assert.False(op.Last!.Edit.InBases);
+    }
+
     [Theory]
     [InlineData(0, 0, 0, 4, 4, 4, true)]
     [InlineData(0, 0, 0, 5, 4, 4, false)]

@@ -311,7 +311,7 @@ public interface IWorldGuard
     /// included where Kiln counts one, or null. An undo asks <see cref="ZoneDenyingObject"/>: Kiln itself asks nothing then.</summary>
     string? ZoneDenyingPlacing(EntityId player, WorldPosition at, string? language) => ZoneDenyingObject(player, at, taking: false, language);
 
-    /// <summary>How many cells beside water poured or drained have to be free of zones too.</summary>
+    /// <summary>How many cells beside water poured or drained have to be free of zones and other players' bases too.</summary>
     int WaterSides => 0;
 }
 
@@ -329,15 +329,16 @@ public sealed record TouchedBase(string Name, CellBox Area, bool MayBuild, strin
     /// <summary>Whether <paramref name="box"/> reaches into the base, not only up to it.</summary>
     public bool Holds(CellBox box) => Selections.BoxMath.Overlaps(Inside, box);
 
-    /// <summary>Whether <paramref name="player"/> may build in the base whose cells are <paramref name="inside"/>. Another one that
-    /// touches it has no say; a base the guard doesn't know is refused.</summary>
+    /// <summary>Whether <paramref name="player"/> may build in the base whose cells are <paramref name="inside"/> (one altar's; the
+    /// guard's base can have several). Another one that touches it has no say, one that holds its middle does; a base the guard
+    /// doesn't know is refused.</summary>
     public static bool MayBuildIn(IWorldGuard guard, EntityId player, CellBox inside)
     {
         ArgumentNullException.ThrowIfNull(guard);
         if (inside.IsEmpty) return false;
         var middle = new CellPos(inside.X + inside.SizeX / 2, inside.Y + inside.SizeY / 2, inside.Z + inside.SizeZ / 2);
         var here = guard.BasesTouching(player, inside).Where(b => b.Inside.Contains(middle)).ToArray();
-        return here.Length > 0 && here.All(b => b.MayBuild);
+        return here.Any(b => KeptAreas.Inside(inside, b.Area)) && here.All(b => b.MayBuild);
     }
 }
 

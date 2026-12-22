@@ -79,11 +79,11 @@ public readonly record struct OperationFootprint(CellBox? Box, long Cells)
 /// <param name="Taken">The edit takes the object that was there (false: it places one).</param>
 public readonly record struct ObjectPlace(WorldPosition At, bool Taken);
 
-/// <summary>protect-scope: the cells an edit on a shaped selection can change: the selection's cells grown by
-/// <paramref name="Border"/> on every side and kept inside the selection's bounds, plus <paramref name="Extra"/> (the boxes
-/// of objects the edit takes, which may lie past the bounds).</summary>
+/// <summary>protect-scope: the cells an edit on a shaped selection is checked by. It changes only the selection's own, and bases go by
+/// those. Zones and protected objects count from <paramref name="Border"/> cells around them on (inside the selection's bounds).
+/// <paramref name="Extra"/>: the boxes of objects the edit takes, which may lie past the bounds.</summary>
 /// <param name="Selection">The selection the edit acts on, or the cells its finished plan changes (<see cref="Ops.ChangedCells"/>).</param>
-/// <param name="Border">Cells around the selection the edit may also change (a kernel's read border).</param>
+/// <param name="Border">Cells around the selection the edit reads.</param>
 /// <param name="Extra">More boxes the edit reaches, or null.</param>
 public sealed record FootprintScope(ISelection Selection, int Border, IReadOnlyList<CellBox>? Extra = null);
 

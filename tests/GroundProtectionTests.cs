@@ -88,7 +88,7 @@ public sealed class GroundProtectionTests
     }
 
     private void Base(int y, int height, bool own = false, int width = 12) =>
-        guard.Bases.Add(new TouchedBase("Bob's base", new CellBox(0, y, 0, width, height, 12), own, own ? "" : "You can't build in Bob's base."));
+        guard.Found("Bob's base", new CellBox(0, y, 0, width, height, 12), own);
 
     private void Refused(RefusalCode code, OperationOutcome r)
     {
@@ -258,7 +258,7 @@ public sealed class GroundProtectionTests
             }
             var area = new CellBox(random.Next(0, 10), random.Next(2, 34), random.Next(0, 10), 2, 3, 2);
             int around = 1;
-            if (round % 3 == 0) f.guard.Bases.Add(new TouchedBase("Bob's base", area, false, "You can't build in Bob's base."));
+            if (round % 3 == 0) f.guard.Found("Bob's base", area, mine: false);
             else if (round % 3 == 1) f.guard.Zones.Add(("The zone \"Lawn\"", area));
             else
             {

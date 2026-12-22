@@ -121,6 +121,25 @@ public sealed class ChestsPipelineTests
         Assert.True((await pipeline.Submit(caller, new(8, "chest-get", null, new ShaperArgs().Set("chest", 42), RequestFlags.None))).Ok);
     }
 
+    [Theory]
+    [InlineData(2, false)] // half a metre under the chest's foot: Kiln still counts that
+    [InlineData(1, true)]
+    public async Task A_new_chest_right_over_another_players_base_is_refused_in_the_preview_too(int top, bool goes)
+    {
+        Allow();
+        permissions.Grant(player, ShaperNodes.Bases);
+        guard.Found("Bob's base", new CellBox(-10, -10, -10, 30, top + 11, 30), mine: false);
+        var args = new ChestDraft { Look = "box", Loot = "supplies" }.ToArgs().Set("action", "place").Set("x", 1d).Set("y", 2d).Set("z", 3d);
+        uint id = 20;
+        foreach (var flags in new[] { RequestFlags.Preview, RequestFlags.None })
+        {
+            var r = await pipeline.Submit(new(player, "Builder"), new(id++, "chest", null, args, flags, 123));
+            Assert.Equal(goes ? RefusalCode.None : RefusalCode.Base, r.Code);
+        }
+        Assert.Equal(goes ? 1 : 0, backend.Placements);
+        Assert.True((await Apply()).Ok); // one that stands there already takes its loot: it isn't in the base
+    }
+
     [Fact]
     public async Task Opening_the_tab_and_searching_does_not_use_up_a_limited_players_edit_budget()
     {

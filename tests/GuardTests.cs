@@ -270,6 +270,33 @@ public sealed class GuardTests
     }
 
     [Fact]
+    public void A_base_a_hair_off_the_cells_lines_still_counts_the_row_beside_it()
+    {
+        var origin = new WorldPosition(-100, 0, 10);
+        CellBox Of(double low, double high, bool touching) => KilnGuardSource.CellsOf(new(low - 100, low, low + 10), new(high - 100, high, high + 10), origin, 0.5, touching);
+        // Its box comes in floats: up to half a millimetre off, thousands of metres from the origin.
+        Assert.Equal(new CellBox(7080, 7080, 7080, 82, 82, 82), Of(3540.5002, 3580.4998, touching: true));
+        Assert.Equal(new CellBox(7081, 7081, 7081, 80, 80, 80), Of(3540.5002, 3580.4998, touching: false));
+        Assert.Equal(new CellBox(7080, 7080, 7080, 82, 82, 82), Of(3540.4998, 3580.5002, touching: true));
+        // West, south or below of the origin.
+        Assert.Equal(new CellBox(-7, -7, -7, 6, 6, 6), Of(-3, -1, touching: true));
+        Assert.Equal(new CellBox(-6, -6, -6, 4, 4, 4), Of(-3, -1, touching: false));
+        // Without any size it is still a cell.
+        Assert.Equal(new CellBox(-3, -3, -3, 1, 1, 1), Of(-1.2, -1.2, touching: false));
+        var random = new Random(6);
+        for (int i = 0; i < 500; i++)
+        {
+            double low = random.Next(-60, 60) / 4.0 + (random.NextDouble() - .5) / 1000, high = low + random.Next(0, 40) / 4.0 + (random.NextDouble() - .5) / 1000;
+            if (high < low) high = low;
+            var touch = Of(low, high, touching: true);
+            var inside = Of(low, high, touching: false);
+            Assert.True(KeptAreas.Inside(inside, touch), $"{low} to {high}: {inside} in {touch}");
+            for (int c = touch.X - 3; c < touch.X + touch.SizeX + 3; c++)
+                if (c * .5 <= high && c * .5 + .5 >= low) Assert.InRange(c, touch.X, touch.X + touch.SizeX - 1);
+        }
+    }
+
+    [Fact]
     public void A_zone_stops_an_edit_that_reaches_into_it_and_is_named()
     {
         Assert.Null(Zone());

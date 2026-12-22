@@ -76,7 +76,7 @@ public sealed class PlannedProtectionTests
         }));
     }
 
-    private void Base(CellBox area) => guard.Bases.Add(new TouchedBase("Bob's base", area, false, "You can't build in Bob's base."));
+    private void Base(CellBox area) => guard.Found("Bob's base", area, mine: false);
 
     private void Refused(RefusalCode code, OperationOutcome r)
     {
@@ -302,7 +302,11 @@ public sealed class PlannedProtectionTests
             var area = path ? new CellBox(random.Next(-2, 16), random.Next(8, 34), random.Next(-5, 5), 2, 3, 2)
                 : new CellBox(random.Next(3, 14), random.Next(12, 22), random.Next(3, 14), 2, 3, 2);
             int kind = random.Next(3);
-            if (kind == 0) f.Base(area);
+            if (kind == 0)
+            {
+                f.Base(area);
+                area = FakeGuard.Around(area); // Kiln takes the row that touches it for the base too
+            }
             else if (kind == 1) f.guard.Zones.Add(("The zone \"Lawn\"", area));
             else
             {

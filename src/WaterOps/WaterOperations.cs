@@ -56,8 +56,9 @@ public static class WaterIds
 /// token for the preview, <c>confirm</c> when this server keeps no undo history, one undo entry per edit labelled with
 /// its columns, progress and cancel between Kiln calls, and Kiln's reasons in plain words.
 /// <list type="bullet">
-/// <item>Bases: the pipeline checks the area first. Kiln checks every column again as it writes, the pour's one-cell
-/// fringe included: a player edits only bases they may build in, admins any base.</item>
+/// <item>Bases: the pipeline checks the area first, with the cell beside it (<see cref="IWorldGuard.WaterSides"/>). Kiln checks
+/// every column again as it writes, the pour's one-cell fringe included, and the same fringe before an undo: a player edits only
+/// bases they may build in, admins any base.</item>
 /// <item>Protected areas: the exact columns are checked against building and terraforming zones before the first one
 /// changes, and Kiln checks them again (<c>RespectZones</c>), before 33.26 only at their corners, so a zone lower than a slab could
 /// lie between them. It counts the pour's fringe too, so water keeps a cell away from a zone that blocks may touch

@@ -9,8 +9,8 @@ internal interface IGuardSource
     /// <summary>Kiln.Build works.</summary>
     bool Available { get; }
 
-    /// <summary>Every base: its name, its area, and whether <paramref name="player"/> may build there (asked only for the
-    /// bases an edit touches).</summary>
+    /// <summary>Every base: its name, its cells with the row that touches it and without, and whether <paramref name="player"/> may
+    /// build there (asked only for the bases an edit touches).</summary>
     IEnumerable<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> Bases(EntityId player);
 
     /// <summary>The bases' Flame Altars.</summary>
@@ -176,7 +176,7 @@ internal sealed class KilnGuardSource : IGuardSource
         Build.Available && Build.Grid is { } grid ? CellsOf(min, max, grid.Origin, grid.CellSize, touching) : throw Off();
 
     /// <summary>The cells a base reaches into, or (<paramref name="touching"/>) also those that only share a face with it: Kiln takes a
-    /// write there for one in the base.</summary>
+    /// write there for one in the base. Its box comes in floats and can be a <see cref="Hair"/> off Kiln's.</summary>
     internal static CellBox CellsOf(WorldPosition min, WorldPosition max, WorldPosition origin, double size, bool touching)
     {
         var (x0, x1) = Axis(min.X - origin.X, max.X - origin.X);
@@ -187,7 +187,7 @@ internal sealed class KilnGuardSource : IGuardSource
         (int, int) Axis(double low, double high)
         {
             int first = (int)Math.Floor(low / size), last = (int)Math.Ceiling(high / size) - 1;
-            return touching ? ((int)Math.Ceiling(low / size) - 1, (int)Math.Floor(high / size)) : (first, Math.Max(first, last));
+            return touching ? ((int)Math.Ceiling((low - Hair) / size) - 1, (int)Math.Floor((high + Hair) / size)) : (first, Math.Max(first, last));
         }
     }
 

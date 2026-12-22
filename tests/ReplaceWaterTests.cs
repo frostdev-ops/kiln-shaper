@@ -109,6 +109,35 @@ public sealed class ReplaceWaterTests
     }
 
     [Fact]
+    public async Task Undo_and_redo_of_water_ask_about_the_row_beside_it_too()
+    {
+        world.CellHistory = water.CellHistory = new FakeCellHistory(world);
+        water.Answer = (_, b, _) => new(true, "", b.Count, 0, b.SizeX, 0);
+        permissions.Grant(player, ShaperNodes.Bases);
+        guard.WaterSides = 1;
+        await Select("0,0,0"); AllowWater(); Put(0, 0);
+        CellBox near = new(2, 0, 0, 8, 8, 8), farther = new(3, 0, 0, 8, 8, 8);
+        guard.Found("Bob's base", near, mine: false);
+        Assert.Equal(RefusalCode.Base, (await Run("replace", "5", "water")).Code);
+        Assert.Empty(world.ChunkWrites);
+        guard.Bases.Clear();
+        guard.Found("Bob's base", farther, mine: false);
+        Assert.True((await Run("replace", "5", "water")).Ok);
+        foreach (string step in new[] { "undo", "redo" })
+        {
+            guard.Bases.Clear();
+            guard.Found("Bob's base", near, mine: false); // founded since
+            var r = await Run(step);
+            Assert.Equal(RefusalCode.Base, r.Code);
+            Assert.Contains("Bob's base", r.Text);
+            guard.Bases.Clear();
+            guard.Found("Bob's base", farther, mine: false);
+            r = await Run(step);
+            Assert.True(r.Ok, r.Text);
+        }
+    }
+
+    [Fact]
     public async Task Panel_arguments_and_mask_are_honored()
     {
         await Select(); AllowWater(); Put(0, 0); Put(1, 0, material: 6);

@@ -397,6 +397,11 @@ public sealed class FakeGuard : IWorldGuard
     private List<TouchedBase> LookedUp() { BaseCalls++; return Bases; }
 
     public List<TouchedBase> Bases { get; } = [];
+    /// <summary>A base with the cells <paramref name="inside"/>, and the row that touches it as the server's guard counts it.</summary>
+    public void Found(string name, CellBox inside, bool mine) =>
+        Bases.Add(new TouchedBase(name, Around(inside), mine, mine ? "" : $"You can't build in {name}.") { Inside = inside });
+    public static CellBox Around(CellBox b) => new(b.X - 1, b.Y - 1, b.Z - 1, b.SizeX + 2, b.SizeY + 2, b.SizeZ + 2);
+    public int WaterSides { get; set; }
     public List<(CellBox Box, GuardedObject Object)> Protected { get; } = [];
     public int ProtectedCalls { get; private set; }
     /// <summary>brush-stutter: how many of <see cref="ProtectedCalls"/> were the light check (no bodies measured).</summary>
@@ -484,6 +489,8 @@ public sealed class TestOp(string id, OperationTraits traits, ShaperTabs tab = S
     public OperationTraits Traits { get; } = traits;
     public string? PermissionNode { get; } = node;
     public string Usage => Id;
+    public bool Previews { get; set; }
+    public bool SupportsPreview => Previews;
     public int Runs { get; private set; }
     public OperationContext? Last { get; private set; }
     public Func<OperationContext, Task<OperationOutcome>>? Body { get; set; }

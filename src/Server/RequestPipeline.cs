@@ -362,10 +362,13 @@ public sealed class RequestPipeline
     {
         if (footprint.Box is not { IsEmpty: false } box) return null;
         var player = caller.Player;
-        var touched = Services.Guard.BasesTouching(player, box, language);
+        // Kiln looks at the columns beside water too, when it is poured and when a pour or a drain is undone.
+        int sides = (traits & OperationTraits.Water) != 0 ? Services.Guard.WaterSides : 0;
+        var touched = Services.Guard.BasesTouching(player, FootprintReach.Beside(box, sides), language);
         // protect-scope: a curve, sphere, cylinder or outline is checked by the cells it really reaches, not its
         // whole box (an altar or base inside the rectangle around a long curve no longer refuses it).
         var reach = FootprintReach.For(footprint);
+        var wide = sides == 0 ? reach : FootprintReach.For(footprint, sides: sides);
         // Only a refusal needs it, and a held brush asks for every dab.
         (WorldPosition Player, double Metres)? sight = null;
         bool looked = false;
@@ -375,7 +378,7 @@ public sealed class RequestPipeline
         foreach (var t in touched)
         {
             baseAreas.Add(t.Area);
-            if (grant.Admin || (grant.Bases && t.MayBuild) || (reach is not null ? !reach.Reaches(reads ? t.Inside : t.Area) : reads && !t.Holds(box))) continue;
+            if (grant.Admin || (grant.Bases && t.MayBuild) || (wide is not null ? !wide.Reaches(reads ? t.Inside : t.Area, written: true) : reads && !t.Holds(box))) continue;
             if (closed is null || (Sight() is { } here && Distance(t.Area, here.Player) < Distance(closed.Area, here.Player))) closed = t;
         }
         if (closed is not null)
@@ -423,11 +426,8 @@ public sealed class RequestPipeline
             return sight = SightOf(Services, player, grant);
         }
 
-        string? ZoneIn(CellBox area)
-        {
-            int sides = (traits & OperationTraits.Water) != 0 ? Services.Guard.WaterSides : 0;
-            return Services.Guard.ZoneDenying(player, FootprintReach.Beside(area, sides), reach is null ? null : FootprintReach.For(footprint, sides: sides), language);
-        }
+        string? ZoneIn(CellBox area) =>
+            Services.Guard.ZoneDenying(player, FootprintReach.Beside(area, sides), reach is null ? null : FootprintReach.For(footprint, sides: sides), language);
 
         OperationOutcome TooFar() => OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
 
