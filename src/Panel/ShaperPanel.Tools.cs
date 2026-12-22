@@ -319,14 +319,14 @@ public sealed partial class ShaperPanel : IPreviewHost
             draft = draft with { Parameters = parameters };
             Changed();
         }
-        /// <summary>The change was sent: what the card switched on for it alone (chests that may hold items, protected objects, a
-        /// temporary change) goes with no other. Panel lock held.</summary>
-        internal void EndOneTime(bool chests, bool temporary)
-        {
-            var parameters = draft.Parameters;
-            if (chests && parameters is not null) parameters = parameters.Where(p => p.Key != ConfirmKey).ToDictionary();
-            draft = draft with { Parameters = parameters, IncludeProtected = false, Temporary = temporary };
-        }
+        /// <summary>The change was sent: what the card switched on for it alone (protected objects, a temporary change) goes with no other.
+        /// Panel lock held.</summary>
+        internal void EndOneTime(bool temporary) => draft = draft with { IncludeProtected = false, Temporary = temporary };
+        /// <summary>That preview was this tool's, and it still stands where it was set down.</summary>
+        internal bool Asked(uint preview) => spot is not null && previewId == preview;
+        /// <summary>The same change in the same place again, with its chests or without them. The tool in hand keeps neither: where it is set
+        /// down next, they stay.</summary>
+        internal bool AskAgain(bool chests) => Stage(spot!.Value, aimed, chests);
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         /// <summary>Left click: on its preview it makes it (once the player had time to see it: a double click never makes anything),
         /// anywhere else it sets it down there.</summary>
@@ -380,7 +380,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 return start is null ? kept.First : kept.Second;
             }
         }
-        private void PickUp() { panel.Drop(); spot = null; rebuildPending = false; }
+        private void PickUp() { panel.Drop(); panel.ForgetChests(); spot = null; rebuildPending = false; }
         /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="SetDownAt"/>.</summary>
         internal bool OwnPreviewShown => spot is not null && previewId != 0 && panel.State.PreviewId == previewId &&
             panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
@@ -444,13 +444,13 @@ public sealed partial class ShaperPanel : IPreviewHost
         }
         /// <summary>Sets it down at <paramref name="at"/>, for a click at <paramref name="click"/>: asks for its preview there, the lift
         /// added. Panel lock held.</summary>
-        private bool Stage(CellPos at, CellPos click)
+        private bool Stage(CellPos at, CellPos click, bool chests = false)
         {
             if (Lifted(at) is not { } cell) return false;
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
             // Built again where it stands (a new size, a lift, a turn) it keeps the side it had toward the player, wherever they look
             // from by now.
-            bool again = at == spot && OwnPreviewShown;
+            bool again = at == spot && (OwnPreviewShown || panel.askingChests);
             var side = again ? front : Looks ? panel.SafeWedgeLook() : null;
             if (draft.Operation is "wedge" or "arch")
             {
@@ -478,7 +478,8 @@ public sealed partial class ShaperPanel : IPreviewHost
                 parameters[ShaperToolIds.Start] = ShaperArgs.FormatCell(first);
                 parameters[ShaperToolIds.End] = ShaperArgs.FormatCell(cell);
             }
-            if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
+            var asked = draft with { Parameters = parameters };
+            if (!panel.StageAt(chests ? WithChests(asked) : asked, footprint)) return false;
             spot = at; aimed = click; front = side; previewId = panel.State.PreviewId;
             shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing);
             shown = (at, draft, offsetY, rule.Shown(cell) ?? new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1)); rebuildPending = false;

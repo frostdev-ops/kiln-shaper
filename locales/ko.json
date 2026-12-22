@@ -384,7 +384,7 @@
       "on_temporary": "임시",
       "on_protected": "보호된 것도 포함",
       "also_chests": "아이템이 있을 수 있는 상자도 포함 ({0})",
-      "also_chests_note": "이번 변경에만 적용됩니다. 영역 안의 보호된 오브젝트와 구역도 함께 바뀝니다."
+      "also_chests_note": "이번 한 번만, 영역 안의 보호된 것도 포함합니다."
     },
     "footer": {
       "cancel": "취소",

@@ -46,6 +46,8 @@ public sealed class ChestSwitchTests
             Session.AnswerWith(id, "excavate", text + (kept > 0 ? Kept : ""), data); Session.Surface(id, 1); Panel.Tick();
         }
 
+        public void Wait(long ms) => now += ms;
+
         public void Dispose() => Panel.Dispose();
     }
 
@@ -91,7 +93,9 @@ public sealed class ChestSwitchTests
         r.Panel.SetIncludeProtected(true);
         r.Ready(r.Preview().Id, 2);
         r.Panel.AlsoChests = true;
-        Assert.True(Takes(r.Preview()));
+        var with = r.Preview();
+        Assert.True(Takes(with));
+        r.Ready(with.Id, 0);
         r.Panel.AlsoChests = false;
         var sent = r.Preview();
         Assert.False(sent.Args.Has("confirm"));
@@ -147,29 +151,120 @@ public sealed class ChestSwitchTests
         Assert.True(Plain(r.Preview()));
     }
 
-    /// <summary>Clear cube stays in hand after it made its change: the next one it makes is an ordinary one again.</summary>
+    /// <summary>The number and the switch were for the cube that stood there: neither the place it is set down next nor another size of it
+    /// takes any along.</summary>
     [Fact]
-    public void The_tool_still_in_hand_leaves_them_alone_the_next_time()
+    public void Clear_cube_takes_them_only_where_it_stood_when_they_were_counted()
     {
         using var r = new Rig(tool: "fill.clearcube");
         void Click(int x) => r.Panel.ArmedTool!.Primary(new(new(x, 0, 0), false, KeyMods.None, false));
-        Click(0);
-        r.Ready(r.Session.Sent[^1].Id, 2);
-        r.Panel.SetTemporaryOnce(true);
-        r.Panel.AlsoChests = true;                               // the tool takes the card's options
-        Click(0);
-        var with = r.Session.Sent[^1];
+        (uint Id, string Op, ShaperArgs Args, RequestFlags Flags, SelectionWire? Selection, long Seed) Switched(int x, bool on)
+        {
+            Click(x);
+            r.Ready(r.Session.Sent[^1].Id, 2);
+            r.Panel.AlsoChests = on;
+            r.Panel.Tick();
+            return r.Session.Sent[^1];
+        }
+        var with = Switched(0, true);
         Assert.True(Takes(with));
-        Assert.True(with.Flags.HasFlag(RequestFlags.Temporary));
+        Assert.Equal(r.Session.Sent[^2].Args.Get("at"), with.Args.Get("at"));  // the same cube, without another click
         r.Ready(with.Id, 0);
+
+        Click(40);                                               // the switch was on: this cube has chests of its own
+        Assert.True(Plain(r.Session.Sent[^1]));
+        Assert.False(r.Panel.AlsoChests);
+
+        r.Ready(Switched(80, true).Id, 0);
+        r.Wait(PanelToolGap);
+        Assert.True(r.Panel.ArmedTool!.TryWheel(1, KeyMods.Shift, false));
+        r.Panel.Tick();
+        Assert.True(Plain(r.Session.Sent[^1]));                  // bigger: nobody counted what it takes now
+        Assert.False(r.Panel.AlsoChests);
+
+        r.Ready(Switched(120, true).Id, 0);                      // made, it is an ordinary tool again
+        Assert.True(r.Panel.Apply());
+        Assert.True(Takes(r.Session.Sent[^1]));
+        r.Session.Answer(r.Session.Sent[^1].Id); r.Panel.Tick();
+        Click(160);
+        Assert.True(Plain(r.Session.Sent[^1]));
+    }
+    private const long PanelToolGap = 1000;
+
+    [Fact]
+    public void Another_option_of_the_same_tool_leaves_them_out_again()
+    {
+        using var r = new Rig(tool: "copy.move");
+        r.Ready(r.Preview().Id, 2);
+        r.Panel.AlsoChests = true;
+        var with = r.Preview();
+        Assert.True(Takes(with));
+        r.Ready(with.Id, 0);
+        r.Panel.PickSide("up");                                  // it goes somewhere else: what is protected there was not what the switch said
+        Assert.False(r.Panel.AlsoChests);
+        Assert.False(r.Panel.Apply());
+        Assert.True(Plain(r.Preview()));
+    }
+
+    [Fact]
+    public void Enter_right_after_the_switch_never_makes_the_other_preview()
+    {
+        using var r = new Rig();
+        r.Ready(r.Preview().Id, 2);
+        r.Panel.AlsoChests = true;
+        r.Ready(r.Preview().Id, 0);
+        r.Panel.AlsoChests = false;                              // off again, and Enter in the same moment
+        Assert.False(r.Panel.Apply());
+        Assert.True(Plain(r.Preview()));
+        Assert.All(r.Session.Sent, s => Assert.True(s.Flags.HasFlag(RequestFlags.Preview)));
+    }
+
+    [Fact]
+    public void The_switch_waits_while_its_number_is_not_of_what_is_on_screen()
+    {
+        using var r = new Rig();
+        r.Ready(r.Preview().Id, 2);
+        int asked = r.Session.Sent.Count;
+        r.Panel.SetIncludeProtected(true);                       // another preview comes in a moment
+        r.Panel.AlsoChests = true;
+        Assert.False(r.Panel.AlsoChests);
+        var next = r.Preview();
+        Assert.False(next.Args.Has("confirm"));
+        r.Panel.AlsoChests = true;                               // and now it is asked for
+        Assert.False(r.Panel.AlsoChests);
+        Assert.Equal(asked + 1, r.Session.Sent.Count);
+        r.Ready(next.Id, 2);
+        r.Panel.AlsoChests = true;
+        Assert.True(r.Panel.AlsoChests);
+    }
+
+    [Fact]
+    public void Esc_drops_the_switch_with_its_preview()
+    {
+        using var r = new Rig();
+        r.Ready(r.Preview().Id, 2);
+        r.Panel.AlsoChests = true;
+        r.Ready(r.Preview().Id, 0);
+        r.Panel.Drop();
+        Assert.False(r.Panel.AlsoChests);
+    }
+
+    /// <summary>What was switched on for one change is off for the next, also in the tool that stays in hand.</summary>
+    [Fact]
+    public void A_temporary_change_from_the_tool_in_hand_is_one_change()
+    {
+        using var r = new Rig(tool: "fill.clearcube");
+        void Click(int x) => r.Panel.ArmedTool!.Primary(new(new(x, 0, 0), false, KeyMods.None, false));
+        r.Panel.SetTemporaryOnce(true);
+        r.Panel.SetIncludeProtected(true);                       // the tool takes the card's options
+        Click(0);
+        var sent = r.Session.Sent[^1];
+        Assert.True(sent.Flags.HasFlag(RequestFlags.Temporary) && sent.Flags.HasFlag(RequestFlags.IncludeProtected));
+        r.Ready(sent.Id, 0);
         Assert.True(r.Panel.Apply());
         r.Session.Answer(r.Session.Sent[^1].Id); r.Panel.Tick();
-
         Click(40);
-        var next = r.Session.Sent[^1];
-        Assert.True(next.Flags.HasFlag(RequestFlags.Preview));
-        Assert.True(Plain(next));
-        Assert.False(next.Flags.HasFlag(RequestFlags.Temporary));
+        Assert.False(r.Session.Sent[^1].Flags.HasFlag(RequestFlags.Temporary) || r.Session.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
     }
 
     [Theory]

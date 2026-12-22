@@ -451,7 +451,7 @@
       "on_protected": "Protected too",
       // admins, where a preview leaves chests alone: a switch for this one change. {0} how many; some of them can't be looked into, so not all are sure to hold items
       "also_chests": "Also take chests that may hold items ({0})",
-      "also_chests_note": "For this one change. Protected objects and zones in the area go along too."
+      "also_chests_note": "Only this once, and what is protected in the area too."
     },
     "footer": {
       "cancel": "Cancel",

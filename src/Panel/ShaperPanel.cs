@@ -204,6 +204,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 return true;
             }
             Drop();
+            if (!askingChests) chestsOf = null;
             frozenSelection = (selectionOverride ?? session.Selection.Selection) is { } s ? s with { Polygon = s.Polygon.ToArray() } : null;
             uint id = SendDraft(draft, RequestFlags.Preview, auto);
             if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
@@ -277,6 +278,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         lock (gate)
         {
             if (State.Phase == PreviewPhase.Applying) return;
+            if (!askingChests) alsoChests = false; // it was for the preview that goes
             stageEpoch++;
             State.Drop(); renderer.Clear(); frozenSelection = null; Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear();
             previewSucceeded = surfaceReceived = historyPreview = false;

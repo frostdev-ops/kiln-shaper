@@ -385,6 +385,7 @@ public sealed partial class ShaperPanel
         if (VariantOf(job) is not { } v) return;
         if (!ShaperJobs.Allowed(v, session.Grant)) { Disarm(); return; }
         var kind = KindOf(v);
+        if (kind == JobKind.Area) chestsOf = null; else ForgetChests(); // what the last preview left was of the options it had
         if (kind == JobKind.Area) { Drop(); Changed(); }
         else if (kind is JobKind.Aimed or JobKind.Brush && toolRequested)
             Arm(MakeDraft(v), v.Label, 0, close: false);
@@ -479,7 +480,7 @@ public sealed partial class ShaperPanel
     /// slider and its ghost say.</summary>
     private int RadiusFor(JobVariant v) => IsShape(v) ? Math.Max(1, radius) : radius;
 
-    private PanelDraft DraftOf(JobVariant v)
+    private PanelDraft MakeDraft(JobVariant v)
     {
         static string N(int x) => x.ToString(CultureInfo.InvariantCulture);
         if (v.Op == "clearcube")
