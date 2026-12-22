@@ -189,6 +189,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 : "";
             var markers = ProposedSurface.ObjectMarkers(pick.Taken.Select(p => ctx.World.CellOf(p.Position)));
             data.Set("faces", await SendPreview(ctx, plan, removedObjects: markers));
+            if (pick.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, pick.KeptItems);
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would", name, What(ctx.Language, shown, counts, pick.Taken.Length)) + pick.Note + costNote, data: data);
         }
         // Counting the materials of a big change takes milliseconds: only when they cost something, and then off the tick.
@@ -263,6 +264,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             data.Set("faces", 0);
             string preview = ShaperLocale.In(ctx.Language, "ops.kernel.would_in_parts", name,
                 What(ctx.Language, CountShown(ctx, stream), Counts(ctx.Language, CountShown(ctx, stream), stream.Added, stream.Removed, stream.Repainted), pick.Taken.Length), stream.Total);
+            if (pick.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, pick.KeptItems);
             return OperationOutcome.Done(preview + pick.Note + costNote, data: data);
         }
         var payment = MaterialPayment.Free;

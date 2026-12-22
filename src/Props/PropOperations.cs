@@ -129,6 +129,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             }
             string warning = Id == "prop-duplicate" && plan.Changes.Any(change => change.PlainChestCopy) ? " " + ShaperLocale.In(language, "props.plain_chest_copies") : "";
             if (warning.Length > 0) data.Set("name", data.GetString("name") + "." + warning);
+            if (plan.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, plan.KeptItems);
             string would = ClearsObjects(context)
                 ? ShaperLocale.In(language, "ops.kernel.would", OperationText.Name(this, language), ShaperLocale.In(language, "ops.kernel.what.remove", AreaObjects.Objects(language, plan.Changes.Length)))
                 : ShaperLocale.In(language, "props.ready", plan.Changes.Length);
@@ -379,6 +380,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         bool refund = (c.Request.Flags & RequestFlags.Refund) != 0; // Permission checked by M1's pipeline, not a client-supplied item id.
         var changes = new List<Change>();
         string note = "";
+        int keptItems = 0;
         if (Id == "prop-place")
         {
             var template = ResolvePlaceable(args.GetString("template")) ?? throw new ArgumentException(ShaperLocale.In(language, "props.refusals.pick_prop"));
@@ -416,6 +418,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             else throw new ArgumentException(ShaperLocale.In(language, "props.refusals.nothing_chosen"));
             var pick = AreaObjects.Classify(c, Props, Use, found);
             note = pick.Note;
+            keptItems = pick.KeptItems;
             if (pick.Taken.Length == 0)
             {
                 if (found.Count == 1 && SingleReason(found[0], language) is { } why) throw new ArgumentException(why);
@@ -440,7 +443,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             }
             note += Unopened(c, changes);
         }
-        return new(changes.ToArray(), FootprintOf(c, changes, AreaOf(c)?.CellCount ?? 1), note);
+        return new(changes.ToArray(), FootprintOf(c, changes, AreaOf(c)?.CellCount ?? 1), note) { KeptItems = keptItems };
     }
 
     /// <summary>The note for world loot chests nobody opened yet: a moved or turned one is a new, empty chest, and a removed
@@ -546,6 +549,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     {
         /// <summary>prop-hands: a hands-on put-down (its token, the object's name, and whether it was put down fresh).</summary>
         public HeldPut? Held { get; init; }
+        /// <summary><see cref="AreaObjectPick.KeptItems"/>.</summary>
+        public int KeptItems { get; init; }
     }
     private sealed record HeldPut(string Token, string Name, bool Fresh);
     private sealed record SavedPlan(string Token, string Operation, KeyValuePair<string, string>[] Arguments, RequestFlags Flags, Plan Plan, long Expires);
