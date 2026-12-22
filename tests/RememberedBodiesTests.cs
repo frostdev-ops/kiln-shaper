@@ -203,7 +203,6 @@ public sealed class RememberedBodiesTests
 
     [Theory]
     [InlineData("a prop's parts could not be followed")]
-    [InlineData("cell residency could not be checked")]
     [InlineData("not every candidate could be decided")]
     public void Whatever_Kiln_can_not_tell_yet_is_first_taken_for_something_that_is_still_loading(string why)
     {
@@ -217,6 +216,20 @@ public sealed class RememberedBodiesTests
         Assert.True(At(0).Complete);
         now += 60_000;
         open = why;
+        Assert.Contains("not loaded", At(0).Reason);
+    }
+
+    [Fact]
+    public void Ground_outside_the_world_is_never_said_to_be_loading()
+    {
+        const string Outside = "cell residency could not be checked", Parts = "a prop's parts could not be followed";
+        open = Outside;
+        Assert.Equal(Outside, At(0).Reason);
+        now += RememberedBodies.Appearing;
+        Assert.Equal(Outside, At(0).Reason);
+        open = Parts; // back in the world, where objects are just being loaded
+        now += RememberedBodies.Loading;
+        Assert.StartsWith(Parts + ";", At(0).Reason);
         Assert.Contains("not loaded", At(0).Reason);
     }
 

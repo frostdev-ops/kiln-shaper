@@ -78,10 +78,10 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
         var found = search(area.Min, area.Max);
         if (!found.Complete && found.Scanned == 0) return found; // Kiln couldn't look at all
         // After a while without a question it may be another object, one that is being loaded now.
-        bool named = found.Reason.Contains(NotLoaded, StringComparison.Ordinal);
-        unsure = found.Complete || named && found.Undecided == 0 ? null
+        bool place = NamesGround(found);
+        unsure = found.Complete || place && found.Undecided == 0 ? null
             : unsure is { } known && at - known.Last < 2 * Lasting ? known with { Last = at } : (at, at);
-        if (!named && at - unsure?.Since < Appearing) found = found with { Reason = found.Reason + "; it may be " + NotLoaded + " yet" };
+        if (!place && at - unsure?.Since < Appearing) found = found with { Reason = found.Reason + "; it may be " + NotLoaded + " yet" };
         // Answers that are too old now, or don't know an object that reaches in from far off: it came since.
         searches.RemoveAll(s => s.Area == area && !s.Changed || found.Matches.Any(m => m.Collider is { } body && body.Intersects(s.Area) &&
             !s.Watched.Contains(m.Prop.Position) && !s.FromOutside.Contains(m.Prop)));
@@ -94,8 +94,11 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
 
     // Whether an answer is incomplete for the ground it was asked about. An object Kiln can't measure makes every answer incomplete,
     // wherever it stands, and Kiln counts those. Its reason can name both.
-    private static bool ForItsGround(PropOverlap found) => !found.Complete && (found.Undecided == 0 ||
-        found.Reason.Contains(NotLoaded, StringComparison.Ordinal) || found.Reason.Contains("residency", StringComparison.Ordinal));
+    private static bool ForItsGround(PropOverlap found) => !found.Complete && (found.Undecided == 0 || NamesGround(found));
+
+    // Ground that isn't loaded, or whose residency Kiln can't check: that is outside the world, and waiting doesn't help.
+    private static bool NamesGround(PropOverlap found) =>
+        found.Reason.Contains(NotLoaded, StringComparison.Ordinal) || found.Reason.Contains("residency", StringComparison.Ordinal);
 
     /// <summary>The server stops: the next one in this process has other objects.</summary>
     public void Reset()
