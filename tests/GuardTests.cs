@@ -186,6 +186,23 @@ public sealed class GuardTests
     }
 
     [Fact]
+    public void A_body_that_lies_off_its_position_is_found_among_others_too()
+    {
+        // Two altars beside the box, 0 to 10 m. The first one's body is 3 to 6 m from its position, and in the box.
+        Stand(1, new(12, 2, 2), 1);
+        Stand(2, new(15, 2, 2), 1);
+        kiln.Bodies[0] = kiln.Bodies[0] with { Collider = new WorldAabb(new(6, 2, 1), new(9, 4, 3)) };
+        kiln.Objects.Add(Prop(3, "Prop_FlameAltar") with { Position = new(16, 2, 2) }); // Kiln knows no body for it
+        var guard = Guard;
+        for (int i = 0; i < 3; i++) Assert.Equal(1u, Assert.Single(guard.ProtectedIn(Box, "en")).Entity.Value);
+        Assert.Equal(2, kiln.BodyReads); // where they stand, then farther off for the two not found there
+
+        guard.Reset(); // the server stopped
+        Assert.Single(guard.ProtectedIn(Box, "en"));
+        Assert.Equal(4, kiln.BodyReads);
+    }
+
+    [Fact]
     public void Bodies_are_measured_only_near_something_protected_and_once()
     {
         // Undo, Smooth, Clear and Paste: Kiln reads every loaded object's shapes for it, 0.2 to 0.5 s.

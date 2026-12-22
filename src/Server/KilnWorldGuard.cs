@@ -120,9 +120,11 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
     private static CellBox Around(CellBox b, int cells) =>
         new(b.X - cells, b.Y - cells, b.Z - cells, checked(b.SizeX + 2 * cells), checked(b.SizeY + 2 * cells), checked(b.SizeZ + 2 * cells));
 
+    private static double ReachOf(PlacedProp p) => Reach * Math.Max(1, Math.Max(p.Scale.X, Math.Max(p.Scale.Y, p.Scale.Z)));
+
     private static bool MayReach(PlacedProp p, WorldAabb area)
     {
-        double reach = Reach * Math.Max(1, Math.Max(p.Scale.X, Math.Max(p.Scale.Y, p.Scale.Z)));
+        double reach = ReachOf(p);
         return Off(p.Position.X, area.Min.X, area.Max.X) <= reach && Off(p.Position.Y, area.Min.Y, area.Max.Y) <= reach &&
             Off(p.Position.Z, area.Min.Z, area.Max.Z) <= reach;
 
@@ -133,6 +135,9 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
     // near it; asked again after a while all the same (an altar grows with its level), sooner when Kiln couldn't tell.
     private readonly Dictionary<uint, (PlacedProp Prop, WorldAabb? Body, long Until)> remembered = [];
     private const int MostRemembered = 4096;
+
+    /// <summary>The server stops: the next world in this process has other objects.</summary>
+    public void Reset() => remembered.Clear();
 
     private Dictionary<uint, WorldAabb?> Measured(IReadOnlyList<PlacedProp> objects)
     {
@@ -146,13 +151,19 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
         }
         if (open.Count == 0) return bodies;
         if (remembered.Count + open.Count > MostRemembered) remembered.Clear();
-        // Several: one search where they stand, instead of one pass over the loaded objects for each.
+        // Several: one search where they stand, instead of one pass over the loaded objects for each. Nearly every body is at its
+        // object's position; one that isn't found there is looked for as far off as it may be.
         if (kiln.FindsBodies && (open.Count > 1 || !kiln.MeasuresBodies))
         {
             try
             {
-                foreach (var g in kiln.Overlapping(Standing(open.Values)))
-                    if (g.Collider is { } body && open.ContainsKey(g.Prop.Entity.Value)) Keep(g.Prop.Entity.Value, body);
+                foreach (bool near in new[] { true, false })
+                {
+                    var left = open.Values.Where(p => !bodies.ContainsKey(p.Entity.Value)).ToArray();
+                    if (left.Length == 0) return bodies;
+                    foreach (var g in kiln.Overlapping(Standing(left, near ? 1 : left.Max(ReachOf))))
+                        if (g.Collider is { } body && open.ContainsKey(g.Prop.Entity.Value)) Keep(g.Prop.Entity.Value, body);
+                }
                 foreach (uint id in open.Keys.Where(id => !bodies.ContainsKey(id)).ToArray()) Keep(id, null);
                 return bodies;
             }
@@ -165,12 +176,12 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
         void Keep(uint id, WorldAabb? body)
         {
             bodies[id] = body;
-            remembered[id] = (open[id], body, now + (body is null ? 30_000 : 600_000));
+            remembered[id] = (open[id], body, now + (body is null ? 5_000 : 600_000));
         }
     }
 
-    // The box around where these stand, a metre wider: a body meets it when it comes that near to its own position.
-    private CellBox Standing(IReadOnlyCollection<PlacedProp> objects)
+    // The box around where these stand, this many metres wider: a body meets it when it comes that near to its own position.
+    private CellBox Standing(IReadOnlyCollection<PlacedProp> objects, double metres)
     {
         var zero = kiln.CornerOf(default);
         double size = kiln.CornerOf(new(1, 0, 0)).X - zero.X;
@@ -178,7 +189,7 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
             new((int)Math.Floor((x - zero.X) / size), (int)Math.Floor((y - zero.Y) / size), (int)Math.Floor((z - zero.Z) / size));
         return Around(Selections.BoxMath.Between(
             Cell(objects.Min(p => p.Position.X), objects.Min(p => p.Position.Y), objects.Min(p => p.Position.Z)),
-            Cell(objects.Max(p => p.Position.X), objects.Max(p => p.Position.Y), objects.Max(p => p.Position.Z))), 2);
+            Cell(objects.Max(p => p.Position.X), objects.Max(p => p.Position.Y), objects.Max(p => p.Position.Z))), (int)Math.Ceiling(metres / size));
     }
 
     // Of bodies measured for a larger box, those that meet this one (a body that only touches its far faces doesn't, as in
