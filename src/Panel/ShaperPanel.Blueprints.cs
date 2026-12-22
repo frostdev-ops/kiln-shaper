@@ -1029,6 +1029,7 @@ public sealed partial class ShaperPanel
     private void DrawBlueprints(UiDraw ui, UiKit k, bool compact = false, bool find = false)
     {
         var actions = ActiveSchematicActions;
+        blueprintTexts.Begin(k);
         BlueprintTab[] order = [BlueprintTab.All, BlueprintTab.Mine, BlueprintTab.ThisServer, BlueprintTab.Gallery];
         string[] names = [ShaperLocale.Get("panel.blueprints.tabs.all"), ShaperLocale.Get("panel.blueprints.tabs.mine"), ShaperLocale.Get("panel.blueprints.tabs.server"), ShaperLocale.Get("panel.blueprints.tabs.crucible")];
         var labels = order.Select((t, i) => ShaperLocale.Get("panel.blueprints.tab_count", names[i], blueprints.Count(t))).ToArray();
@@ -1036,20 +1037,21 @@ public sealed partial class ShaperPanel
         bool changedTab;
         if (compact && !find)
         {
-            ui.NextItemWidth(Math.Min(k.U(230), ui.Cursor.AvailWidth / 2));
+            ui.NextItemWidth(blueprintTexts.ChoiceFor(labels, ui.Cursor.AvailWidth));
             changedTab = ui.Combo("##blueprints.tabs", ref tab, labels);
         }
         else changedTab = ui.TabStrip("##blueprints.tabs", labels, ref tab);
         if (changedTab)
         { blueprints.Tab = order[Math.Clamp(tab, 0, 3)]; blueprints.Page = 0; blueprintConfirm = null; blueprintConflict = null; }
-        if ((!compact || find) && ui.SearchField("##blueprints.search", ref blueprintSearch, ShaperLocale.Get("panel.blueprints.search")))
-            QueueBlueprintSearch(blueprintSearch);
-
-        // Direct Crucible code lookup and deduplicated import stay distinct actions.
         if (!compact || find)
         {
-            float codeWidth = Math.Min(300, Math.Max(100, ui.Cursor.AvailWidth / k.Scale - 280));
-            ui.TextBox("##blueprints.code", ref shareCodeText, ShaperLocale.Get("panel.blueprints.code_hint"), 32, new() { Width = codeWidth });
+            // Kiln's search field has 41 units before its words and 14 after them, a text box 12 on each side
+            var search = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.search"), k.U(56), ui.Cursor.AvailWidth);
+            if (ui.SearchField("##blueprints.search", ref blueprintSearch, search.Text, new() { Width = search.Width / k.Scale })) QueueBlueprintSearch(blueprintSearch);
+
+            // Direct Crucible code lookup and deduplicated import stay distinct actions.
+            var code = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.code_hint"), k.U(26), ui.Cursor.AvailWidth);
+            ui.TextBox("##blueprints.code", ref shareCodeText, code.Text, 32, new() { Width = code.Width / k.Scale });
             bool valid = ShareGalleryClient.TryCode(shareCodeText, out var canonical);
             if (valid)
             {
@@ -1064,7 +1066,7 @@ public sealed partial class ShaperPanel
             // Tag filter and active builder filter / navigation
             string[] tagLabels = [ShaperLocale.Get("panel.blueprints.filter_all_tags"), .. ShareGalleryClient.AllowedTags.Select(BlueprintBrowser.TagText)];
             int tagIndex = blueprints.TagFilter is null ? 0 : Array.IndexOf(ShareGalleryClient.AllowedTags, blueprints.TagFilter) + 1;
-            ui.NextItemWidth(Math.Min(k.U(160), ui.Cursor.AvailWidth / 3));
+            ui.NextItemWidth(blueprintTexts.ChoiceFor(tagLabels, ui.Cursor.AvailWidth));
             if (ui.Combo("##blueprints.tag", ref tagIndex, tagLabels))
                 FilterBlueprintsByTag(tagIndex <= 0 ? null : ShareGalleryClient.AllowedTags[Math.Clamp(tagIndex - 1, 0, ShareGalleryClient.AllowedTags.Length - 1)]);
 
@@ -1099,7 +1101,6 @@ public sealed partial class ShaperPanel
             : ShaperLocale.Get("panel.blueprints.page", blueprints.Page + 1, blueprints.PageCount));
 
         var c = ui.Cursor;
-        blueprintTexts.Begin(k);
         // Both operation messages get a bounded, full-width status band of their own, away from the code field and from the
         // outer card's Message/footer: as high as they need to be read whole.
         string status = string.Join(" · ", new[] { blueprintStatus, actions?.Status }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());

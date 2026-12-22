@@ -67,8 +67,31 @@ internal sealed class BlueprintTexts
     {
         kit = k;
         float now = k.Measure("Blueprint", GameTextStyle.UiControl, 15).Width;
-        if (now == probe && k.Tokens.Revision == revision && kept.Count < 256) return;
-        kept.Clear(); probe = now; revision = k.Tokens.Revision;
+        if (now == probe && k.Tokens.Revision == revision && kept.Count + fields.Count < 256) return;
+        kept.Clear(); fields.Clear(); probe = now; revision = k.Tokens.Revision;
+    }
+
+    // a text field's hint and a drop-down's choice are drawn by Kiln at its own Text size, whatever Shaper's says
+    private readonly record struct Field(string Text, GameTextStyle Style, float Around, float Room, float Unit);
+    private readonly Dictionary<Field, (float Width, string Text)> fields = [];
+
+    /// <summary>The box for an empty text field: Kiln draws the hint past a box that is too narrow for it. <paramref name="around"/>:
+    /// the pixels in the box beside the hint. Answers the box's width, at most <paramref name="room"/>, and the hint that fits it.</summary>
+    public (float Width, string Text) FieldFor(string hint, float around, float room, GameTextStyle style = GameTextStyle.UiPlaceholder)
+    {
+        var field = new Field(hint, style, around, room, kit!.Scale);
+        if (fields.TryGetValue(field, out var known)) return known;
+        var k = kit;
+        float words = k.Measure(hint, style).Width;
+        return fields[field] = words + around <= room ? (words + around, hint) : (room, k.Fit(hint, style, 0, Math.Max(1, room - around)));
+    }
+
+    /// <summary>The box for a drop-down that shows any of <paramref name="choices"/> whole, at most <paramref name="room"/> wide.</summary>
+    public float ChoiceFor(string[] choices, float room)
+    {
+        float width = 0, around = kit!.U(26 + 47 * Math.Max(1, Client.ShaperTextScale.KilnOf(kit))); // the padding, and the arrow's square
+        foreach (string choice in choices) width = Math.Max(width, FieldFor(choice, around, room, GameTextStyle.UiBody).Width);
+        return width;
     }
 
     private BlueprintText Kept(string text, GameTextStyle style, float size, float smallest, float width, float height, int most)
