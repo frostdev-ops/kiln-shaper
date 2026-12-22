@@ -301,18 +301,14 @@ public sealed class ChestPanelTab : IShaperPanelTab
 
     private ChestDraft Loot(UiDraw ui, UiKit kit, ChestPanelModel m, ChestDraft draft)
     {
-        // instead of a loot table: what the chest has now, or none
+        // instead of a loot table: what the chest has now, or none. A new chest has only the second, beside the search.
         string none = ShaperLocale.Get("chests.panel.lock_only");
-        if (m.Selected == 0)
-        {
-            if (CardRows.Button(ui, kit, none + "##chests.loot.none", selected: draft.Loot == "none")) draft = draft with { Loot = "none" };
-        }
-        else
+        if (m.Selected != 0)
         {
             int instead = CardRows.Choice(ui, kit, "chests.loot.instead", "", [ShaperLocale.Get("chests.panel.keep_loot"), none], draft.Loot == "existing" ? 0 : draft.Loot == "none" ? 1 : -1);
             if (instead >= 0) draft = draft with { Loot = instead == 0 ? "existing" : "none" };
         }
-        if (Picker(ui, kit, m, "loot", ShaperLocale.Get("chests.panel.search_loot"), ref lootSearch, lootTyping, draft.Loot) is { } picked) draft = draft with { Loot = picked };
+        if (Picker(ui, kit, m, "loot", ShaperLocale.Get("chests.panel.search_loot"), ref lootSearch, lootTyping, draft.Loot, m.Selected == 0 ? none : null) is { } picked) draft = draft with { Loot = picked };
         string gear = ShaperLocale.Get("chests.panel.gear_level"), stacks = ShaperLocale.Get("chests.panel.stacks"), rarest = ShaperLocale.Get("chests.panel.rarest");
         float column = CardRows.Column(kit, "chests.loot.column", [gear, stacks]);
         draft = draft with
@@ -321,7 +317,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
             Slots = Number(ui, kit, "slots", stacks, draft.Slots, 0, 120, column),
         };
         int clicked = CardRows.Choice(ui, kit, "chests.rarity", rarest, [ShaperLocale.Get("chests.panel.own_rarity"), .. Rarities.Select(RarityWord)],
-            draft.MaxRarity is { } most ? Array.IndexOf(Rarities, most) + 1 : 0, drawn: rarityButtons);
+            draft.MaxRarity is { } most ? Array.IndexOf(Rarities, most) + 1 : 0, drawn: rarityButtons, labelBeside: true);
         for (int i = 0; i < Rarities.Length; i++)
         {
             var at = rarityButtons[i + 1];
@@ -459,16 +455,25 @@ public sealed class ChestPanelTab : IShaperPanelTab
     }
 
     /// <summary>A search and a page of pictures; answers the id of the one clicked, or null.</summary>
-    private string? Picker(UiDraw ui, UiKit kit, ChestPanelModel m, string kind, string searchHint, ref string search, Props.SearchPause typing, string selected)
+    /// <param name="none">A button beside the search that answers "none", when given.</param>
+    private string? Picker(UiDraw ui, UiKit kit, ChestPanelModel m, string kind, string searchHint, ref string search, Props.SearchPause typing, string selected, string? none = null)
     {
         string refresh = ShaperLocale.Get("chests.panel.refresh_choices") + "##chests.choices." + kind;
-        if (ui.SearchField("##chests.find." + kind, ref search, searchHint, options: new() { Width = Math.Max(1, CardRows.Room(ui, kit) - CardRows.ButtonUnits(kit, refresh) - CardRowRules.GapUnits) }))
+        float left = CardRows.Room(ui, kit) - CardRows.ButtonUnits(kit, refresh) - CardRowRules.GapUnits;
+        if (none is not null)
+        {
+            none += "##chests.choices.none." + kind;
+            // under the search where its hint would be cut (Kiln's field: 55 units around its words)
+            float less = left - CardRows.ButtonUnits(kit, none) - CardRowRules.GapUnits;
+            if (less >= entries.FieldFor(searchHint, kit.U(56), kit.U(left)).Width / kit.Scale) left = less;
+        }
+        if (ui.SearchField("##chests.find." + kind, ref search, searchHint, options: new() { Width = Math.Max(1, left) }))
             typing.Typed(Environment.TickCount64);
         var shown = m.Picker(kind);
         if (CardRows.Button(ui, kit, refresh, beside: true)) m.LoadPicker(kind, shown.Page, search);
+        string? picked = none is not null && CardRows.Button(ui, kit, none, selected: selected == "none", beside: true) ? "none" : null;
         string note = m.LoadNote(kind);
         CardRows.Note(ui, kit, note.Length == 0 && shown.Rows.Count == 0 ? ShaperLocale.Get("chests.panel.no_matches") : note);
-        string? picked = null;
         tiles.Begin(ui, kit);
         foreach (var row in shown.Rows)
             if (tiles.Tile("##chest.choice." + kind + "." + row.Id, row.Icon, row.DisplayName, row.Id == selected)) picked = row.Id;

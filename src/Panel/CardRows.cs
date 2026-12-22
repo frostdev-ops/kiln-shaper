@@ -49,8 +49,11 @@ internal static class CardRowRules
     public readonly record struct ChoiceRow(bool LabelOver, float Label, float[] Widths, bool[] Breaks);
 
     /// <summary>Lays out <paramref name="label"/> (may be empty) and <paramref name="choices"/> in <paramref name="room"/> units.
-    /// <paramref name="column"/>: the least the label takes, so the controls of rows under each other line up.</summary>
-    public static ChoiceRow Choices(ICardMeasure measure, string label, ReadOnlySpan<string> choices, float room, float text, float column = 0)
+    /// <paramref name="column"/>: the least the label takes, so the controls of rows under each other line up.
+    /// <paramref name="labelBeside"/>: where the choices need more than one line anyway, the label stays beside the first
+    /// unless that costs one more.</summary>
+    public static ChoiceRow Choices(ICardMeasure measure, string label, ReadOnlySpan<string> choices, float room, float text, float column = 0,
+        bool labelBeside = false)
     {
         var widths = new float[choices.Length];
         float all = GapUnits * Math.Max(0, choices.Length - 1);
@@ -58,13 +61,15 @@ internal static class CardRowRules
         float beside = label.Length == 0 ? 0 : Math.Max(column, MathF.Ceiling(measure.Width(label, LabelUnits * text, false)) + LabelGapUnits);
         bool over = label.Length > 0 && beside + all > room;
         // aligned with the rows around it only while that keeps it on one row
-        if (over && column > 0)
+        if (over && (column > 0 || labelBeside))
         {
             float own = MathF.Ceiling(measure.Width(label, LabelUnits * text, false)) + LabelGapUnits;
-            if (own + all <= room) { beside = own; over = false; }
+            if (own + all <= room || labelBeside && own + widths.Max() <= room && Lines(widths, room - own) <= Lines(widths, room)) { beside = own; over = false; }
         }
         var breaks = PanelLayout.Wrap(widths, over || label.Length == 0 ? room : Math.Max(1, room - beside), GapUnits, out var fitted);
         return new(over, over ? 0 : beside, fitted, breaks);
+
+        static int Lines(float[] widths, float room) => PanelLayout.Wrap(widths, room, GapUnits, out _).Count(starts => starts);
     }
 
     /// <summary>A button's width for its words.</summary>
@@ -217,15 +222,16 @@ internal static class CardRows
     /// <summary>A label and its choices as buttons, on one row where they fit; answers the choice clicked, or -1.</summary>
     /// <param name="disabled">A bit for each choice that can't be picked now.</param>
     /// <param name="drawn">Gets where each button is, when given.</param>
+    /// <param name="labelBeside">See <see cref="CardRowRules.Choices"/>.</param>
     public static int Choice(UiDraw ui, UiKit k, string id, string label, ReadOnlySpan<string> choices, int selected, uint disabled = 0, float column = 0,
-        UiItem[]? drawn = null)
+        UiItem[]? drawn = null, bool labelBeside = false)
     {
         var row = Of(ui, k, id, label, column, choices.Length);
         if (!row.Stale)
             for (int i = 0; i < choices.Length && !row.Stale; i++) row.Stale = !string.Equals(row.Words[i], choices[i], StringComparison.Ordinal);
         if (row.Stale)
         {
-            var laid = CardRowRules.Choices(Measure(k), label, choices, row.Room, ShaperTextScale.Of(k), column);
+            var laid = CardRowRules.Choices(Measure(k), label, choices, row.Room, ShaperTextScale.Of(k), column, labelBeside);
             (row.LabelOver, row.Label, row.Widths, row.Breaks) = (laid.LabelOver, laid.Label, laid.Widths, laid.Breaks);
             row.Words = choices.ToArray();
             row.Buttons = new PanelButton[choices.Length];

@@ -44,6 +44,33 @@ public sealed class CardRowsTests
     }
 
     [Fact]
+    public void A_label_stays_beside_choices_that_wrap_anyway_unless_it_costs_a_line()
+    {
+        string[] choices = ["The item's own rarity", "Common", "Uncommon", "Rare", "Epic", "Legendary"];
+        static int Lines(CardRowRules.ChoiceRow row) => 1 + row.Breaks.Count(b => b) + (row.LabelOver ? 1 : 0);
+        int kept = 0, over = 0;
+        foreach (float text in new[] { 1f, 1.25f, 1.4f })
+            for (float room = Narrow; room <= 700; room += 5)
+            {
+                var plain = CardRowRules.Choices(Letters, "Rarest loot", choices, room, text);
+                var row = CardRowRules.Choices(Letters, "Rarest loot", choices, room, text, labelBeside: true);
+                Assert.True(Lines(row) <= Lines(plain), $"text {text}, room {room}");
+                if (!plain.LabelOver) continue;
+                if (row.LabelOver) { over++; continue; }
+                kept++;
+                Assert.Equal(Lines(plain) - 1, Lines(row));
+                float x = row.Label;
+                for (int i = 0; i < choices.Length; i++)
+                {
+                    x = i == 0 ? x + row.Widths[i] : row.Breaks[i] ? row.Widths[i] : x + CardRowRules.GapUnits + row.Widths[i];
+                    Assert.True(x <= room + .01f, $"text {text}, room {room}: {choices[i]} ends at {x}");
+                    Assert.Equal(CardRowRules.ButtonWidth(Letters, choices[i], text), row.Widths[i]);
+                }
+            }
+        Assert.True(kept > 0 && over > 0);
+    }
+
+    [Fact]
     public void Rows_under_each_other_line_up_but_not_where_that_would_cost_a_row()
     {
         Assert.Equal(120, CardRowRules.Choices(Letters, "Snap", ["Grid", "Free"], Narrow, 1, column: 120).Label);
