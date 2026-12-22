@@ -115,6 +115,7 @@ public sealed class ScreenPicturesTests
             ("32c-swap-material", true, s => { s.ModeOn(); s.Calm(); s.Open("ground"); s.Tile("ground", "ground.replace"); }),
             ("32d-arch", true, s => { s.ModeOn(); s.Calm(); s.Open("shapes"); s.Tile("shapes", "shapes.arch"); }),
             ("32e-last-used", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Do(p => { foreach (byte m in new byte[] { 139, 9, 135, 136 }) p.SetMaterial(m); }); s.Open("fill"); }),
+            ("32f-options-counted", true, s => { s.ModeOn(); s.Calm(); s.Open("ground"); s.Tile("ground", "ground.replace"); s.Run(300); s.Set("maskCategory", "Ground"); s.Set("maskSurface", true); s.Do(p => p.SetIncludeProtected(true)); }),
             ("33-arrow-move", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.move"); s.Do(p => p.PickSide("right")); }),
             ("33b-arrow-repeat", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Do(p => p.PickSide("up")); s.Pick("copy", "copy.stack"); }),
             ("33c-arrow-ramp", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Do(p => { p.FitMarkedArea(true); p.SetWedge("west", 0); }); s.Pick("shapes", "shapes.wedge"); }),
