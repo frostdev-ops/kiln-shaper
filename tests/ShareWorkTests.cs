@@ -125,6 +125,31 @@ public sealed class ShareWorkTests : IDisposable
     }
 
     [Fact]
+    public void The_memory_check_refuses_only_what_can_not_fit()
+    {
+        const long MB = 1 << 20, share = 512 * MB; // what Kiln gives its mods, whatever the machine has
+        int collected = 0;
+        long used = 60 * MB;
+        bool Fits(long cells) => BlueprintMemory.Fits(cells * 8, share, () => used, () => { collected++; used = 60 * MB; });
+        Assert.True(Fits(10_000_000)); Assert.True(Fits(27_000_000)); Assert.True(Fits(50_000_000));
+        Assert.Equal(0, collected);
+        used = 480 * MB; // mostly what an earlier paste left behind
+        Assert.True(Fits(27_000_000));
+        Assert.Equal(1, collected);
+        Assert.False(Fits(60_000_000)); // no room beside what is in use
+        Assert.Equal(2, collected);
+        Assert.False(Fits(2_000_000_000)); // never any room: nothing to collect for
+        Assert.Equal(2, collected);
+    }
+
+    [Fact]
+    public void An_ordinary_blueprint_never_depends_on_how_busy_the_machine_is()
+    {
+        GC.Collect(); // .NET reports the machine's load from its first collection on
+        foreach (long cells in new[] { 1L, 4_194_304, 8_000_000, 20_000_000 }) Assert.Null(BlueprintMemory.WhyNot(cells));
+    }
+
+    [Fact]
     public async Task Loading_a_blueprint_keeps_to_the_cells_a_player_may_use()
     {
         var player = new EntityId(40);
