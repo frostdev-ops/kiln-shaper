@@ -7,7 +7,6 @@ using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Server;
 using CoreCurve = KilnShaper.Core.Selections.Curve;
-using CoreSel = KilnShaper.Core.Selections.Selection;
 
 namespace KilnShaper.Ops;
 
@@ -72,19 +71,23 @@ public sealed class PathOperation : KernelOperation
 
     protected override CellBox PlanBounds(OperationContext ctx, ISelection selection)
     {
-        if (ReadArgs(ctx, out _) is not { } p) return selection.Bounds;
-        var box = PathOperations.SearchBounds(p.Curve, p.WidthOverride, p.Depth, p.SearchRange, p.ClearAbove);
-        return new CellBox(box.X, box.Y, box.Z, box.SizeX, box.SizeY, box.SizeZ);
+        return ReadArgs(ctx, out _) is { } p ? Searched(ctx, p) : selection.Bounds;
     }
 
-    /// <remarks>The ground along the curve, piece by piece: an altar or a base inside a long bend's box, but nowhere near the
-    /// path, doesn't stop it.</remarks>
-    protected override FootprintScope? WiderScope(OperationContext ctx, ISelection selection, CellBox bounds) =>
-        ReadArgs(ctx, out _) is not { } p ? null
-            // The pieces say it all; the curve itself may hang over the ground or be wider than this path, so the scope's own
-            // selection is only the first marker.
-            : new FootprintScope(CoreSelection.From(CoreSel.Sphere(p.Curve.Points[0].Cell, 0)), Border,
-                PathOperations.ReachBoxes(p.Curve, p.WidthOverride, p.Depth, p.SearchRange, p.ClearAbove).Select(b => b.ToKiln()).ToArray());
+    // Where a path looks for the ground: far above and below its curve, as far as the world goes. There is no ground past its top or
+    // bottom, so reaching past them isn't in the way of a path that changes nothing there.
+    private static CellBox Searched(OperationContext ctx, Parsed p)
+    {
+        var box = PathOperations.SearchBounds(p.Curve, p.WidthOverride, p.Depth, p.SearchRange, p.ClearAbove).ToKiln();
+        if (ctx.World.Extent is not { } world) return box;
+        int from = Math.Max(box.Y, world.Y), to = Math.Min(box.End.Y, world.End.Y);
+        return from < to ? box with { Y = from, SizeY = to - from } : box;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>It searches a tall box and changes a thin layer in it: a chest in a cellar under the path, or an altar inside a long
+    /// bend, doesn't stop it.</remarks>
+    protected override bool ChecksPlan(OperationContext ctx) => true;
 
     protected override long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds)
     {
@@ -113,8 +116,7 @@ public sealed class PathOperation : KernelOperation
         if (ctx.Grant.MaxCells <= 0) return false;
         try
         {
-            var box = PathOperations.SearchBounds(p.Curve, p.WidthOverride, p.Depth, p.SearchRange, p.ClearAbove).ToKiln();
-            return SafeCells.Count(box) > Math.Max(KernelStream.PartCells(ctx), (double)ctx.Grant.MaxCells * SelectionLimits.SizeHeadroom);
+            return SafeCells.Count(Searched(ctx, p)) > Math.Max(KernelStream.PartCells(ctx), (double)ctx.Grant.MaxCells * SelectionLimits.SizeHeadroom);
         }
         catch (OverflowException) { return false; } // the footprint refuses it in its own words
     }

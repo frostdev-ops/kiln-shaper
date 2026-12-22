@@ -59,6 +59,9 @@ public readonly record struct OperationFootprint(CellBox? Box, long Cells)
     /// the check for protected objects doesn't measure them again. Null: it does.</summary>
     public IReadOnlyList<Kiln.PropGeometry>? Bodies { get; init; }
 
+    /// <summary>For an edit without a <see cref="Box"/> yet: the box it looks for its cells in, which has to be in the world.</summary>
+    public CellBox? Searched { get; init; }
+
     /// <summary>No world change.</summary>
     public static OperationFootprint None => new(null, 0);
 

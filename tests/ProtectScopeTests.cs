@@ -655,7 +655,10 @@ public sealed class ProtectScopeKernelTests
     {
         guard.Protected.Add((new CellBox(10, 0, 110, 1, 1, 1), new GuardedObject(new EntityId(99), "Flame Altar", new WorldPosition(5, 0, 55))));
         guard.Protected.Add((new CellBox(90, 0, 40, 1, 1, 1), new GuardedObject(new EntityId(97), "Flame Altar", new WorldPosition(45, 0, 20))));
-        Assert.NotEqual(RefusalCode.Protected, Preview(Curve(), "path", ["9", .. settings]).Code);
+        // Level ground, so that there is a path to make: what doesn't change stops nothing.
+        for (int x = -12; x < 134; x++) for (int z = -12; z < 134; z++) world.Cells[new(x, 0, z)] = Voxel.Of(5, 255);
+        var beside = Preview(Curve(), "path", ["9", .. settings]);
+        Assert.True(beside.Ok, beside.Text);
         guard.Protected.Add((new CellBox(120, 0, 100, 1, 1, 1), new GuardedObject(new EntityId(98), "Flame Altar", new WorldPosition(60, 0, 50))));
         Assert.Equal(RefusalCode.Protected, Preview(Curve(), "path", ["9", .. settings]).Code);
     }

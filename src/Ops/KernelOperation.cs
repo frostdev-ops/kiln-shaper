@@ -83,12 +83,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// every cell they can touch.</summary>
     protected virtual CellBox PlanBounds(OperationContext ctx, ISelection selection) => selection.Bounds;
 
-    /// <summary>The cells a kernel with a widened <see cref="PlanBounds"/> really reaches, for the checks of bases and
-    /// protected objects. Null, the default: all of the box.</summary>
-    protected virtual FootprintScope? WiderScope(OperationContext ctx, ISelection selection, CellBox bounds) => null;
-
     /// <summary>Whether this request changes far fewer cells than its area holds, and only its plan tells which (Raise, Lower and
-    /// Level that follow the marked ground). Bases, zones and protected objects are then checked by the planned cells
+    /// Level that follow the marked ground, and Path). Bases, zones and protected objects are then checked by the planned cells
     /// (<see cref="OperationContext.PlanCheck"/>) instead of the area's: a cellar under a garden doesn't stop the garden. Not for a
     /// kernel that takes objects: those are checked with its area.</summary>
     protected virtual bool ChecksPlan(OperationContext ctx) => false;
@@ -131,12 +127,12 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             return OperationFootprint.None;
         }
         // protect-scope: a kernel that changes only the selection's own cells (ChangesOnlySelectedCells) is checked for
-        // bases and protected objects by those cells and its border, not the whole box. A widened box says its own
-        // (WiderScope). Any other kernel (masonry fills the box) keeps the box check.
+        // bases and protected objects by those cells and its border, not the whole box. Any other kernel (masonry fills the
+        // box) keeps the box check.
         var footprint = bounds == s.Bounds
             ? OperationFootprint.Of(s) with { Scope = ChangesOnlySelectedCells ? new FootprintScope(s, Border) : null }
-            : new OperationFootprint(bounds, FootprintCells(context, s, bounds)) { Scope = WiderScope(context, s, bounds) };
-        if (ByPlan(context)) return new OperationFootprint(null, footprint.Cells);
+            : new OperationFootprint(bounds, FootprintCells(context, s, bounds));
+        if (ByPlan(context)) return new OperationFootprint(null, footprint.Cells) { Searched = bounds };
         if (objects is null || !EmptiesArea(context)) return footprint;
         var scoped = WithSelection(context, ObjectArea(context, s));
         AreaObjectPick pick;

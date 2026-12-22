@@ -319,7 +319,7 @@ public sealed class RequestPipeline
             };
             var footprint = op.Footprint(ctx, out var refusal);
             if (refusal is not null) return Task.FromResult(refusal);
-            if (footprint.Box is { } area)
+            if ((footprint.Box ?? footprint.Searched) is { } area)
             {
                 if (PastTheEdge(area, language) is { } outside) return No(RefusalCode.BadArguments, outside);
                 if (!Services.World.Available) return No(RefusalCode.Unavailable, Services.World.WhyUnavailableIn(language));
