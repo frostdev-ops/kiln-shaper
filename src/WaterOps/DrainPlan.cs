@@ -96,6 +96,9 @@ public sealed class DrainPlan
     /// <summary>A tick's work today, in depth samples: the tier's pace of full-height column calls.</summary>
     public double TickBudget { get; }
 
+    /// <summary>What it works on.</summary>
+    internal IReadOnlyList<CellBox> Spans => spans;
+
     /// <summary>Distinct columns.</summary>
     public int Columns => WaterSpans.Columns(spans);
 

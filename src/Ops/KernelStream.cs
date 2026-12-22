@@ -22,16 +22,23 @@ internal sealed class KernelStream
     private readonly int border;
     private readonly IEnumerator<CellBox> tiles;
 
-    public KernelStream(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, int border)
+    /// <param name="onlyTheMiddle">far-shapes: only the part in the middle, where a round area has cells too: it tells whether the
+    /// change works there at all.</param>
+    public KernelStream(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, int border, bool onlyTheMiddle = false)
     {
         this.ctx = ctx;
         this.call = call;
         this.core = core;
         this.border = Math.Max(0, border);
         var (boxes, total) = Tiles(bounds, this.border, PartCells(ctx));
+        if (onlyTheMiddle)
+            boxes = boxes.Take(1).Select(b => b with { X = bounds.X + (bounds.SizeX - b.SizeX) / 2, Z = bounds.Z + (bounds.SizeZ - b.SizeZ) / 2 });
         tiles = boxes.GetEnumerator();
         Total = total;
     }
+
+    /// <summary>far-shapes: the biggest area (its box, in cells) a preview counts part by part, some twenty seconds at most.</summary>
+    public const long MostPreviewed = 1L << 28;
 
     /// <summary>The cells one part reads at most (<see cref="ShaperServerSettings.EditPartCells"/>).</summary>
     public static int PartCells(OperationContext ctx) =>

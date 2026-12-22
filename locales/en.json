@@ -2859,6 +2859,8 @@
         "repainted": "{0:N0} repainted",
         "cells_one": "{0:N0} cell",
         "cells_other": "{0:N0} cells",
+        // for a preview of an area too big to count what changes; {0} the cells of the area
+        "up_to": "up to {0:N0} cells",
         // {0} ops.kernel.counts.cells_*, {1} the parts (ops.kernel.counts.added, ...) joined by ", "
         "with_parts": "{0} ({1})"
       },

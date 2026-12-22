@@ -7,6 +7,7 @@ using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Server;
+using KilnShaper.Share;
 using CoreCell = KilnShaper.Core.Cell;
 using CoreSel = KilnShaper.Core.Selections.Selection;
 using SCellChange = KilnShaper.Core.CellChange;
@@ -271,7 +272,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// out not to go in parts (nothing is written then: it is known at the first part).</summary>
     private async Task<OperationOutcome?> RunInParts(OperationContext ctx, KernelCall call, ISelection selection)
     {
-        var stream = new KernelStream(ctx, call, CoreOf(selection), selection.Bounds, Border);
+        bool rough = Rough(ctx, selection);
+        var stream = new KernelStream(ctx, call, CoreOf(selection), selection.Bounds, Border, onlyTheMiddle: rough);
         var first = await stream.Next();
         if (stream.NotInParts) return null;
         string name = NameIn(ctx);
@@ -284,6 +286,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         picks.Remove(ctx);
         using var owned = first ?? KernelPlan.Empty;
         if (ctx.OnTop is { } onTop && await CheckOnTop(ctx, onTop, call, selection) is { } inTheWay) return inTheWay;
+        if (rough) return AtMost(ctx, selection.CellCount, stream.Total, pick);
         bool survival = MaterialCostGate.IsActive(ctx);
         Dictionary<byte, long>? materialCounts = survival ? new Dictionary<byte, long>() : null;
         if (materialCounts is not null) owned.AddMaterialCounts(materialCounts);
@@ -401,6 +404,20 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             What(ctx.Language, CountShown(ctx, writeStream), Counts(ctx.Language, CountShown(ctx, writeStream), writeStream.Added, writeStream.Removed, writeStream.Repainted), 0, done: true)) + pick.Note, ctx.Language);
         if (partRefundNote.Length > 0) result = result with { Text = result.Text + partRefundNote };
         return result.Ok ? result with { Data = PartsData(ctx, writeStream) } : result;
+    }
+
+    /// <summary>far-shapes: whether a preview only says how many cells can change at the most: counting them in an area this big would
+    /// take minutes, or hours. Enter makes the change all the same, part by part. What has to be paid for is always counted.</summary>
+    protected static bool Rough(OperationContext ctx, ISelection selection) =>
+        ctx.PreviewOnly && !MaterialCostGate.IsActive(ctx) && SafeCells.Count(selection.Bounds) > KernelStream.MostPreviewed;
+
+    private OperationOutcome AtMost(OperationContext ctx, long cells, int parts, AreaObjectPick pick)
+    {
+        var data = new ShaperArgs().Set("cells", cells).Set("parts", parts).Set("faces", 0);
+        if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
+        if (pick.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, pick.KeptItems);
+        return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would_in_parts", NameIn(ctx),
+            What(ctx.Language, cells, ShaperLocale.In(ctx.Language, "ops.kernel.counts.up_to", cells), pick.Taken.Length), parts) + pick.Note, data: data);
     }
 
     private static bool TryConsumeMaterialBudget(KernelPlan part, Dictionary<byte, long> remaining)
@@ -594,8 +611,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx), ShaperLocale.In(ctx.Language, "ops.kernel.why.settings"))));
         }
         // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this); one array holds up to
-        // Array.MaxLength.
-        if (SafeCells.Count(readBox) > Array.MaxLength)
+        // Array.MaxLength, and the area has to fit in memory.
+        if (SafeCells.Count(readBox) is var cells && (cells > Array.MaxLength || !BlueprintMemory.HasRoom(cells * CellIo.ReadBytes)))
             return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx), ctx.Language)));
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, readBox); }

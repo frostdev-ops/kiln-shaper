@@ -20,7 +20,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private int clientThread = Environment.CurrentManagedThreadId;
     private int stageEpoch;
     private IDisposable? renderSubscription;
-    private bool started, disposed, previewSucceeded, surfaceReceived, historyPreview, screenWasOpen;
+    private bool started, disposed, previewSucceeded, previewInParts, surfaceReceived, historyPreview, screenWasOpen;
     private uint applyId, catalogId, worldSession;
     private readonly Dictionary<string, string> previewBindings = [];
     public PreviewMarker? Marker { get; private set; }
@@ -302,7 +302,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void TryReady()
     {
         if (!previewSucceeded || State.Draft is not { } draft) return;
-        if (Simple(draft))
+        if (Simple(draft) || previewInParts)
         {
             if (cellSize <= 0 || frozenSelection is not { } s) return;
             var b = s.Bounds;
@@ -345,6 +345,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             ReceiveSitePreview(r);
             BindPreview(r.Data);
             NoteReady(r);
+            previewInParts = r.Data.GetInt("parts") > 0; // no picture comes: it is too big to show cell by cell
             if (historyPreview) Message = r.Text;
             previewSucceeded = true; TryReady(); return;
         }
