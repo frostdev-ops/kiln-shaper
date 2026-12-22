@@ -29,6 +29,7 @@ public sealed class KernelTests
         var services = new ShaperServices(world, guard, new FakeLocator(), () => settings, registry);
         registry.Discover(services);
         ShaperStubs.RegisterMissing(registry);
+        KilnShaper.Adapters.CoreSelection.Register(); // round areas, as the mod does when it starts
         pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), replies);
         perms.Grant(Root, ShaperNodes.Admin);
         perms.Grant(Ada, ShaperNodes.Use);

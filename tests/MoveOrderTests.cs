@@ -70,6 +70,7 @@ public sealed class MoveOrderTests
             Assert.True(all.IsSubsetOf(standing), $"{all.Except(standing).Count()} blocks are nowhere after the write at {w.Box}");
         }
         Assert.Equal(all.Count, world.Values.Count(v => v.Raw != 0)); // moved whole
+        foreach (var (p, v) in World()) Assert.Equal(v.Raw, world[new CellPos(p.X + by.X, p.Y + by.Y, p.Z + by.Z)].Raw);
     }
 
     [Fact]

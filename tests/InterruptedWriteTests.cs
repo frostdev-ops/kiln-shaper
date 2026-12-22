@@ -320,11 +320,13 @@ public sealed class InterruptedWriteTests
     {
         settings.HistoryEntries = entries;
         settings.HistoryCells = cells;
+        settings.EditChunksPerTick = 1; // 64 engine blocks a call, so some of the move stands when the refusal comes
         world.PatchCells = true;
         House();
         await Select(0, 0, 0, 31, 31, 31);
-        world.RefuseIn = new CellBox(100, 0, 0, 4, 32, 32);
+        world.RefuseIn = new CellBox(100, 0, 24, 4, 32, 8);
         var r = await Run("move", "80", "east");
+        Assert.NotEmpty(world.PatchSets.Single().Applied);
         Assert.False(r.Ok);
         Assert.Equal("The world refused part of the change here (a protected area). Everything was put back.", r.Text);
         Assert.True(HouseStands());
