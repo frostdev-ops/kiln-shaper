@@ -5,6 +5,27 @@ using KilnShaper.Protocol;
 
 namespace KilnShaper.Props;
 
+/// <summary>What the server said to a choice or a preview made on Props' Move &amp; copy page. The list of props has the same
+/// line for its own words ("Props ready."): those are never an answer, whichever page is open when it arrives.</summary>
+internal sealed class PropsAnswer
+{
+    private PropTemplate[]? list;
+    private string quiet = "";
+
+    /// <summary>What is said now isn't an answer: another page, a list on its way.</summary>
+    public void Quiet(PropsClientSnapshot state) => quiet = state.Status;
+
+    /// <summary>Every frame: a list that arrived brought its own words.</summary>
+    public void See(PropsClientSnapshot state)
+    {
+        if (ReferenceEquals(list, state.Choices)) return;
+        list = state.Choices; Quiet(state);
+    }
+
+    /// <summary>The answer, or nothing.</summary>
+    public string To(PropsClientSnapshot state) => state.Status == quiet ? "" : state.Status;
+}
+
 /// <summary>Discovered by M1/M3. Only intent is edited here; world changes are frozen panel drafts sent to the server.</summary>
 public sealed class PropsPanelTab : IShaperPanelTab
 {
@@ -23,7 +44,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
     /// <summary>The hammer's materials on one page: three rows of eight at Text size 100 %.</summary>
     internal const int MaterialsOnPage = 24;
 
-    private string search = "", category = "All", materialSearch = "", quietStatus = "";
+    private string search = "", category = "All", materialSearch = "";
+    private readonly PropsAnswer answer = new();
     private float dx = .5f, dy, dz;
     private bool materialsRequested;
     private int page, turnAxis, turnStep = 2, materialPage;
@@ -45,10 +67,11 @@ public sealed class PropsPanelTab : IShaperPanelTab
         model.SeenTab(); // prop-hands: the tab being shown counts as the Props tool being out (the hands-on keys work)
         var state = model.Snapshot;
         var tool = model.Tool;
-        if (state.Fresh || typing.Take(Environment.TickCount64)) { typing.Clear(); model.Load(search, category); }
+        if (state.Fresh || typing.Take(Environment.TickCount64)) { typing.Clear(); model.Load(search, category); answer.Quiet(model.Snapshot); }
         var frameTool = tool;
         using var look = CardRows.Begin(ui, kit);
-        if (CardRows.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page)) quietStatus = state.Status;
+        if (CardRows.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page)) answer.Quiet(state);
+        answer.See(state);
         switch (page)
         {
             case 0: Choose(); break;
@@ -137,7 +160,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             }
             CardRows.Say(ui, kit, ShaperLocale.Get("props.panel.selected_count", state.Selected));
             // the server's answer to a choice or a preview made on this page, never the list's
-            if (state.Status.Length > 0 && state.Status != quietStatus) CardRows.Note(ui, kit, state.Status);
+            CardRows.Note(ui, kit, answer.To(state));
             CardRows.Note(ui, kit, state.Selected == 0 ? ShaperLocale.Get("props.panel.select_first") : ShaperLocale.Get("props.panel.affects_selected"));
             string east = ShaperLocale.Get("props.panel.move_x"), up = ShaperLocale.Get("props.panel.move_y"), north = ShaperLocale.Get("props.panel.move_z");
             float column = CardRows.Column(kit, "props.move.column", [east, up, north]);

@@ -71,6 +71,23 @@ public sealed class PropsCardTests
 
     /// <summary>Big letters make fewer pictures in a row: the card shows two rows and its next page begins after them.</summary>
     [Fact]
+    public void The_list_of_props_is_no_answer_on_the_move_page_but_a_choice_made_there_is()
+    {
+        var answer = new PropsAnswer();
+        var state = new PropsClientSnapshot([], [], [], [], null, default) { Status = "Loading props." };
+        answer.Quiet(state); answer.See(state);
+        Assert.Equal("", answer.To(state));
+        state = state with { Choices = new PropTemplate[1], Status = "Props ready." }; // arrives while the page is open
+        answer.See(state);
+        Assert.Equal("", answer.To(state));
+        state = state with { Selected = 3, Status = "3 props selected." };
+        answer.See(state);
+        Assert.Equal("3 props selected.", answer.To(state));
+        answer.Quiet(state); // another page and back
+        Assert.Equal("", answer.To(state));
+    }
+
+    [Fact]
     public void The_next_page_of_props_begins_after_the_pictures_shown()
     {
         Assert.Equal(16, PropsPanelTab.NextPage(0, next: 16, sent: 16, page: 16));
