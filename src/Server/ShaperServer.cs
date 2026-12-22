@@ -27,6 +27,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private readonly Dictionary<uint, long> uploadedMs = []; // when a player's last part came
     private string groupsReported = "";
     private readonly Dictionary<uint, long> owedNextMs = []; // when to look again for items owed to a player
+    private long owedSeen;                                   // IMaterialBank.Debts at the last look
     private readonly HashSet<string> commandNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CommandRegistration> commands = [];
     private Tools.ShaperCommandTree? trees;
@@ -270,6 +271,8 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private async Task ReturnOwed(EntityId player)
     {
         long now = Environment.TickCount64;
+        // A build that ended just now left something for a player who may be back already, and have asked before it ended.
+        if (Services.Materials.Debts is var debts && debts != owedSeen) { owedSeen = debts; owedNextMs.Clear(); }
         if (player.IsNone || owedNextMs.TryGetValue(player.Value, out long next) && now < next) return;
         owedNextMs[player.Value] = now + 60_000;
         try
@@ -585,6 +588,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         uploadsReported.Clear();
         uploadedMs.Clear();
         owedNextMs.Clear();
+        (Services.Guard as KilnWorldGuard)?.Reset();
         keptWorld = null;
         Services.Kept.Clear();
     }

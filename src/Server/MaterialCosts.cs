@@ -132,6 +132,9 @@ public interface IMaterialBank
     /// <summary>Gives <paramref name="player"/> what an edit of theirs could not return because they had left, and says what
     /// they got. What doesn't fit in their bag stays owed.</summary>
     Task<IReadOnlyList<ReturnedMaterial>> ReturnOwedAsync(EntityId player) => Task.FromResult<IReadOnlyList<ReturnedMaterial>>([]);
+
+    /// <summary>How often an edit has left something for a player who was gone, since the server started.</summary>
+    long Debts => 0;
 }
 
 /// <summary>Fallback bank when no Kiln item service is wired.</summary>
@@ -654,7 +657,9 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         try
         {
             if (api.SteamIdOf(owner) == payer.SteamId) return false;
-            return Owe(payer.SteamId, new() { [item.Value] = count });
+            if (!Owe(payer.SteamId, new() { [item.Value] = count })) return false;
+            Debts++;
+            return true;
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or InvalidDataException)
         {
@@ -662,6 +667,8 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
             return false;
         }
     }
+
+    public long Debts { get; private set; }
 
     private bool Owe(ulong steamId, Dictionary<uint, long> items)
     {
@@ -679,11 +686,13 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         ulong steamId = api.SteamIdOf(player);
         if (steamId == 0 || !api.ItemsAvailable || api.Owed(steamId) is not { Items.Count: > 0 } owed) return [];
         var given = new List<ReturnedMaterial>();
-        foreach (var (id, count) in owed.Items.ToArray())
+        foreach (uint id in owed.Items.Keys.ToArray())
         {
-            if (count <= 0) continue;
             // Giving takes a tick or more: they may have left, and their entity id gone to the next player.
             if (api.SteamIdOf(player) != steamId) break;
+            // Or they left and came back, and a second look has given them this one meanwhile.
+            long count = api.Owed(steamId)?.Items.GetValueOrDefault(id) ?? 0;
+            if (count <= 0) continue;
             var item = new ItemId(id);
             int part = (int)Math.Min(count, ItemCosts.MaxCount); // the most Kiln gives at once; the rest comes next time
             // Off the list first, so that nothing is given twice; what doesn't fit goes back on it.

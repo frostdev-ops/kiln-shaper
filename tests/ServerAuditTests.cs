@@ -102,6 +102,7 @@ public sealed class UploadTests
     private sealed class OwingBank : IMaterialBank
     {
         public int Looks { get; private set; }
+        public long Debts { get; set; }
         public bool Available => true;
         public double CostMultiplier(EntityId player) => 1;
         public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) => new Dictionary<byte, bool?>();
@@ -130,6 +131,28 @@ public sealed class UploadTests
         Assert.Equal(1, bank.Looks);
         Ask(3, "audit-now"); // at most once a minute
         Assert.Equal(1, bank.Looks);
+        // They were back before the build had ended: only now is something left for them.
+        bank.Debts++;
+        Ask(4, "audit-now");
+        Assert.Equal(2, bank.Looks);
+        Ask(5, "audit-now");
+        Assert.Equal(2, bank.Looks);
+    });
+
+    [Fact]
+    public void Work_in_Kilns_pool_rests_now_and_then() => With("shaper.admin", (server, ada, kiln) =>
+    {
+        var tasks = server.Services.Tasks;
+        Assert.True(tasks.OffTick);
+        var rests = tasks.Run("audit.rests", cancel =>
+        {
+            long before = KilnShaper.Core.LongWork.Rests;
+            for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < 2_000 && KilnShaper.Core.LongWork.Rests == before;) KilnShaper.Core.LongWork.Step(cancel);
+            return KilnShaper.Core.LongWork.Rests - before;
+        }, default);
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < 10_000 && !rests.IsCompleted;) { kiln.Step(); Thread.Sleep(1); }
+        Assert.True(rests.IsCompletedSuccessfully);
+        Assert.True(rests.Result > 0);
     });
 
     [Fact]

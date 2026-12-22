@@ -852,6 +852,7 @@ public sealed class SurvivalMaterialCostsTests
         Assert.True(refund.Complete);
         Assert.Empty(api.GivenBack);
         Assert.Equal(unused, api.Ledger[7656].Items[StoneItem.Value]);
+        Assert.Equal(1, bank.Debts);
         Assert.Empty(await bank.ReturnOwedAsync(Ada));
 
         // Ada is back with another entity id and a bag that has room for 15.
@@ -864,6 +865,25 @@ public sealed class SurvivalMaterialCostsTests
         Assert.Equal(unused - 15, Assert.Single(await bank.ReturnOwedAsync(back)).Count);
         Assert.Empty(api.Ledger);
         Assert.Empty(await bank.ReturnOwedAsync(back));
+    }
+
+    [Fact]
+    public async Task Two_looks_at_the_same_time_give_every_owed_item_once()
+    {
+        // They leave while the first item is given and come back: their next request looks again.
+        var api = new FakeKilnMaterialApi();
+        api.SteamIds[Ada.Value] = 7656;
+        api.Ledger[7656] = new() { Items = new() { [StoneItem.Value] = 30, [StoneItem.Value + 1] = 40 } };
+        var bank = new KilnMaterialBank(new FakeWorld(), null, api);
+        Task<IReadOnlyList<ReturnedMaterial>>? second = null;
+        api.OnGiveItems = (owner, item, count, _) =>
+        {
+            if (second is null) { second = Task.FromResult<IReadOnlyList<ReturnedMaterial>>([]); second = bank.ReturnOwedAsync(Ada); }
+            return new ItemsResult(ItemsStatus.Done, owner, item, count, count, [], "", 0, 1, false);
+        };
+        var first = await bank.ReturnOwedAsync(Ada);
+        Assert.Equal(70, first.Concat(await second!).Sum(g => g.Count));
+        Assert.Empty(api.Ledger);
     }
 
     [Fact]
