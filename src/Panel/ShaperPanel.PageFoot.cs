@@ -28,7 +28,8 @@ public sealed partial class ShaperPanel
         {
             pageFootOf = null;
             // the History card says it over its button; the line keeps its room, so nothing moves when it is used
-            return job?.Id == "history" && OffersStep?.Said is { } said && said == message ? "" : Message;
+            if (job?.Id == "history" && OffersStep?.Said is { } said && said == message) return "";
+            return message.Length > 0 ? Message : AreaToolMisses() ?? "";
         }
         if (!ReferenceEquals(pageFootOf, job))
         {
