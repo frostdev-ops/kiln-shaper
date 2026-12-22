@@ -1225,9 +1225,8 @@ public sealed partial class ShaperPanel
     /// <summary>A Crucible code: look at its blueprint, or get it right away.</summary>
     private void DrawBlueprintCode(UiDraw ui, UiKit k, ISchematicPanelActions? actions)
     {
-        string label = ShaperLocale.Get("panel.blueprints.code");
-        CardRows.Label(ui, k, label, over: false, CardRows.Column(k, "blueprints.code.column", [label]), field: true);
-        var code = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.code_hint"), k.U(26), ui.Cursor.AvailWidth, GameTextStyle.UiControl);
+        // no label: its lit button and its hint say what goes in
+        var code = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.code_hint"), k.U(26), ui.Cursor.AvailWidth);
         ui.TextBox("##blueprints.code", ref shareCodeText, code.Text, 32, new() { Width = code.Width / k.Scale });
         bool valid = ShareGalleryClient.TryCode(shareCodeText, out var canonical), ready = actions?.Available == true;
         if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.code_lookup"), "blueprints.code.lookup"), disabled: !valid, beside: true))
