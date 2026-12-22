@@ -1,0 +1,142 @@
+using System.Globalization;
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
+
+namespace KilnShaper.Panel;
+
+/// <summary>The switch an object tool's card has after something protected stopped it.</summary>
+internal interface IAnywaySwitch
+{
+    /// <summary>The card has it: to an admin, after such a refusal, until another change is previewed.</summary>
+    bool Offered { get; }
+    /// <summary>On: the change it was offered with is asked for once more, with what is protected. Off: that preview goes.</summary>
+    bool On { get; set; }
+    /// <summary>It can't be used now: the answer is on its way, or a change is being made.</summary>
+    bool Waits { get; }
+}
+
+/// <summary>The way past something protected where a card has no "Include protected objects and zones" of its own. An object tool (Props,
+/// Remove objects) gets that switch when it was refused, for that very change in that very place: whatever else is previewed is without
+/// it. An undo or a redo gets a button on the History card for that one step; the other steps stop at what is protected as before.
+/// The server decides both times: it turns the flag down from anyone but an admin, and says which refusal it helps with
+/// (<see cref="ShaperProtocol.AnywayKey"/>).</summary>
+public sealed partial class ShaperPanel : IAnywaySwitch
+{
+    // ---- the object tools' switch ----
+
+    /// <summary>The change that was refused: how it was asked for, for which area, and how its tool in the world asks again (null: the
+    /// card asked). <paramref name="OfRowCard"/>: Remove objects among the tools, not a page of Props.</summary>
+    private sealed record AnywayOf(PanelDraft Asked, SelectionWire? Area, Func<bool>? Again, bool OfRowCard);
+    private AnywayOf? anywayOf;
+    private bool anywayOn;      // the preview on screen includes what is protected
+    private bool askingAnyway;  // the preview that is being asked for, or goes, is the switch's own
+    private (uint Preview, Func<bool> Again)? askedByTool;
+
+    void IPreviewHost.AskedBy(uint preview, Func<bool> again) { lock (gate) askedByTool = (preview, again); }
+
+    /// <summary>What Props' pages draw; Remove objects has its own place (<see cref="DrawAnywaySwitch"/>).</summary>
+    bool IAnywaySwitch.Offered { get { lock (gate) return OffersAnyway && !anywayOf!.OfRowCard; } }
+    bool IAnywaySwitch.On { get => AnywayOn; set => AnywayOn = value; }
+    bool IAnywaySwitch.Waits { get { lock (gate) return AnywayWaits; } }
+
+    internal bool OffersAnyway { get { lock (gate) return anywayOf is not null && session.Grant.Admin; } }
+    private bool AnywayWaits => State.Phase is PreviewPhase.Loading or PreviewPhase.Applying || Job.Active || debounce.Pending || PreviewStale();
+
+    internal bool AnywayOn
+    {
+        get { lock (gate) return anywayOn; }
+        set
+        {
+            lock (gate)
+            {
+                if (anywayOn == value || !OffersAnyway || AnywayWaits) return;
+                var of = anywayOf!;
+                // the preview on screen goes at once, so that Enter never makes the other one of the two
+                askingAnyway = true;
+                try { Drop(); } finally { askingAnyway = false; }
+                ForgetChests(); // the number of the preview that went
+                anywayOn = value;
+                if (value) incoming.Enqueue(() => AskAnyway(of));
+            }
+        }
+    }
+
+    /// <summary>The change <paramref name="of"/> again, with what is protected. Client thread, panel lock held.</summary>
+    private void AskAnyway(AnywayOf of)
+    {
+        if (!ReferenceEquals(anywayOf, of) || !anywayOn || State.Phase != PreviewPhase.Empty) return;
+        askingAnyway = true;
+        // what is no longer in the hand is asked for as the card does
+        try { anywayOn = of.Again?.Invoke() == true || StageAt(of.Asked, of.Area); }
+        finally { askingAnyway = false; }
+    }
+
+    /// <summary>A preview or a change was refused: whether its card gets the switch. Called after the preview went.</summary>
+    private void NoteAnyway(ShaperRefusal r, uint preview, PanelDraft? asked, SelectionWire? area)
+    {
+        ForgetAnyway();
+        if (!session.Grant.Admin || asked is not { IncludeProtected: false } || !asked.Operation.StartsWith("prop-", StringComparison.Ordinal)) return;
+        // a protected object is the server's own check, which every version lets the switch pass; a zone's no only where it says so
+        if (r.Code != RefusalCode.Protected && r.Data?.Has(ShaperProtocol.AnywayKey) != true) return;
+        anywayOf = new(asked, area, askedByTool is { } tool && tool.Preview == preview ? tool.Again : null,
+            RowCard(job?.Id ?? "") && VariantOf(job)?.Op == asked.Operation);
+    }
+
+    private void ForgetAnyway() { anywayOf = null; anywayOn = false; }
+
+    private void DrawAnywaySwitch(UiDraw ui, UiKit k)
+    {
+        if (!OffersAnyway || !anywayOf!.OfRowCard) return;
+        bool on = anywayOn;
+        if (ui.Toggle(ChipLabel(ShaperLocale.Get("panel.options.include_protected"), "anyway"), ref on, new() { Compact = true, Disabled = AnywayWaits })) AnywayOn = on;
+    }
+
+    // ---- one undo or redo ----
+
+    /// <summary>The step that was stopped. <paramref name="Said"/>: the refusal as the footer says it, or null when it is part of an
+    /// answer that says more. <paramref name="At"/>: when the button for it came.</summary>
+    internal sealed record StoppedStep(string Op, long Journal, string Why, string? Said, long At);
+    private StoppedStep? stoppedStep;
+    internal StoppedStep? OffersStep { get { lock (gate) return session.Grant.Admin ? stoppedStep : null; } }
+
+    /// <summary>Every answer to an undo or a redo, wherever it was asked for (the keys, the card, Plan View): the History card offers the
+    /// step that was stopped last. A change made after that is the next one to undo, so the button goes.</summary>
+    private void NoteStep(string op, ShaperArgs? data, long journal, string? said)
+    {
+        if (op is not ("undo" or "redo")) { if (journal != 0) stoppedStep = null; return; }
+        long id = data?.GetLong(ShaperProtocol.AnywayKey) ?? 0;
+        if (id != 0 && session.Grant.Admin) stoppedStep = new(op, id, data!.GetString(ShaperProtocol.AnywayWhyKey), said, Clock());
+        else if (journal != 0 || said is not null) stoppedStep = null; // a preview's answer changes nothing
+    }
+
+    /// <summary>What stopped the step and the button that makes it all the same.</summary>
+    private void DrawStoppedStep(UiDraw ui, UiKit k)
+    {
+        if (OffersStep is not { } it) return;
+        Sentence(ui, k, it.Why, UiToken.Ink);
+        if (SmallLine(ui, k, "history.anyway", AnywayWords.ButtonOf(it.Op))) StepAnyway();
+    }
+
+    /// <summary>Makes the stopped step with what is protected: that change and no other. The server turns it down when it isn't the next
+    /// one any more.</summary>
+    internal bool StepAnyway()
+    {
+        lock (gate)
+        {
+            // it came under the pointer: the second half of a double click on the row that stood there
+            if (OffersStep is not { } it || Clock() - it.At < SeenMs) return false;
+            return StepAnyway(it);
+        }
+    }
+
+    private bool StepAnyway(StoppedStep it)
+    {
+        if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(() => StepAnyway(it)); return true; }
+        if (!ReferenceEquals(stoppedStep, it)) return false; // clicked twice
+        return StepHistory(new PanelDraft(it.Op, session.Temporary, IncludeProtected: true, Parameters: new Dictionary<string, string>
+        {
+            ["to"] = it.Journal.ToString(CultureInfo.InvariantCulture), [HistoryStepOperation.ShownSteps] = "1",
+        }));
+    }
+}

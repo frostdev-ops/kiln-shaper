@@ -477,7 +477,7 @@ public sealed partial class ShaperPanel
         if (tab is null) { PanelLayout.Note(ui, ShaperJobs.Why(job!, session.Grant)); return; }
         // The card is as tall as the tab makes it, so the tab isn't told the height of now.
         var area = k.ContentArea;
-        tab.Build(new(session, new PanelTabContainer(ui, k, TabCardControls.BodyRoom is { } room ? area with { Height = Math.Min(area.Height, room) } : area, Stage, Drop) { Foot = pageFoot }));
+        tab.Build(new(session, new PanelTabContainer(ui, k, TabCardControls.BodyRoom is { } room ? area with { Height = Math.Min(area.Height, room) } : area, Stage, Drop) { Foot = pageFoot, Anyway = this }));
     }
 
     // ---- the material flyout ----

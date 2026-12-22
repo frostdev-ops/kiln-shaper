@@ -70,7 +70,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             }
             if (Denied(context, plan) is { } denied)
             {
-                refusal = OperationOutcome.Refused(RefusalCode.WorldRefused, denied);
+                refusal = denied;
                 return OperationFootprint.None;
             }
             plans.Add(context, plan);
@@ -156,7 +156,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             if (change.Remove && !confirmed && change.Before is { } container && Props.ItemsInside(container.Entity) is not 0)
                 return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(language, "props.refusals.container_changed"));
             if (Denied(context, change) is { } denied)
-                return OperationOutcome.Refused(RefusalCode.WorldRefused, denied);
+                return denied;
         }
         using var group = context.World.BeginGroup(context.Edit);
         int changed = 0, holds = 0, unreadable = 0, stayed = 0;
@@ -328,23 +328,29 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         : " " + (n == 1 ? ShaperLocale.In(language, "ops.objects.stayed_one", AreaObjects.Objects(language, n))
             : ShaperLocale.In(language, "ops.objects.stayed_other", AreaObjects.Objects(language, n)));
 
-    private string? Denied(OperationContext context, Plan plan)
+    private OperationOutcome? Denied(OperationContext context, Plan plan)
     {
         foreach (var change in plan.Changes)
             if (Denied(context, change) is { } denied) return denied;
         return null;
     }
 
-    private string? Denied(OperationContext context, Change change)
+    private OperationOutcome? Denied(OperationContext context, Change change)
     {
         if (change.Remove && change.Before is { } original && IdentityReason(original, context.Language) is { } identity)
-            return identity;
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, identity);
         if (context.Edit.IncludeProtected) return null; // an admin's "include protected objects": zones don't count
         if ((change.Remove || change.InPlace) && change.Before is { } before && Props.MayChange(context.Caller.Player, before.Position, true) is { Ok: false } remove)
-            return remove.TextFor(context, hasSwitch: false);
+            return No(remove);
         if (change.Template is not null && Props.MayChange(context.Caller.Player, change.Position, false) is { Ok: false } place)
-            return place.TextFor(context, hasSwitch: false);
+            return No(place);
         return null;
+
+        // Only a zone's no is one an admin can pass; the world not being ready isn't.
+        OperationOutcome No(PropActionResult no) => OperationOutcome.Refused(RefusalCode.WorldRefused, no.TextFor(context, hasSwitch: false)) with
+        {
+            Data = context.Grant.Admin && !context.Caller.FromCommand && no.OfZone ? new ShaperArgs().Set(ShaperProtocol.AnywayKey, 1) : null,
+        };
     }
 
     /// <summary>Why a prop with settings tied to it can't be moved, turned or removed (they don't follow it to a new spot,

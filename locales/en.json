@@ -621,6 +621,11 @@
       "undone": "Undone",
       "redo_to_here": "Redo up to here",
       "undo_to_here": "Undo back to here",
+      // admins, after something protected stopped an undo or a redo: a button for that one step
+      "undo_anyway": "Undo it anyway",
+      "redo_anyway": "Redo it anyway",
+      // where that button is, after the reason: {0} its words
+      "anyway_where": "To do it anyway, press \"{0}\" on the History card.",
       // a change without a name of its own
       "edit": "Edit"
     },
@@ -1668,6 +1673,8 @@
       "in_the_way_admin": "{0} is protected. To change it, tick \"Include protected objects and zones\" in \"More options\" (turns off after each change).",
       // the same for an admin's typed command: -p is the command's word for the switch (players type it as is)
       "in_the_way_admin_typed": "{0} is protected. To change it, add -p to the command.",
+      // the same for the object tools, whose cards have no "More options": the switch comes to their card with this refusal
+      "in_the_way_admin_card": "{0} is protected. To change it, tick \"Include protected objects and zones\" on this tool's card (turns off after each change).",
       "in_the_way": "{0} is protected, so nothing was changed.",
       // where a protected object is from the player: {0} its name, {1} metres (whole), {2} a direction (errors.protected.dir.*)
       "where": "{0} (about {1:N0} m {2})",
@@ -3094,8 +3101,10 @@
       "redo_unfinished": "Redo stopped before it was finished. Redo again to finish it.",
       // after the reason an undo or redo was refused (someone's base, a protected object)
       "stays": "This change stays in your history.",
-      // for admins, after errors.protected.in_the_way_admin: {0} undo or redo (typed as is)
-      "protected_typed": "For this, type /sh {0} -p instead.",
+      // for admins, why an undo or a redo was refused: {0} what is protected there
+      "protected": "{0} is protected.",
+      // after that, for a game whose History card has no button for it yet: {0} undo or redo (typed as is)
+      "protected_typed": "To do it anyway, type /sh {0} -p.",
       // {0} steps done, {1} steps asked for
       "stopped_after": "Stopped after {0} of {1}."
     }
@@ -3426,7 +3435,9 @@
       "area_protected_admin": "This area doesn't allow changing objects. To change them anyway, tick \"Include protected objects and zones\" in \"More options\" (it turns off after each change).",
       // an admin's typed command
       "area_protected_admin_typed": "This area doesn't allow changing objects. To change them anyway, add -p to the command.",
-      // an admin with the Props tool, whose card has no switch for it
+      // an admin with an object tool (Props, Remove objects): the switch comes to its card with this refusal
+      "area_protected_admin_card": "This area doesn't allow changing objects. To change them anyway, tick \"Include protected objects and zones\" on this tool's card (it turns off after each change).",
+      // the same for a game whose cards have no such switch yet
       "area_protected_admin_zone": "A zone here doesn't allow changing objects. Change the zone's rules first (World tools > Zones).",
       "no_aim": "Your aim isn't available on the server yet.",
       "aim_nearby": "Aim at a nearby prop first.",

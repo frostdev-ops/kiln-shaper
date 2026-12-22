@@ -125,6 +125,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             bool onWalls = ui.LastItem.Hovered;
             InHand();
             // with nothing in hand what F and C do; with a prop what becomes of it
+            if (Anyway()) return; // in the place of those words, which are as tall
             string hands = HandsOn(), kept = ShaperLocale.Get("props.panel.kept_note"), outlines = ShaperLocale.Get("props.panel.walls_note");
             CardRows.Explain(ui, kit, onWalls ? outlines : model.Held is null && tool.Template is null ? hands : kept, [hands, kept, outlines]);
         }
@@ -149,6 +150,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             bool may = context.Session.Grant.Admin || context.Session.Grant.PropsRefund, refund = tool.Refund && may;
             if (may) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
             tool = tool with { Refund = refund };
+            Anyway();
             InHand();
         }
 
@@ -190,6 +192,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 PropChange.Copy => (ShaperLocale.Get("props.panel.preview_copy"), "prop-duplicate"),
                 _ => (ShaperLocale.Get("props.panel.preview_removal"), "prop-delete"),
             };
+            Anyway();
             string? why = state.Selected == 0 && context.Session.Selection.Selection is null ? ShaperLocale.Get("props.panel.select_first") : null;
             if (container.Foot.Press(label + "##props.change", why, change == PropChange.Remove ? UiButtonKind.Destructive : UiButtonKind.Primary)) Stage(op);
             container.Foot.Say(state.Selected == 0 ? ShaperLocale.Get("props.panel.affects_area") : ShaperLocale.Get("props.panel.affects_selected"));
@@ -215,6 +218,15 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 if (tiles.Tile("##props.material." + material.Material, material.Icon, material.DisplayName, tool.Material == material.Material)) tool = tool with { Material = material.Material };
             tiles.End(ui);
             if (pages > 1) materialPage += CardTiles.Pager(ui, kit, "props.materials", materialPage > 0, materialPage < pages - 1, ShaperLocale.Get("panel.blueprints.page", materialPage + 1, pages));
+        }
+
+        // After something protected stopped a change: the switch the tools' cards have under More options, for that change alone.
+        bool Anyway()
+        {
+            if (container.Anyway is not { Offered: true } way) return false;
+            bool on = way.On;
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get("panel.options.include_protected") + "##props.anyway", ref on, disabled: way.Waits)) way.On = on;
+            return true;
         }
 
         // What is in hand; the button that shows it in the world is in the foot, beside the way back there (or what is still missing).

@@ -47,6 +47,7 @@ public sealed class PanelSessionTests
         public void Advance(uint id) => Progress?.Invoke(new(id, ShaperJobState.Running, 5, 10, "Filling"));
         public void Refuse(uint id) => Refusal?.Invoke(new(id, "set", RefusalCode.Base, "You cannot build here."));
         public void Refuse(uint id, RefusalCode code, string text, ShaperArgs? data = null) => Refusal?.Invoke(new(id, "set", code, text, Data: data));
+        public void RefuseAs(uint id, string op, RefusalCode code, string text, ShaperArgs? data) => Refusal?.Invoke(new(id, op, code, text, Data: data));
         public void AnswerWith(uint id, string op, string text, ShaperArgs data) => Result?.Invoke(new(id, op, true, 8, 1, text, data));
     }
     [Fact] public void Panel_previews_then_sends_the_frozen_selection_seed_and_switch_only_once()

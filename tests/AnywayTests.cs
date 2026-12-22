@@ -1,0 +1,339 @@
+using System.Reflection;
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Panel;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>The way past something protected in the panel: a switch on the object tools' cards for the change that was refused, and a
+/// button on the History card for the one undo or redo that was. The server's half: <see cref="SelectAuditTests"/> and
+/// <see cref="PropsOperationsTests"/>.</summary>
+public sealed class AnywayTests
+{
+    private const string Zone = "A zone here doesn't allow changing objects.";
+    private static ShaperArgs Mark => new ShaperArgs().Set(ShaperProtocol.AnywayKey, 1);
+    private static ShaperArgs Stopped(long id, string op = "undo") => new ShaperArgs().Set(ShaperProtocol.AnywayKey, id)
+        .Set(ShaperProtocol.AnywayWhyKey, "The Flame Altar is protected.").Set(ShaperProtocol.AnywayTypedKey, $"To do it anyway, type /sh {op} -p.");
+
+    private sealed class Rig : IDisposable
+    {
+        public readonly PanelSessionTests.Session Session = new();
+        public readonly ShaperPanel Panel;
+        public readonly List<string> Said = [];
+        private long now = 10_000;
+
+        public Rig(bool admin = true, string card = "props")
+        {
+            Session.Grant = Session.Grant with { Admin = admin };
+            Panel = new ShaperPanel(Session) { Clock = () => now, Say = Said.Add, EscapeToast = _ => { }, UnixNow = () => 1_000_000 };
+            Panel.SetGrid(.5, default);
+            Panel.OpenJob(card);
+        }
+
+        public IAnywaySwitch Switch => Panel;
+        public void Wait(long ms) => now += ms;
+        public (uint Id, string Op, ShaperArgs Args, RequestFlags Flags, SelectionWire? Selection, long Seed) Last => Session.Sent[^1];
+        public bool Preview => Last.Flags.HasFlag(RequestFlags.Preview);
+        public bool WithProtected => Last.Flags.HasFlag(RequestFlags.IncludeProtected);
+
+        public void Refuse(uint id, string op, RefusalCode code, string text, ShaperArgs? data)
+        {
+            Session.RefuseAs(id, op, code, text, data);
+            Panel.Tick();
+        }
+
+        public static PanelDraft Place(double x = 1) => new("prop-place", Refund: true, Parameters: new Dictionary<string, string> { ["template"] = "chair", ["x"] = x.ToString("R") });
+
+        /// <summary>A prop is previewed and a zone says no.</summary>
+        public void Refused(ShaperArgs? data, RefusalCode code = RefusalCode.WorldRefused, PanelDraft? draft = null)
+        {
+            Assert.True(Panel.Stage(draft ?? Place()));
+            Refuse(Last.Id, Last.Op, code, Zone, data);
+        }
+
+        public void Ready()
+        {
+            Session.AnswerWith(Last.Id, Last.Op, "Ready", new ShaperArgs().Set("preview", "point").Set("x", 1).Set("y", 2).Set("z", 3));
+            Panel.Tick();
+            Assert.Equal(PreviewPhase.Ready, Panel.State.Phase);
+        }
+
+        public void Dispose() => Panel.Dispose();
+    }
+
+    // ---- the object tools' switch ----
+
+    [Fact]
+    public void An_admin_s_refused_change_gets_the_switch_for_itself_and_for_once()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.Stage(Rig.Place()));
+        Assert.False(r.Switch.Offered);                      // nothing was refused
+        r.Refuse(r.Last.Id, "prop-place", RefusalCode.WorldRefused, Zone, Mark);
+        Assert.True(r.Switch.Offered);
+        Assert.False(r.Switch.On);
+        var first = r.Last;
+
+        r.Switch.On = true;
+        r.Panel.Tick();
+        Assert.Equal(2, r.Session.Sent.Count);
+        Assert.True(r.Preview && r.WithProtected && r.Last.Flags.HasFlag(RequestFlags.Refund));
+        Assert.Equal((first.Op, first.Args.Get("x"), first.Args.Get("template"), first.Selection), (r.Last.Op, r.Last.Args.Get("x"), r.Last.Args.Get("template"), r.Last.Selection));
+        Assert.True(r.Switch is { Offered: true, On: true, Waits: true });
+        r.Ready();
+        Assert.True(r.Switch is { Offered: true, On: true, Waits: false });
+
+        Assert.True(r.Panel.Apply());
+        Assert.True(!r.Preview && r.WithProtected);
+        Assert.True(r.Switch is { Offered: false, On: false });
+        r.Session.AnswerAs(r.Last.Id, "prop-place", 5, "Placed.");
+        r.Panel.Tick();
+        Assert.True(r.Panel.Stage(Rig.Place()));             // the same place once more
+        Assert.False(r.WithProtected);
+        Assert.False(r.Switch.Offered);
+    }
+
+    [Theory]
+    [InlineData(false, true, RefusalCode.WorldRefused, false)]  // only an admin, whatever the answer says
+    [InlineData(false, false, RefusalCode.Protected, false)]
+    [InlineData(true, false, RefusalCode.WorldRefused, false)]  // 1.7.2: a zone's no doesn't heed the switch, and has no mark
+    [InlineData(true, false, RefusalCode.Protected, true)]      // 1.7.2: a protected object does
+    [InlineData(true, false, RefusalCode.BadArguments, false)]
+    public void It_is_offered_only_where_the_server_lets_it_through(bool admin, bool mark, RefusalCode code, bool offered)
+    {
+        using var r = new Rig(admin);
+        r.Refused(mark ? Mark : null, code);
+        Assert.Equal(offered, r.Switch.Offered);
+        r.Switch.On = true;
+        r.Panel.Tick();
+        Assert.Equal(offered, r.Switch.On);
+        Assert.Equal(offered ? 2 : 1, r.Session.Sent.Count);
+    }
+
+    [Fact]
+    public void Another_place_another_area_and_a_preview_put_away_are_without_it()
+    {
+        using var r = new Rig();
+        r.Refused(Mark);
+        Assert.True(r.Panel.Stage(Rig.Place(4)));
+        Assert.False(r.Switch.Offered);
+        Assert.False(r.WithProtected);
+
+        r.Refuse(r.Last.Id, "prop-place", RefusalCode.WorldRefused, Zone, Mark);
+        r.Switch.On = true; r.Panel.Tick(); r.Ready();
+        Assert.True(r.Panel.Stage(Rig.Place(5)));            // moved while it was on
+        Assert.False(r.WithProtected);
+        Assert.True(r.Switch is { Offered: false, On: false });
+
+        r.Refuse(r.Last.Id, "prop-place", RefusalCode.WorldRefused, Zone, Mark);
+        r.Panel.Drop();
+        Assert.False(r.Switch.Offered);
+
+        r.Refused(Mark);
+        r.Session.Changed(); r.Panel.Tick();
+        Assert.False(r.Switch.Offered);
+    }
+
+    [Fact]
+    public void Switched_off_its_preview_goes_and_enter_makes_nothing()
+    {
+        using var r = new Rig();
+        r.Refused(Mark);
+        r.Switch.On = true; r.Panel.Tick(); r.Ready();
+        r.Switch.On = false; r.Panel.Tick();
+        Assert.False(r.Panel.HasPreview);
+        Assert.False(r.Panel.Apply());
+        Assert.Equal(2, r.Session.Sent.Count);
+        Assert.True(r.Switch is { Offered: true, On: false });
+        r.Switch.On = true; r.Panel.Tick();
+        Assert.True(r.WithProtected);
+    }
+
+    [Fact]
+    public void Refused_with_it_too_it_goes_and_a_change_refused_only_when_it_is_made_gets_it()
+    {
+        using var r = new Rig();
+        r.Refused(Mark);
+        r.Switch.On = true; r.Panel.Tick();
+        r.Refuse(r.Last.Id, "prop-place", RefusalCode.Protected, "Something else.", null);
+        Assert.False(r.Switch.Offered);
+
+        Assert.True(r.Panel.Stage(Rig.Place()));
+        r.Ready();
+        Assert.True(r.Panel.Apply());
+        r.Refuse(r.Last.Id, "prop-place", RefusalCode.WorldRefused, Zone, Mark); // a zone was made there since
+        Assert.True(r.Switch.Offered);
+        r.Switch.On = true; r.Panel.Tick();
+        Assert.True(r.Preview && r.WithProtected);           // shown first, as any change
+    }
+
+    [Fact]
+    public void An_admin_who_is_none_any_more_has_neither()
+    {
+        using var r = new Rig();
+        r.Refused(Mark);
+        r.Refuse(900, "undo", RefusalCode.Protected, "No.", Stopped(41));
+        Assert.True(r.Switch.Offered && r.Panel.OffersStep is not null);
+        r.Session.Grant = r.Session.Grant with { Admin = false };
+        r.Session.GrantChange(); r.Panel.Tick();
+        Assert.False(r.Switch.Offered);
+        Assert.Null(r.Panel.OffersStep);
+        Assert.False(r.Panel.StepAnyway());
+        r.Session.Grant = r.Session.Grant with { Admin = true };
+        r.Session.GrantChange(); r.Panel.Tick();
+        Assert.False(r.Switch.Offered);
+        Assert.Null(r.Panel.OffersStep);
+    }
+
+    /// <summary>Remove objects has no "More options": the switch is on its own card, not on Props', and goes on with the chest switch.</summary>
+    [Fact]
+    public void Remove_objects_gets_it_on_its_own_card_and_keeps_it_beside_the_chest_switch()
+    {
+        using var r = new Rig(card: "fill");
+        Assert.True(r.Panel.Choose("fill", "fill.objects"));
+        r.Panel.Tick(); r.Wait(300); r.Panel.Tick();
+        Assert.Equal((ShaperJobs.RemoveObjects, true, false), (r.Last.Op, r.Preview, r.WithProtected));
+        r.Refuse(r.Last.Id, r.Last.Op, RefusalCode.WorldRefused, Zone, Mark);
+        Assert.True(r.Panel.OffersAnyway);
+        Assert.False(r.Switch.Offered);
+
+        r.Panel.AnywayOn = true; r.Panel.Tick();
+        Assert.True(r.WithProtected && !r.Last.Args.Has("confirm"));
+        r.Session.AnswerWith(r.Last.Id, r.Last.Op, "Would remove 3 objects.", new ShaperArgs().Set("cells", 3).Set(AreaObjects.KeptItemsKey, 1).Set("preview", "point").Set("x", 1).Set("y", 2).Set("z", 3));
+        r.Session.Surface(r.Last.Id, 1); r.Panel.Tick();
+        Assert.True(r.Panel.OffersChests);
+        r.Panel.AlsoChests = true; r.Panel.Tick();
+        Assert.True(r.WithProtected && r.Last.Args.GetBool("confirm"));
+        Assert.True(r.Panel.OffersAnyway && r.Panel.AnywayOn && r.Panel.AlsoChests);
+    }
+
+    // ---- one undo or redo ----
+
+    [Theory]
+    [InlineData("undo")]
+    [InlineData("redo")]
+    public void A_stopped_step_gets_a_button_for_itself_wherever_it_was_asked_for(string op)
+    {
+        using var r = new Rig(card: "history");
+        r.Refuse(900, op, RefusalCode.Protected, "No.", Stopped(41, op)); // the keys, Plan View: not a request of the panel's
+        Assert.Equal((op, 41, "The Flame Altar is protected."), (r.Panel.OffersStep!.Op, r.Panel.OffersStep.Journal, r.Panel.OffersStep.Why));
+        int before = r.Session.Sent.Count;                   // the card asked for its list
+        Assert.False(r.Panel.StepAnyway());                  // the second half of a double click on the row that stood there
+        Assert.Equal(before, r.Session.Sent.Count);
+        r.Wait(ShaperPanel.SeenMs);
+        Assert.True(r.Panel.StepAnyway());
+        Assert.Equal(before + 1, r.Session.Sent.Count);
+        var sent = r.Last;
+        Assert.Equal((op, "41", "1"), (sent.Op, sent.Args.Get("to"), sent.Args.Get(HistoryStepOperation.ShownSteps)));
+        Assert.True(!r.Preview && r.WithProtected);
+        Assert.Null(r.Panel.OffersStep);
+        Assert.False(r.Panel.StepAnyway());                  // clicked twice
+        Assert.Equal(before + 1, r.Session.Sent.Count);
+
+        r.Session.AnswerAs(sent.Id, op, 41, "Done."); r.Panel.Tick();
+        Assert.True(r.Panel.StepHistory(op));                // the next one is an ordinary one
+        Assert.False(r.WithProtected);
+        Assert.False(r.Last.Args.Has("to"));
+    }
+
+    [Fact]
+    public void It_waits_for_a_running_change_and_goes_when_another_change_or_step_was_made()
+    {
+        using var r = new Rig(card: "history");
+        void Stop() { r.Refuse(900, "undo", RefusalCode.Protected, "No.", Stopped(41)); r.Wait(ShaperPanel.SeenMs); }
+        Assert.True(r.Panel.Stage(Rig.Place()));
+        r.Ready(); r.Wait(1000);
+        Assert.True(r.Panel.Apply());
+        Stop();
+        Assert.False(r.Panel.StepAnyway());
+        Assert.NotNull(r.Panel.OffersStep);
+        r.Session.AnswerAs(r.Last.Id, "prop-place", 42, "Placed."); r.Panel.Tick();
+        Assert.Null(r.Panel.OffersStep);                     // that is the next one to undo now
+
+        Stop();
+        r.Session.AnswerWith(700, "undo", "Would undo 2 changes.", new ShaperArgs().Set("steps", 2).Set("to", 40)); // journal 1: made
+        r.Panel.Tick();
+        Assert.Null(r.Panel.OffersStep);
+        Stop();
+        r.Refuse(901, "undo", RefusalCode.Base, "Someone else's base.", null);
+        Assert.Null(r.Panel.OffersStep);
+        Stop();
+        Assert.True(r.Panel.StepHistory("redo"));
+        Assert.Null(r.Panel.OffersStep);
+    }
+
+    [Fact]
+    public void A_step_stopped_after_others_were_made_gets_it_too()
+    {
+        using var r = new Rig(card: "history");
+        r.Session.AnswerWith(900, "undo", "Undid 1 change. The Flame Altar is protected.", Stopped(41).Set("steps", 1));
+        r.Panel.Tick();
+        Assert.Equal((41, null), (r.Panel.OffersStep!.Journal, r.Panel.OffersStep.Said));
+    }
+
+    [Fact]
+    public void Nobody_else_and_no_older_server_leads_to_the_button()
+    {
+        using var player = new Rig(admin: false, card: "history");
+        player.Refuse(900, "undo", RefusalCode.Protected, "No.", Stopped(41));
+        Assert.Null(player.Panel.OffersStep);
+        using var admin = new Rig(card: "history");
+        admin.Refuse(900, "undo", RefusalCode.Protected, "No.", null);
+        Assert.Null(admin.Panel.OffersStep);
+    }
+
+    /// <summary>The card says it over the button: the foot doesn't say it again, but keeps the room for its line.</summary>
+    [Fact]
+    public void The_reason_stands_once_on_the_history_card()
+    {
+        using var r = new Rig(card: "history");
+        string? Line() => (string?)typeof(ShaperPanel).GetMethod("FootLine", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(r.Panel, null);
+        Assert.True(r.Panel.StepHistory("undo"));
+        r.Refuse(r.Last.Id, "undo", RefusalCode.Protected, "The Flame Altar is protected. This change stays in your history.", Stopped(41));
+        Assert.NotNull(r.Panel.OffersStep);
+        Assert.Equal("", Line());
+        r.Session.AnswerAs(901, "set", 50, "Filled."); r.Panel.Tick(); // another change: the button goes, and the foot has it again
+        Assert.StartsWith("The Flame Altar is protected.", Line());
+    }
+
+    // ---- the words ----
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ko-kr")]
+    public void The_refusals_name_the_switch_and_the_button_as_the_cards_do(string language)
+    {
+        string name = $"\"{ShaperLocale.In(language, "panel.options.include_protected")}\"";
+        Assert.Contains(name, ShaperLocale.In(language, "props.refusals.area_protected_admin_card"));
+        Assert.Contains(name, ShaperLocale.In(language, "errors.protected.in_the_way_admin_card"));
+        foreach (string key in new[] { "props.refusals.area_protected_admin_card", "errors.protected.in_the_way_admin_card" })
+            Assert.DoesNotContain(ShaperLocale.In(language, "panel.options.more"), ShaperLocale.In(language, key)); // those cards have none
+    }
+
+    [Fact]
+    public void The_panel_puts_its_own_way_in_the_place_of_what_to_type()
+    {
+        string server = "The Flame Altar is protected. To do it anyway, type /sh undo -p. This change stays in your history.";
+        var undo = AnywayWords.Local(new ShaperRefusal(1, "undo", RefusalCode.Protected, server, Data: Stopped(41)));
+        Assert.Equal("The Flame Altar is protected. To do it anyway, press \"Undo it anyway\" on the History card. This change stays in your history.", undo.Text);
+        Assert.Equal(undo.Text, ShaperToasts.Words(undo)); // said once
+        var redo = AnywayWords.Local(new ShaperResult(1, "redo", true, 1, 1, "Redid 1. To do it anyway, type /sh redo -p.", Stopped(41, "redo")));
+        Assert.Equal("Redid 1. To do it anyway, press \"Redo it anyway\" on the History card.", redo.Text);
+
+        string card = ShaperLocale.Get("props.refusals.area_protected_admin_card");
+        Assert.Equal(card, AnywayWords.Local(new ShaperRefusal(1, "prop-move", RefusalCode.WorldRefused, Zone, Data: Mark)).Text);
+        string way = ShaperLocale.Get("errors.protected.in_the_way_admin", "The Flame Altar (about 3 m north)");
+        Assert.Equal(ShaperLocale.Get("errors.protected.in_the_way_admin_card", "The Flame Altar (about 3 m north)"),
+            AnywayWords.Local(new ShaperRefusal(1, "prop-delete", RefusalCode.Protected, way)).Text);
+
+        // everything else stays as the server wrote it
+        Assert.Equal(way, AnywayWords.Local(new ShaperRefusal(1, "set", RefusalCode.Protected, way)).Text);
+        Assert.Equal(Zone, AnywayWords.Local(new ShaperRefusal(1, "prop-move", RefusalCode.WorldRefused, Zone)).Text);
+        Assert.Equal(server, AnywayWords.Local(new ShaperRefusal(1, "undo", RefusalCode.Protected, server)).Text);
+    }
+}

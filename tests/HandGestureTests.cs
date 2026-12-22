@@ -265,6 +265,54 @@ public sealed class HandGestureTests
         Assert.False(IsPreview(r.Transport.Sent[^1]));
     });
 
+    /// <summary>A zone stops a prop put down in the world: the switch on the card asks for it once more where it was set down, as it is in the
+    /// hand now, and a click on that preview makes it. Set down elsewhere it is without the switch again.</summary>
+    [Theory]
+    [InlineData("prop")]
+    [InlineData("held")]
+    public void What_a_zone_stops_can_be_put_down_there_with_the_card_s_switch(string kind) => Run(r =>
+    {
+        props = null;
+        var tool = Take(r, kind);
+        var way = (IAnywaySwitch)r.Panel;
+        void No()
+        {
+            var sent = r.Transport.Sent[^1];
+            r.Client.OnRefusal(new(sent.Id, sent.Op, RefusalCode.WorldRefused, "A zone here.", Data: new ShaperArgs().Set(ShaperProtocol.AnywayKey, 1)));
+            r.Panel.Tick();
+            props!.Value.Tool.Tick();
+        }
+        ClickAt(r, new(20, 6, 20));
+        var first = r.Transport.Sent[^1];
+        No();
+        Assert.True(way.Offered);
+        Assert.Contains(ShaperLocale.Get("panel.options.include_protected"), r.Panel.Message);
+        Assert.True(((IShaperTurnTool)tool).Turn(1));
+
+        way.On = true;
+        r.Panel.Tick();
+        var asked = r.Transport.Sent[^1];
+        Assert.Equal((2, first.Op, first.Args.Get("x"), first.Args.Get("z")), (r.Transport.Sent.Count, asked.Op, asked.Args.Get("x"), asked.Args.Get("z")));
+        Assert.NotEqual(first.Args.Get("yaw"), asked.Args.Get("yaw"));
+        Assert.True(IsPreview(asked) && asked.Flags.HasFlag(RequestFlags.IncludeProtected));
+        r.Ready(asked);
+        props!.Value.Tool.Tick();
+        Assert.Equal((HandPhase.Ready, HandAim.OnPreview), (Now(r).Phase, r.Client.Hand!.Aim)); // the tool's own preview still
+
+        AimAt(r, new(60, 6, 20));
+        ClickAt(r, new(60, 6, 20));
+        Assert.False(r.Transport.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
+        Assert.False(way.Offered);
+        No();
+        way.On = true;
+        r.Panel.Tick();
+        r.Ready(r.Transport.Sent[^1]);
+        r.See();
+        ClickAt(r, new(60, 6, 20));
+        Assert.True(!IsPreview(r.Transport.Sent[^1]) && r.Transport.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
+        Assert.False(way.Offered);
+    });
+
     [Fact]
     public void A_held_copy_stays_in_hand_after_a_shift_click_on_its_preview() => Run(r =>
     {

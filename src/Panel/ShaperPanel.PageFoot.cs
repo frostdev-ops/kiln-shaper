@@ -24,7 +24,12 @@ public sealed partial class ShaperPanel
     /// the player did on it, or what to know before the first try; a page with nothing to say has no line.</summary>
     private string? FootLine()
     {
-        if (job is null || RowCard(job.Id)) { pageFootOf = null; return Message; }
+        if (job is null || RowCard(job.Id))
+        {
+            pageFootOf = null;
+            // the History card says it over its button; the line keeps its room, so nothing moves when it is used
+            return job?.Id == "history" && OffersStep?.Said is { } said && said == message ? "" : Message;
+        }
         if (!ReferenceEquals(pageFootOf, job))
         {
             pageFootOf = job;

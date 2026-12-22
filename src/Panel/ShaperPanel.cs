@@ -205,6 +205,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             }
             Drop();
             if (!askingChests) chestsOf = null;
+            if (askingAnyway) draft = draft with { IncludeProtected = true };
             frozenSelection = (selectionOverride ?? session.Selection.Selection) is { } s ? s with { Polygon = s.Polygon.ToArray() } : null;
             uint id = SendDraft(draft, RequestFlags.Preview, auto);
             if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
@@ -279,6 +280,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             if (State.Phase == PreviewPhase.Applying) return;
             if (!askingChests) alsoChests = false; // it was for the preview that goes
+            if (!askingAnyway && !askingChests) ForgetAnyway(); // so was this one
             stageEpoch++;
             State.Drop(); renderer.Clear(); frozenSelection = null; Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear();
             previewSucceeded = surfaceReceived = historyPreview = false;
@@ -327,6 +329,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     {
         if (ReadRenewed(r)) return;
         NoteCopy(r);
+        if (r.Ok) NoteStep(r.Op, r.Data, r.JournalId, null);
         if (ReadList(() => ReadPanelResult(r)) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Ok, r.Text) || ReadWaterResult(r) || ReadCardAnswer(r.Id, r.Ok, r.Text)) return;
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
         if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
@@ -362,6 +365,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
     {
+        NoteStep(r.Op, r.Data, 0, ShaperToasts.Words(r));
         if (ReadRenewed(r) || ReadList(() => ReadPanelRefusal(r)) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, false, r.Text) || ReadWaterRefusal(r) || ReadCardAnswer(r.Id, false, r.Text)) return;
         if (r.Code == RefusalCode.Busy && autoPreviews.Remove(r.Id))
         {
@@ -375,8 +379,9 @@ public sealed partial class ShaperPanel : IShaperPanel
             return;
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
-        if (r.Id == State.PreviewId) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); TurnedDown(why); }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); TurnedDown(ShaperToasts.Words(r)); }
+        var (preview, asked, area) = (State.PreviewId, State.Draft, frozenSelection);
+        if (r.Id == preview) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); NoteAnyway(r, preview, asked, area); TurnedDown(why); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); NoteAnyway(r, preview, asked, area); TurnedDown(ShaperToasts.Words(r)); }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { NoteFirstCorner(); ForgetChests(); Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
@@ -392,6 +397,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         // Only admins have the switch, and the server turns down every change that carries it from anyone else.
         if (!g.Admin && (includeProtected || alsoChests)) { includeProtected = false; ForgetChests(); OptionsChanged(); }
         if (started) RequestCatalog();
+        if (!g.Admin) stoppedStep = null;
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
         RefreshWaterStatus();
     });
@@ -402,7 +408,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = 0;
-        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false; ForgetChests();
+        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false; ForgetChests(); stoppedStep = null; askedByTool = null;
         message = ShaperLocale.Get("panel.messages.start"); messageFor = null; messagesOld = messagesSaid; // nothing this server said is told on the next
         curveSliders.Forget();
         copySize = null; CopiedAt = null; copyUnknown = false; firstCorner = null; cornerArea = null; heightEdit = null; resizedAt = null;

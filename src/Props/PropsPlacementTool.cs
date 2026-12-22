@@ -142,7 +142,28 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         if (!stage(draft)) return false;
         uint shown = Host()?.PreviewShown ?? 0;
         down = shown == 0 ? null : it with { Preview = shown };
+        if (shown != 0) Host()?.AskedBy(shown, () => Again(it));
         return true;
+    }
+
+    /// <summary>Asks once more for what was set down there, after its preview was refused and went: with the turn and the lift it has now, while
+    /// it is still in the hand.</summary>
+    private bool Again(SetDown it)
+    {
+        var (snapshot, tool, held) = model.ReadPreviewState();
+        return !Other(it, tool, held) && Moved(it, tool, snapshot) is { } at &&
+            Stage(it with { Tool = tool with { Refund = it.Tool.Refund }, Asked = at, Held = held }, held?.KeepNext == true);
+    }
+
+    /// <summary>What was set down is no longer in the hand.</summary>
+    private static bool Other(SetDown it, PropsToolSettings tool, PropHeld? held) =>
+        held?.Token != it.Held?.Token || held is null && tool.Template?.Id != it.Tool.Template?.Id;
+
+    /// <summary>Where it stands with the tool as it is now; null: lifted or pushed out of the world.</summary>
+    private static WorldPosition? Moved(SetDown it, PropsToolSettings tool, PropsClientSnapshot grid)
+    {
+        try { return Placed(it.Point, tool, grid); }
+        catch (ArgumentException) { return null; }
     }
 
     /// <summary>Right click: picks up again what it set down. With nothing set down it chooses the prop aimed at.</summary>
@@ -170,10 +191,8 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         if (down is not { } it) return;
         if (Shown is null || Host() is not { } panel) { down = null; return; } // made, dropped, or another preview's turn
         var (snapshot, tool, held) = model.ReadPreviewState();
-        if (held?.Token != it.Held?.Token || held is null && tool.Template?.Id != it.Tool.Template?.Id) { PickUp(); return; }
-        WorldPosition? at = null;
-        try { at = Placed(it.Point, tool, snapshot); }
-        catch (ArgumentException) { } // lifted or pushed out of the world
+        if (Other(it, tool, held)) { PickUp(); return; }
+        var at = Moved(it, tool, snapshot);
         if (at == it.Asked && Turn(tool) == Turn(it.Tool)) { panel.OutOfDate(0); return; }
         panel.OutOfDate(it.Preview);
         long now = Clock();
