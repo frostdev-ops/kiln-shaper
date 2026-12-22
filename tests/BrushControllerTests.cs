@@ -264,7 +264,7 @@ public sealed class BrushControllerTests : IDisposable
     }
 
     [Fact]
-    public void Where_only_the_hold_is_refused_the_brush_works_without_it_and_stops_asking()
+    public void Where_the_hold_is_refused_the_brush_works_without_it_and_a_passing_refusal_does_not_cost_it_the_hold_for_good()
     {
         inputs.RefuseHolds = true;
         brush.Tick();
@@ -275,8 +275,14 @@ public sealed class BrushControllerTests : IDisposable
         now += HeldInput.RetryMs;
         brush.Tick();
         Assert.True(brush.Active);
-        Assert.Equal(3, inputs.Begun.Count); // straight without it
         Assert.Empty(inputs.Begun[^1].HoldActions);
+        // A menu that closed between the two tries looks just like a build without the hold: the next take asks again.
+        inputs.RefuseHolds = false;
+        inputs.Session!.Active = false;
+        inputs.Begun[^1].OnEnd!(ToolInputEnd.GameMenu);
+        now += HeldInput.RetryMs;
+        brush.Tick();
+        Assert.Contains(GameAction.PrimaryAttack, inputs.Begun[^1].HoldActions);
     }
 
     [Fact]

@@ -136,7 +136,6 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     internal Func<ToolInputOptions, IModeInput?> BeginSession { get; init; } = ShaperInput.Begin;
     /// <summary>Whether Kiln can hold the game's evade during Shaper mode (client.game_input); tests replace it.</summary>
     internal Func<bool> EvadeHoldAvailable { get; init; } = () => GameInput.Available;
-    private bool evadeHoldRefused; // Kiln refused the evade hold once: Shaper mode takes its keys without it from then on
     /// <summary>Runs work on the client main thread (tests run it at once).</summary>
     internal Action<Action> Post { get; init; } = a => GameClient.Post(a);
     /// <summary>Warnings the player must see ("couldn't take the mouse"); tests record them.</summary>
@@ -902,16 +901,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         enterOwned = ConfirmationPending;
         Shortcuts.Refresh();
         modeKeys = Shortcuts.Current.ForMode(escapeOwned, enterOwned, pointerYielded, LeavesMode);
-        bool holdEvade = !evadeHoldRefused && EvadeHoldAvailable();
+        bool holdEvade = EvadeHoldAvailable();
         var session = BeginSession(ShaperInput.Options(modeKeys, pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
             why => Post(() => InputEnded(generation, why)), holdEvade));
         if (session is { Ok: false } && holdEvade)
         {
-            // Kiln can't hold the game's evade here (no client.game_input): take the keys without it, as before 1.1.1
+            // Kiln can't hold the game's evade now: take the keys without it, as before 1.1.1. The next take asks again (the
+            // refusal may have been a menu that closed just now).
             session.Dispose();
             session = BeginSession(ShaperInput.Options(modeKeys, pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
                 why => Post(() => InputEnded(generation, why)), holdEvade: false));
-            if (session is { Ok: true }) evadeHoldRefused = true; // it was the hold Kiln refused, not the session
         }
         if (session is null)
         {

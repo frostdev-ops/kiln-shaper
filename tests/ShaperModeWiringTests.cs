@@ -336,7 +336,7 @@ public sealed class ShaperModeWiringTests
         Assert.Contains(new KeyChord(ShaperInput.Z, KeyMods.Ctrl), r.Input.Options.Chords);
     });
 
-    [Fact] public void Without_Kilns_game_input_Shaper_mode_takes_its_keys_without_the_evade_hold_and_stops_asking() => Run("evade-refused", r =>
+    [Fact] public void Where_the_evade_hold_is_refused_Shaper_mode_takes_its_keys_without_it_and_asks_again_next_time() => Run("evade-refused", r =>
     {
         r.EvadeHold = true;
         r.RefuseHold = true;
@@ -347,9 +347,9 @@ public sealed class ShaperModeWiringTests
         Assert.Empty(r.Input.Options.HoldActions);
         Assert.DoesNotContain(r.Said, t => t.Contains("couldn't take", StringComparison.Ordinal));
         r.Client.SwitchMode(false);
+        r.RefuseHold = false;                               // it was a passing refusal (a menu closed between the two tries)
         r.Client.SwitchMode(true);
-        Assert.Equal(3, r.Sessions.Count);                  // the next take doesn't ask for the hold again
-        Assert.Empty(r.Input.Options.HoldActions);
+        Assert.Equal([GameAction.Dodge], r.Input.Options.HoldActions);
     });
 
     [Fact] public void A_refusal_that_is_not_about_the_hold_keeps_asking_for_it_next_time() => Run("evade-other", r =>
