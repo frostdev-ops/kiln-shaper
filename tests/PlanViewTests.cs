@@ -10,6 +10,7 @@ using KilnShaper.Panel;
 using KilnShaper.PlanView;
 using KilnShaper.Preview;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using KilnShaper.Server;
 using KilnShaper.Site;
 using KilnShaper.Tests.Fakes;
@@ -199,6 +200,7 @@ public sealed partial class PlanViewTests
         public bool Connected { get; set; } = true;
         public ShaperGrant Grant { get; set; }
         public ShaperSelectionState Selection => selection;
+        public AreaView Area { get; set; } = AreaView.Default;
         public bool Temporary { get; set; }
         public IShaperTargetSource? TargetSource { get; set; }
         public ShaperTarget? LastTarget { get; set; }

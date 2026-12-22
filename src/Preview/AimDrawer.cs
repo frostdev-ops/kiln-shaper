@@ -41,7 +41,7 @@ internal sealed class AimDrawer
     public SelectionMoments Moments { get; } = new();
 
     /// <summary>The aim, by the tool in use (<see cref="AimRules.Marker"/>).</summary>
-    public void DrawWorld(WorldDraw w, in AimFrame f)
+    public void DrawWorld(WorldCanvas w, in AimFrame f)
     {
         var marker = AimRules.Marker(f.Tool.Kind, f.Target, AimRules.OneCorner(f.Selection), f.Sampling, f.OwnMarker, f.ShowArea);
         if (f.Tool.Brush is { } brush) NoteBrush(brush, f.Now);
@@ -78,7 +78,7 @@ internal sealed class AimDrawer
         lastBrush = b;
     }
 
-    private void Brush(WorldDraw w, in AimFrame f, ShaperTarget t, BrushLook b)
+    private void Brush(WorldCanvas w, in AimFrame f, ShaperTarget t, BrushLook b)
     {
         var g = f.Grid;
         var place = BrushFootprint.Place(t, g, b, out bool onSurface, out var surface);
@@ -130,7 +130,7 @@ internal sealed class AimDrawer
     }
 
     /// <summary>A level ring drawn as dashes: no surface in reach under it.</summary>
-    private static void Dashed(WorldDraw w, WorldPosition c, double r, Color colour, float thick)
+    private static void Dashed(WorldCanvas w, WorldPosition c, double r, Color colour, float thick)
     {
         int n = TargetLook.Dashes * 2;
         for (int i = 0; i < n; i += 2)
@@ -143,7 +143,7 @@ internal sealed class AimDrawer
 
     // ---- aimed tools ----
 
-    private void Aimed(WorldDraw w, in AimFrame f, ShaperTarget t)
+    private void Aimed(WorldCanvas w, in AimFrame f, ShaperTarget t)
     {
         var g = f.Grid;
         var shape = f.Tool.Shape ?? new AimShape(AimShapeKind.Point);
@@ -172,7 +172,7 @@ internal sealed class AimDrawer
 
     /// <summary>The Wedge's slope inside its ghost box: both side profiles (low edge on the floor, up the slope, flat to the rear)
     /// and the edges across, so the low side and the angle show before the click.</summary>
-    private static void WedgeSlope(WorldDraw w, WorldPosition min, WorldPosition max, ShaperFace low, CellBox box, int degrees, Color colour)
+    private static void WedgeSlope(WorldCanvas w, WorldPosition min, WorldPosition max, ShaperFace low, CellBox box, int degrees, Color colour)
     {
         bool alongX = low is ShaperFace.East or ShaperFace.West;
         double a0 = low switch { ShaperFace.West => min.X, ShaperFace.East => max.X, ShaperFace.North => max.Z, _ => min.Z };
@@ -194,7 +194,7 @@ internal sealed class AimDrawer
     }
 
     /// <summary>Short brackets at a box's eight corners, along its edges.</summary>
-    private static void Brackets(WorldDraw w, WorldPosition min, WorldPosition max, Color colour)
+    private static void Brackets(WorldCanvas w, WorldPosition min, WorldPosition max, Color colour)
     {
         double shortest = Math.Min(max.X - min.X, Math.Min(max.Y - min.Y, max.Z - min.Z));
         double l = Math.Min(shortest * TargetLook.BracketShare, TargetLook.BracketMaxMetres);
@@ -212,7 +212,7 @@ internal sealed class AimDrawer
 
     // ---- corners ----
 
-    private void Corner(WorldDraw w, in AimFrame f, ShaperTarget t)
+    private void Corner(WorldCanvas w, in AimFrame f, ShaperTarget t)
     {
         var g = f.Grid;
         if (AreaGhost.Of(f.Tool.Area, f.Selection.Pos1, f.Selection.Pos2, t.Cell) is not { } ghost)
@@ -241,7 +241,7 @@ internal sealed class AimDrawer
     }
 
     // A sphere around its centre through the aim: three rings, the radius as a line to the aim, and its length.
-    private void SphereGhost(WorldDraw w, in AimFrame f, ShaperTarget t, AreaGhost ghost)
+    private void SphereGhost(WorldCanvas w, in AimFrame f, ShaperTarget t, AreaGhost ghost)
     {
         var g = f.Grid;
         var c = g.CenterOf(ghost.Centre);
@@ -262,7 +262,7 @@ internal sealed class AimDrawer
     /// <summary>A held ellipsoid, cylinder or outline selection's own shape (the box draws as before): rings for an ellipsoid,
     /// top and bottom rings with four sides for a cylinder, the outline at the bottom and the top with its corners joined for an
     /// outline. No allocations: the render thread draws it every frame.</summary>
-    public static void DrawShape(WorldDraw w, ShaperGrid g, SelectionWire wire, Color colour, float thickness)
+    public static void DrawShape(WorldCanvas w, ShaperGrid g, SelectionWire wire, Color colour, float thickness)
     {
         var (min, max) = g.Corners(wire.Bounds);
         switch (wire.Shape)
@@ -307,7 +307,7 @@ internal sealed class AimDrawer
     }
 
     // An ellipsoid's three rings, or a cylinder's top and bottom rings with four sides, filling a box.
-    private static void Shape(WorldDraw w, bool cylinder, WorldPosition min, WorldPosition max, Color colour, float thickness)
+    private static void Shape(WorldCanvas w, bool cylinder, WorldPosition min, WorldPosition max, Color colour, float thickness)
     {
         var c = new WorldPosition((min.X + max.X) / 2, (min.Y + max.Y) / 2, (min.Z + max.Z) / 2);
         double rx = (max.X - min.X) / 2, ry = (max.Y - min.Y) / 2, rz = (max.Z - min.Z) / 2;
@@ -331,7 +331,7 @@ internal sealed class AimDrawer
 
     /// <summary>An ellipse around <paramref name="c"/> in the plane of the two non-zero radii (x and z: level; x and y, or z and
     /// y: upright). Line by line, nothing kept.</summary>
-    private static void Ring(WorldDraw w, WorldPosition c, double rx, double ry, double rz, Color colour, float thickness, int segments)
+    private static void Ring(WorldCanvas w, WorldPosition c, double rx, double ry, double rz, Color colour, float thickness, int segments)
     {
         bool level = ry == 0;
         double a = level ? rx : rx != 0 ? rx : rz, b = level ? rz : ry;
@@ -353,7 +353,7 @@ internal sealed class AimDrawer
     // ---- outlines ----
 
     // The outline being drawn: its points (the first green), its sides, the side to the aim and the closing side back.
-    private void Outline(WorldDraw w, in AimFrame f, ShaperTarget t)
+    private void Outline(WorldCanvas w, in AimFrame f, ShaperTarget t)
     {
         var g = f.Grid;
         var points = f.Tool.Points ?? [];
@@ -383,7 +383,7 @@ internal sealed class AimDrawer
         AimDot(w, g, t.Cell, f.Now, outline: false);
     }
 
-    private static void AimDot(WorldDraw w, ShaperGrid g, CellPos cell, long now, bool outline, Color? colour = null)
+    private static void AimDot(WorldCanvas w, ShaperGrid g, CellPos cell, long now, bool outline, Color? colour = null)
     {
         var c = colour ?? TargetLook.Fade(TargetLook.Cream, 1 - TargetLook.AimDotBreath * ShaperUiMotion.Breathe(now));
         w.Marker(g.CenterOf(cell), c, TargetLook.AimDot, MarkerShape.Diamond);
@@ -421,7 +421,7 @@ internal sealed class AimDrawer
     public float CornerPop(long at, long now) => TargetLook.CornerPop * ShaperUiMotion.Pulse(now, at, TargetLook.CornerPulseMs);
 
     /// <summary>The corners' ripples and the new selection's outline sweep.</summary>
-    public void DrawMoments(WorldDraw w, ShaperGrid g, ShaperSelectionState s, long now)
+    public void DrawMoments(WorldCanvas w, ShaperGrid g, ShaperSelectionState s, long now)
     {
         Ripple(w, g, s.Pos1, Moments.Pos1At, now);
         Ripple(w, g, s.Pos2, Moments.Pos2At, now);
@@ -441,7 +441,7 @@ internal sealed class AimDrawer
     /// <summary>Whether the selection outline is still in its sweep (it draws brighter then).</summary>
     public float SweepGlow(long now) => ShaperUiMotion.Pulse(now, Moments.SweepAt, TargetLook.SweepMs);
 
-    private static void Ripple(WorldDraw w, ShaperGrid g, CellPos? corner, long at, long now)
+    private static void Ripple(WorldCanvas w, ShaperGrid g, CellPos? corner, long at, long now)
     {
         if (corner is not { } p || at <= 0) return;
         float t = ShaperUiMotion.Since(now, at, TargetLook.CornerPulseMs);

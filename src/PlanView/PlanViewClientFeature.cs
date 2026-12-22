@@ -2,7 +2,9 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Client;
+using KilnShaper.Preview;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 
 namespace KilnShaper.PlanView;
 
@@ -59,6 +61,19 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private float lastUiScale = 1f;
     private PlanTopBarLayout lastTopBar;
     private Func<float, float, PlanViewport>? viewportOverride;
+
+    // What the tool in use shows at the aim: worked out on the tick, drawn on the render thread.
+    private sealed record ToolShown(AimToolState State, IReadOnlyList<CellPos>? Sweep);
+    private static readonly ToolShown NoTool = new(default, null);
+    private volatile ToolShown tool = NoTool;
+    private readonly AimDrawer aimDrawer = new();
+    private readonly PlanPill pill = new();
+    private (SelectionWire Wire, ShaperGrid Grid, CurveDisplay? Path)? curveShown;
+
+    // The bar's and the hint row's words, put together again when something in them changed (and now and then: the language).
+    private readonly record struct Words(PlanViewBindingMap Keys, int Height, bool EdgePan, float Width, float Unit, float TextScale, long Second);
+    private Words barFor, hintsFor;
+    private ShaperHintRow? hintRow;
 
     // Clicks that wait for the pick of the pixel they were made on (client thread), and what Read shows meanwhile: corners
     // take the session's target, so the clicked cell has to be that before the click is acted on.
@@ -155,6 +170,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             else listener.Dispose();
         }
         Register();
+        WorldCanvas.Follow(this);
     }
 
     // ui-feel: the card's way in (Settings → Display): the running Plan View of a session.
@@ -240,6 +256,30 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     {
         get => viewportOverride;
         set => viewportOverride = value;
+    }
+
+    /// <summary>The picture on screen is the overhead one (or about to be, or just was: <see cref="Canvas"/> takes the camera
+    /// that is really drawn either way).</summary>
+    internal bool ShowsPicture => planOn && !suspended && !disposed;
+
+    /// <summary>Which way the player looks at the world while <paramref name="session"/>'s Plan View shows its picture, null
+    /// otherwise: Kiln's <c>Render.Camera</c> stays the character's own view. Any thread.</summary>
+    internal static Vector3? Looking(IShaperSession session)
+    {
+        if (For(session) is not { ShowsPicture: true } plan || plan.cameraBackend.GetVisual() is not { Ok: true, Snapshot: { } view }) return null;
+        return Vector3.Transform(Vector3.UnitZ, Quaternion.Normalize(view.Pose.Rotation));
+    }
+
+    /// <summary>True while <paramref name="session"/>'s Plan View shows its picture: its pointer aims then, not the character's
+    /// crosshair. <paramref name="at"/> is the point under it (a click's own point while that click is acted on), the way the
+    /// surface there faces and whether it is a point in the air; null when there is none. Any thread.</summary>
+    internal static bool TryPointed(IShaperSession session, out (WorldPosition Point, Vector3 Normal, bool InAir)? at)
+    {
+        at = null;
+        if (For(session) is not { ShowsPicture: true } plan) return false;
+        var target = plan.clicked ?? plan.picker.Current;
+        if (!plan.pausedForPanel && target is { HasWorldTarget: true, HitPoint: { } point }) at = (point, target.Normal, target.Kind == PlanTargetKind.Air);
+        return true;
     }
 
     internal PlanTopBarLayout LastTopBar => lastTopBar;
@@ -525,6 +565,17 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         ActOnPresses(now);
         TickHeldBrushRepeat(now);
         UpdateHints();
+        ShowTool();
+    }
+
+    private void ShowTool()
+    {
+        var armed = ResolveSink().ArmedTool;
+        var look = armed is null ? new AimToolState(AimToolKind.Corners) : AimRules.LookOf(armed);
+        if (look.Kind is AimToolKind.Corners or AimToolKind.Outline && session.Area is var area)
+            look = look with { Area = area.Chosen, Points = area.Points };
+        var sweep = (armed as CurveTool)?.Pending;
+        if (tool is var last && (last.State != look || !ReferenceEquals(last.Sweep, sweep))) tool = new ToolShown(look, sweep);
     }
 
     private void SuspendNow()
@@ -577,20 +628,26 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
     private void OnRenderFrame(RenderFrameEvent frame)
     {
-        if (disposed || !planOn || suspended) return;
-        RenderFrame(
-            new RenderDrawPlanSink(frame.PlayHud),
-            frame.Width,
-            frame.Height,
-            frame.Scale,
-            frame.PlayHudShown);
+        if (ShowsPicture)
+            Render(new RenderDrawPlanSink(frame.PlayHud), WorldCanvas.Of(frame), frame.Width, frame.Height, frame.Scale, frame.PlayHudShown);
+    }
+
+    /// <summary>World drawing over the picture that is on screen now.</summary>
+    internal WorldCanvas Canvas(IPlanDrawSink sink, float surfaceWidth, float surfaceHeight, float uiScale)
+    {
+        var visual = cameraBackend.GetVisual();
+        return new WorldCanvas(sink, ViewLens.Of(visual.Ok ? visual.Snapshot : null, ResolveViewport(surfaceWidth, surfaceHeight)), uiScale);
     }
 
     /// <summary>Testable render entrypoint drawing selection wireframes, distinct cursor target markers and top HUD bar.</summary>
     internal void RenderFrame(IPlanDrawSink sink, float surfaceWidth, float surfaceHeight, float uiScale, bool playHudShown)
     {
-        if (disposed || !planOn || suspended || !playHudShown) return;
+        if (ShowsPicture) Render(sink, Canvas(sink, surfaceWidth, surfaceHeight, uiScale), surfaceWidth, surfaceHeight, uiScale, playHudShown);
+    }
 
+    private void Render(IPlanDrawSink sink, WorldCanvas world, float surfaceWidth, float surfaceHeight, float uiScale, bool playHudShown)
+    {
+        if (!playHudShown) return;
         lastSurfaceWidth = surfaceWidth;
         lastSurfaceHeight = surfaceHeight;
         lastUiScale = float.IsFinite(uiScale) && uiScale > 0 ? uiScale : 1f;
@@ -600,42 +657,53 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
         float u = ShaperHints.Scale(surfaceWidth, surfaceHeight);
         bool showHud = readSettings().ShowHud;
-        if (showHud)
-        {
-            lastTopBar = PlanViewRenderer.LayTopBar(
-                surfaceWidth,
-                u,
-                bindings.Current.Label(PlanViewAction.Toggle),
-                bindings.Current.Label(PlanViewAction.Focus),
-                EdgePanEnabled,
-                (int)Math.Round(rig.Distance),
-                sink.MeasureTextWidth,
-                ShaperTextScale.Current);
-        }
-        else
-        {
-            lastTopBar = default;
-        }
+        if (!showHud) lastTopBar = default;
+        else LayBar(sink, surfaceWidth, u);
 
-        var visualRes = cameraBackend.GetVisual();
-        if (visualRes.Ok && visualRes.Snapshot is { } visual && viewport.IsValid)
+        var target = picker.Current;
+        if (world.Ready)
         {
-            PlanViewRenderer.DrawSelection(sink, visual, viewport, grid, session.Selection, u);
-            if (!pausedForPanel)
-                PlanViewRenderer.DrawCursorTarget(sink, visual, viewport, grid, picker.Current, lastPointer, airDistance, u);
+            PlanViewRenderer.DrawSelection(world, sink, grid, session.Selection, CurvePath(session.Selection), u);
+            if (!pausedForPanel) DrawAim(world, sink, target, u);
         }
+        if (!pausedForPanel) PlanViewRenderer.DrawPointer(sink, viewport, target, lastPointer, airDistance, pill, u, ShaperTextScale.Current);
 
-        if (showHud && lastTopBar.Bar.IsValid)
-        {
-            PlanViewRenderer.DrawTopBar(
-                sink,
-                lastTopBar,
-                lastPointer,
-                bindings.Current.Label(PlanViewAction.Toggle),
-                bindings.Current.Label(PlanViewAction.Focus),
-                EdgePanEnabled,
-                (int)Math.Round(rig.Distance));
-        }
+        if (showHud) PlanViewRenderer.DrawTopBar(sink, lastTopBar, lastPointer, EdgePanEnabled);
+    }
+
+    // The tool's own ghost (the brush's ring, an aimed shape, the next corner's area), as the normal view draws it, and the
+    // aimed cell.
+    private void DrawAim(WorldCanvas world, IPlanDrawSink sink, PlanTargetSnapshot target, float u)
+    {
+        var shown = tool;
+        var selection = session.Selection;
+        var aimed = target.IsBlocked ? null : target.ToShaperTarget();
+        var marker = AimRules.Marker(shown.State.Kind, aimed, AimRules.OneCorner(selection), sampling: false, ownMarker: false);
+        bool ghost = marker is AimMarker.BrushFootprint or AimMarker.AimedGhost or AimMarker.CornerGhost or AimMarker.OutlineGhost;
+        aimDrawer.DrawWorld(world, new AimFrame(clock(), grid, aimed, shown.State, selection, Sampling: false, OwnMarker: !ghost,
+            Stroke: IsPrimaryWorldHeld, DabAt: 0, RefusedAt: 0, Reason: null, ReasonAt: 0, Hologram: null));
+        if (marker != AimMarker.BrushFootprint) PlanViewRenderer.DrawTargetCell(world, sink, grid, target, u);
+        if (shown.Sweep is { Count: > 1 } sweep) PlanViewRenderer.DrawSweep(world, grid, sweep, u);
+    }
+
+    private CurveDisplay? CurvePath(ShaperSelectionState selection)
+    {
+        if (selection.Selection is not { Shape: SelectionShape.Curve } wire) return null;
+        if (curveShown is not { } made || !ReferenceEquals(made.Wire, wire) || made.Grid != grid)
+            curveShown = made = (wire, grid, CurveDisplay.Of(wire, selection.Cells, grid));
+        return made.Path;
+    }
+
+    private Words WordsNow(float width, float unit, float textScale) =>
+        new(bindings.Current, (int)Math.Round(rig.Distance), EdgePanEnabled, width, unit, textScale, clock() / 1000);
+
+    private void LayBar(IPlanDrawSink sink, float width, float u)
+    {
+        var now = WordsNow(width, u, ShaperTextScale.Current);
+        if (now == barFor && lastTopBar.Bar.IsValid) return;
+        barFor = now;
+        lastTopBar = PlanViewRenderer.LayTopBar(width, u, now.Keys.Label(PlanViewAction.Toggle), now.Keys.Label(PlanViewAction.Focus),
+            now.EdgePan, now.Height, sink.MeasureTextWidth, now.TextScale);
     }
 
     /// <summary>Processes a pointer & mouse button sample (called from Plan View's transparent interactive overlay
@@ -1120,7 +1188,18 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             hints.Hide(HintOwner);
             return;
         }
-        var keys = bindings.Current;
+        var words = WordsNow(0, 0, 0);
+        if (hintRow is null || words != hintsFor)
+        {
+            hintsFor = words;
+            hintRow = MakeHints(words);
+        }
+        hints.Show(HintOwner, hintRow);
+    }
+
+    private static ShaperHintRow MakeHints(in Words words)
+    {
+        var keys = words.Keys;
         var row = new List<ShaperHint>();
         string pan = keys.PanLabel();
         if (pan.Length > 0) row.Add(ShaperHint.Press(pan, PlanViewText.HintPan()));
@@ -1131,8 +1210,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         if (focus.Length > 0) row.Add(ShaperHint.Press(focus, PlanViewText.HintCenter()));
         string exit = keys.Label(PlanViewAction.Toggle);
         if (exit.Length > 0) row.Add(ShaperHint.Press(exit, PlanViewText.HintExit()));
-        string status = $"{PlanViewText.BadgeTitle()} · {PlanViewText.BadgeHeight((int)Math.Round(rig.Distance))}";
-        hints.Show(HintOwner, new ShaperHintRow(row, status, HintPriority));
+        return new ShaperHintRow(row, $"{PlanViewText.BadgeTitle()} · {PlanViewText.BadgeHeight(words.Height)}", HintPriority);
     }
 
     /// <inheritdoc/>
@@ -1140,6 +1218,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     {
         if (disposed) return;
         disposed = true;
+        WorldCanvas.Forget(this);
         lock (Running) if (Running.TryGetValue(session, out var f) && ReferenceEquals(f, this)) Running.Remove(session);
         planOn = false;
         suspended = false;
