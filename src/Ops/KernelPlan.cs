@@ -50,20 +50,21 @@ public sealed class KernelPlan : IDisposable
     /// <summary>The kernel's changes, clipped to <paramref name="bounds"/>; raw-identical changes are dropped (writing them
     /// does nothing) and the first proposal for a cell wins. <paramref name="pooled"/>: the arrays come from a small shared
     /// pool and go back on <see cref="Dispose"/> (only for a plan nobody keeps after its operation).</summary>
-    public static KernelPlan From(IReadOnlyList<SCellChange> proposed, CellBox bounds, bool pooled = false)
+    public static KernelPlan From(IReadOnlyList<SCellChange> proposed, CellBox bounds, bool pooled = false, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(proposed);
-        return From([proposed as List<SCellChange> ?? [.. proposed]], bounds, pooled);
+        return From([proposed as List<SCellChange> ?? [.. proposed]], bounds, pooled, cancel);
     }
 
     /// <summary>perf-mod: the plan of several outputs taken one after the other (a kernel's z slabs, in order): the same as
-    /// <see cref="From(IReadOnlyList{SCellChange}, CellBox, bool)"/> of them joined, without joining them.</summary>
-    internal static KernelPlan From(IReadOnlyList<List<SCellChange>> parts, CellBox bounds, bool pooled = false)
+    /// <see cref="From(IReadOnlyList{SCellChange}, CellBox, bool, CancellationToken)"/> of them joined, without joining them.</summary>
+    internal static KernelPlan From(IReadOnlyList<List<SCellChange>> parts, CellBox bounds, bool pooled = false, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(parts);
         int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;
         foreach (var part in parts)
-            foreach (ref readonly var c in CollectionsMarshal.AsSpan(part))
+        for (int at = 0; at < part.Count; at += Core.LongWork.Cells)
+            foreach (ref readonly var c in Some(part, at, cancel))
             {
                 var p = c.Position;
                 if (!bounds.Contains(new CellPos(p.X, p.Y, p.Z)) || c.Before.Raw == c.After.Raw) continue;
@@ -80,7 +81,8 @@ public sealed class KernelPlan : IDisposable
         var cells = plan.cells;
         long sx = box.SizeX, sxy = (long)box.SizeX * box.SizeY;
         foreach (var part in parts)
-            foreach (ref readonly var c in CollectionsMarshal.AsSpan(part))
+        for (int at = 0; at < part.Count; at += Core.LongWork.Cells)
+            foreach (ref readonly var c in Some(part, at, cancel))
             {
                 var p = c.Position;
                 if (!bounds.Contains(new CellPos(p.X, p.Y, p.Z)) || c.Before.Raw == c.After.Raw) continue;
@@ -92,6 +94,13 @@ public sealed class KernelPlan : IDisposable
         return plan;
     }
 
+    // The next few thousand changes from there, after a step.
+    private static Span<SCellChange> Some(List<SCellChange> part, int at, CancellationToken cancel)
+    {
+        Core.LongWork.Step(cancel);
+        return CollectionsMarshal.AsSpan(part).Slice(at, Math.Min(Core.LongWork.Cells, part.Count - at));
+    }
+
     /// <summary>A plan over <paramref name="box"/> filled by <paramref name="fill"/> (perf-mod's dense paste): it writes
     /// <see cref="Pack"/>ed entries by index (x fastest), and returns nothing; the counts are taken here.</summary>
     internal static KernelPlan Dense(CellBox box, Action<ulong[]> fill, bool pooled = false)
@@ -101,7 +110,10 @@ public sealed class KernelPlan : IDisposable
         fill(plan.cells);
         long n = box.Count;
         for (long i = 0; i < n; i++)
+        {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step();
             if (plan.cells[i] != 0) plan.Tally(plan.cells[i]);
+        }
         return plan;
     }
 
@@ -188,8 +200,9 @@ public sealed class KernelPlan : IDisposable
     {
         var b = Box;
         long i = 0;
+        int passed = 0;
         for (int z = 0; z < b.SizeZ; z++)
-        for (int y = 0; y < b.SizeY; y++)
+        for (int y = 0; y < b.SizeY; y++, Core.LongWork.Row(ref passed, b.SizeX))
         for (int x = 0; x < b.SizeX; x++, i++)
         {
             ulong e = cells[i];
@@ -210,15 +223,15 @@ public sealed class KernelPlan : IDisposable
     /// a non-air material, or occupied cells repainted to a different material. Clearing to air and same-material density
     /// adjustments count as 0. With <paramref name="netDelta"/> (for <c>//move</c>), cells removed of a material offset
     /// cells placed of the same material.</summary>
-    public Dictionary<byte, long> MaterialCounts(bool netDelta = false)
+    public Dictionary<byte, long> MaterialCounts(bool netDelta = false, CancellationToken cancel = default)
     {
         var counts = new Dictionary<byte, long>();
-        AddMaterialCounts(counts, netDelta);
+        AddMaterialCounts(counts, netDelta, cancel);
         return counts;
     }
 
     /// <summary>Adds this plan's per-material cell counts into <paramref name="totals"/>.</summary>
-    public void AddMaterialCounts(Dictionary<byte, long> totals, bool netDelta = false)
+    public void AddMaterialCounts(Dictionary<byte, long> totals, bool netDelta = false, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(totals);
         var span = Entries;
@@ -226,6 +239,7 @@ public sealed class KernelPlan : IDisposable
         {
             for (int i = 0; i < span.Length; i++)
             {
+                if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
                 ulong e = span[i];
                 if (e == 0) continue;
                 var before = BeforeOf(e);
@@ -238,6 +252,7 @@ public sealed class KernelPlan : IDisposable
         var delta = new Dictionary<byte, long>();
         for (int i = 0; i < span.Length; i++)
         {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
             ulong e = span[i];
             if (e == 0) continue;
             var before = BeforeOf(e);

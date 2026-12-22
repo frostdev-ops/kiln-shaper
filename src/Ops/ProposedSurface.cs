@@ -214,10 +214,11 @@ public static class ProposedSurface
         var b = plan.Box;
         var cells = plan.Entries;
         long sx = b.SizeX, sxy = (long)b.SizeX * b.SizeY;
+        int passed = 0;
         for (int z = z0; z < z1; z++)
         {
             cancel.ThrowIfCancellationRequested();
-            for (int y = 0; y < b.SizeY; y++)
+            for (int y = 0; y < b.SizeY; y++, Core.LongWork.Row(ref passed, b.SizeX, cancel))
             {
                 long row = z * sxy + y * sx;
                 for (int x = 0; x < b.SizeX; x++)

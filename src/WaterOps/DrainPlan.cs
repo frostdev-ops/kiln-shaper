@@ -215,14 +215,16 @@ public sealed class DrainPlan
     /// <summary>How many slab columns the drain clears in all (for its progress): per column of a span, the slabs the span
     /// reaches from the column's first wet one down. Counted without cutting the slabs; a drain looks at every column, so it
     /// counts off the tick.</summary>
-    public long Work()
+    public long Work(CancellationToken cancel = default)
     {
         if (Slabs.Count == 0) return 0;
+        int passed = 0;
         long top = BottomUp ? Slabs[^1].Hi : Slabs[0].Hi, work = 0;
         // Slabs run down from the top in whole thicknesses; the lowest takes the rest, so a cell's slab is a division.
         int SlabOf(long y) => (int)((top - 1 - y) / Thickness);
         foreach (var s in spans)
         {
+            Core.LongWork.Row(ref passed, 1, cancel);
             if (s.SizeY <= 0) continue;
             int first = SlabOf((long)s.Y + s.SizeY - 1), last = SlabOf(s.Y);
             if (firstWet.Count == 0) // nothing was searched: every column takes part in every slab
@@ -231,8 +233,11 @@ public sealed class DrainPlan
                 continue;
             }
             for (int z = s.Z; z < s.Z + s.SizeZ; z++)
-            for (int x = s.X; x < s.X + s.SizeX; x++)
-                work += Math.Max(0, last - Math.Max(first, firstWet.GetValueOrDefault((x, z))) + 1);
+            {
+                Core.LongWork.Row(ref passed, s.SizeX, cancel);
+                for (int x = s.X; x < s.X + s.SizeX; x++)
+                    work += Math.Max(0, last - Math.Max(first, firstWet.GetValueOrDefault((x, z))) + 1);
+            }
         }
         return work;
     }

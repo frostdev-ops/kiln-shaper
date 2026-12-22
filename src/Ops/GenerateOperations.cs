@@ -108,10 +108,11 @@ public abstract class GenerateOperation : KernelOperation
         if (area is CuboidSelection or ShapeArea || !made.Sized) return Task.FromResult(false);
         return ctx.OffTick("shaper.shape.cut", cancel =>
         {
+            int passed = 0;
             for (int y = box.Y; y < box.Y + box.SizeY; y++)
             {
                 cancel.ThrowIfCancellationRequested();
-                for (int z = box.Z; z < box.Z + box.SizeZ; z++)
+                for (int z = box.Z; z < box.Z + box.SizeZ; z++, Core.LongWork.Row(ref passed, box.SizeX, cancel, Core.LongWork.SlowCells))
                 for (int x = box.X; x < box.X + box.SizeX; x++)
                     if (!area.Contains(new(x, y, z)) && shape.Contains(new(x, y, z))) return true;
             }

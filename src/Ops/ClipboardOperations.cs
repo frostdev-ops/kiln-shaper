@@ -306,7 +306,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             {
                 if (ctx.PreviewOnly) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.ready_to_turn"), data: PreviewMarkers.Box(w.ReadBox, ctx.World, OperationText.Name(this, ctx.Language)));
                 var source = w.Clipboard!;
-                var turned = w.Transform is { } t ? await ctx.OffTick("shaper.turn", _ => t(source)) : source;
+                var turned = w.Transform is { } t ? await ctx.OffTick("shaper.turn", cancel => { using var stops = Core.Ops.ComputeCancel.Open(cancel); return t(source); }) : source;
                 ClipboardStore.Put(ctx, turned, w.Offset);
                 if (w.Action == "flip" && ctx.Args.NamedOr("axis", 0) is null)
                     ctx.State.Extra["m11.mirror.next"] = !(ctx.State.Extra.GetValueOrDefault("m11.mirror.next") is true);
@@ -337,6 +337,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 var readBox = w.ReadBox;
                 var (captured, edit, planned, source) = await ctx.OffTick("shaper.clipboard", cancel =>
                 {
+                    using var stops = Core.Ops.ComputeCancel.Open(cancel);
                     var src = w.Clipboard ?? w.Deferred?.Invoke();
                     var volume = asked ?? KernelOperation.Volume(readBox, raw);
                     cancel.ThrowIfCancellationRequested();
@@ -374,7 +375,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                         if (allMeasured) c = c.WithPropBounds(propBounds);
                     }
                     cancel.ThrowIfCancellationRequested();
-                    return (c, e, e is null ? null : KernelPlan.From(e.Cells, readBox), src);
+                    return (c, e, e is null ? null : KernelPlan.From(e.Cells, readBox, cancel: cancel), src);
                 });
                 w.Captured = captured; w.Edit = edit; w.Plan = planned; w.Clipboard = source;
             }
@@ -516,7 +517,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
 
     /// <summary>What the edit's cells cost, per material; empty while building is free (counting visits every changed cell).</summary>
     private static async Task<Dictionary<byte, long>> Costs(OperationContext ctx, KernelPlan plan, Work w) =>
-        MaterialCostGate.IsActive(ctx) ? await ctx.OffTick("shaper.costs", _ => plan.MaterialCounts(netDelta: w.Action == "move")) : [];
+        MaterialCostGate.IsActive(ctx) ? await ctx.OffTick("shaper.costs", cancel => plan.MaterialCounts(netDelta: w.Action == "move", cancel)) : [];
 
     /// <summary>The objects to place without those that stand there already (the same kind at the same place, turn and size):
     /// a paste right where it was copied would put every object on top of itself, and nobody sees the second one.</summary>
@@ -527,13 +528,19 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         var first = ctx.World.CellOf(places[0]);
         var there = Props.Query(ClipboardProps.Envelope(ctx, new(first.X, first.Y, first.Z, 1, 1, 1), places));
         if (there.Count == 0) return objects;
-        return await ctx.OffTick("shaper.objects.standing", _ =>
+        return await ctx.OffTick("shaper.objects.standing", cancel =>
         {
             const double near = 0.02; // metres: a place that went through a file and back is a millimetre off
             static (long, long, long) Spot(double x, double y, double z) => ((long)Math.Floor(x), (long)Math.Floor(y), (long)Math.Floor(z));
-            var known = there.ToLookup(p => (p.Template, Spot(p.Position.X, p.Position.Y, p.Position.Z)));
+            int passed = 0;
+            var known = there.ToLookup(p =>
+            {
+                Core.LongWork.Row(ref passed, 1, cancel, Core.LongWork.SlowCells);
+                return (p.Template, Spot(p.Position.X, p.Position.Y, p.Position.Z));
+            });
             bool Stands(PropRecord o, WorldPosition at)
             {
+                Core.LongWork.Row(ref passed, 1, cancel, Core.LongWork.SlowCells);
                 var turn = ClipboardProps.Rotation(o);
                 var seen = new HashSet<(long, long, long)>(1);
                 for (int i = 0; i < 8; i++)

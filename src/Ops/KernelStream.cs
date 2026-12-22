@@ -136,7 +136,7 @@ internal sealed class KernelStream
                         passes = slab.Calls;
                     }
                     cancel.ThrowIfCancellationRequested();
-                    return passes == 1 ? KernelPlan.From(proposed, tile, pooled: true) : null;
+                    return passes == 1 ? KernelPlan.From(proposed, tile, pooled: true, cancel) : null;
                 });
             }
             catch (OperationCanceledException) { return null; }

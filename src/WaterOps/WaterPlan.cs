@@ -31,10 +31,11 @@ public static class WaterSpans
             });
         }
         var spans = new List<CellBox>();
+        int passed = 0;
         for (int z = b.Z; z < b.Z + b.SizeZ; z++)
         for (int x = b.X; x < b.X + b.SizeX; x++)
         {
-            cancel.ThrowIfCancellationRequested();
+            Core.LongWork.Row(ref passed, b.SizeY, cancel, Core.LongWork.SlowCells);
             int? start = null; // cells may be below zero: no -1 sentinel
             for (int y = b.Y; y <= b.Y + b.SizeY; y++)
             {
@@ -51,19 +52,25 @@ public static class WaterSpans
     }
 
     /// <summary>One span per run of cells in a column, from a set of cells (a flood fill's).</summary>
-    public static List<CellBox> OfCells(IEnumerable<CellPos> cells)
+    public static List<CellBox> OfCells(IEnumerable<CellPos> cells, CancellationToken cancel = default)
     {
-        var spans = new List<CellBox>();
-        foreach (var column in cells.GroupBy(c => (c.X, c.Z)).OrderBy(g => g.Key.Z).ThenBy(g => g.Key.X))
+        var sorted = new List<CellPos>();
+        int passed = 0;
+        foreach (var c in cells)
         {
-            var ys = column.Select(c => c.Y).Distinct().Order().ToArray();
-            int start = 0;
-            for (int i = 1; i <= ys.Length; i++)
-            {
-                if (i < ys.Length && ys[i] == ys[i - 1] + 1) continue;
-                spans.Add(new CellBox(column.Key.X, ys[start], column.Key.Z, 1, ys[i - 1] - ys[start] + 1, 1));
-                start = i;
-            }
+            Core.LongWork.Row(ref passed, 1, cancel);
+            sorted.Add(c);
+        }
+        Core.LongWork.Sort(sorted, (a, b) => (a.Z, a.X, a.Y).CompareTo((b.Z, b.X, b.Y)), cancel);
+        var spans = new List<CellBox>();
+        for (int i = 0, start = 0; i < sorted.Count; i++)
+        {
+            Core.LongWork.Row(ref passed, 1, cancel);
+            var (from, at) = (sorted[start], sorted[i]);
+            // The run goes on while the next cell is this one again or the one above it.
+            if (i + 1 < sorted.Count && sorted[i + 1] is var next && next.X == at.X && next.Z == at.Z && next.Y - at.Y <= 1) continue;
+            spans.Add(new CellBox(at.X, from.Y, at.Z, 1, at.Y - from.Y + 1, 1));
+            start = i + 1;
         }
         return spans;
     }

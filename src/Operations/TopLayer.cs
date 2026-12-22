@@ -34,7 +34,8 @@ internal sealed class TopLayer(CellBox area)
     {
         int y = area.End.Y - 1;
         if (!told || y < plan.Box.Y || y >= plan.Box.End.Y) return;
-        for (int z = Math.Max(area.Z, plan.Box.Z); z < Math.Min(area.End.Z, plan.Box.End.Z); z++)
+        int passed = 0;
+        for (int z = Math.Max(area.Z, plan.Box.Z); z < Math.Min(area.End.Z, plan.Box.End.Z); z++, Core.LongWork.Row(ref passed, plan.Box.SizeX))
         for (int x = Math.Max(area.X, plan.Box.X); x < Math.Min(area.End.X, plan.Box.End.X); x++)
             Add(new(x, y, z), plan.AmountsAt(new(x, y, z)));
     }

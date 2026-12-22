@@ -204,7 +204,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var payment = MaterialPayment.Free;
         if (MaterialCostGate.IsActive(ctx))
         {
-            var materials = await ctx.OffTick("shaper.materials", _ => plan.MaterialCounts());
+            var materials = await ctx.OffTick("shaper.materials", cancel => plan.MaterialCounts(cancel: cancel));
             var (charged, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, materials, plan.Box);
             if (costRefusal is not null) return costRefusal;
             payment = charged!;
@@ -667,6 +667,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         int lookups = 0;
         for (int i = 0; i < cells.Length; i++)
         {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step();
             var v = cells[i];
             bool block = false;
             if (v.IsBuilding)

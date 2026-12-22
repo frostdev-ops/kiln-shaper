@@ -53,7 +53,7 @@ public static class FloodFill
         queue.Enqueue(start);
         for (int looked = 0; queue.Count > 0; looked++)
         {
-            if ((looked & 0xFFF) == 0) cancel.ThrowIfCancellationRequested();
+            if (looked % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
             var p = queue.Dequeue();
             if (p.Y < start.Y)
             {
@@ -72,6 +72,17 @@ public static class FloodFill
             }
         }
         return new FloodResult(changes, false, false);
+    }
+
+    /// <summary>Whether a fill reached this height.</summary>
+    internal static bool Reached(FloodResult fill, int y, CancellationToken cancel)
+    {
+        for (int i = 0; i < fill.Changes.Count; i++)
+        {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
+            if (fill.Changes[i].Position.Y == y) return true;
+        }
+        return false;
     }
 
     /// <summary>Whether a pattern only ever gives air (a fill with it would do nothing).</summary>
