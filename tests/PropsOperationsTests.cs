@@ -393,10 +393,15 @@ internal sealed class PropsBackendFake : IPropWorld
     /// <summary>PERF-6: the world throws (Kiln's own error) instead of refusing.</summary>
     public bool ThrowPlacing;
     public EntityId ThrowRemoving = EntityId.None;
+    /// <summary>World loot chests nobody opened yet.</summary>
+    public readonly HashSet<EntityId> Unopened = [];
+    public bool LootWaiting(PlacedProp prop) => Unopened.Contains(prop.Entity);
     public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => DenyChanges ? PropActionResult.Refused("A zone doesn't allow changing props here.") : PropActionResult.Done();
     private uint next = 100;
     public PlacedProp? Get(EntityId e) => Live.GetValueOrDefault(e);
-    public IReadOnlyList<PlacedProp> Query(CellBox box) => Live.Values.ToArray();
+    /// <summary>PERF-5: the boxes the objects were asked for in.</summary>
+    public readonly List<CellBox> Queries = [];
+    public IReadOnlyList<PlacedProp> Query(CellBox box) { Queries.Add(box); return Live.Values.ToArray(); }
     public IReadOnlyList<Kiln.PropGeometry> Geometry { get; set; } = [];
     public List<WorldAabb> OverlapQueries { get; } = [];
     public IReadOnlyList<Kiln.PropGeometry> Overlaps(WorldPosition min, WorldPosition max)

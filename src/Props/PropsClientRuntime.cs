@@ -20,7 +20,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     private uint? heldHand;
     private volatile bool modeOn;
     private uint world;
-    private long nextWalls, nextMaterial;
+    private long nextMaterial;
+    private readonly WallAsk ask = new();
     private bool materialSent;
     private volatile bool disposed;
     private volatile bool showWalls;
@@ -91,15 +92,16 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         {
             ClearMaterial();
             preview.Clear();
-            Model.ClearWorld(); world = currentWorld; nextWalls = nextMaterial = 0;
+            Model.ClearWorld(); world = currentWorld; nextMaterial = 0; ask.Reset();
         }
         bool permitted = Permitted;
         var tool = Model.Tool;
         bool playing = permitted && currentWorld != 0 && Ui.Screens.Current.Kind == ScreenKind.InGame && !Ui.MenuOpen;
         var local = Kiln.Client.LocalPlayer;
         bool alive = PlayerStates.Available && PlayerStates.Check(local, PlayerStateId.Dead) == false;
-        bool hammer = alive && HammerHeld(local);
         bool mode = playing && alive && modeActive();
+        // What's in the player's hand is read only while something here depends on it.
+        bool hammer = mode && (tool.FreeHammer || tool.Material != 0) && HammerHeld(local);
         var camera = Render.Camera;
         WorldPosition? target = null;
         (WorldPosition Point, uint Entity)? aimed = null;
@@ -125,19 +127,19 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         Model.Target(target, normal);
         // A game screen or menu over the world doesn't put a held object back; leaving Shaper mode, dying or losing the
         // right to use props does.
-        var lookAt = Hands(mode, permitted && alive && currentWorld != 0 && modeActive(), aimed, HeldItemOf(local));
+        var lookAt = Hands(mode, permitted && alive && currentWorld != 0 && modeActive(), aimed, local);
         cursor.Update(mode && tool.FreeHammer && target is not null, hammer, currentWorld, target ?? default, normal);
         long now = Environment.TickCount64;
-        showWalls = permitted && alive && (mode || tool.AlwaysShowWalls);
+        // PERF-5: the walls are looked for and drawn while the Props tool or tab is in use, or always when the player asks for
+        // that; with a brush in hand the server isn't asked at all.
+        showWalls = permitted && alive && (mode && (ArmedTool is not null || Model.TabShowing(now)) || tool.AlwaysShowWalls);
         modeOn = mode;
         var (_, selected, heldNow) = Model.ReadPreviewState();
         preview.Update(session, mode && target is not null && !selected.FreeHammer
             ? heldNow?.Template.Name ?? selected.Template?.Name : null, now);
-        if (showWalls && now >= nextWalls)
-        {
-            // prop-hands: the aimed object's name rides on this once-a-second request (no extra reads).
-            Model.SendWalls(lookAt?.Point, lookAt?.Entity ?? 0); nextWalls = now + 1000;
-        }
+        // prop-hands: the aimed object's name rides on this request (no extra reads).
+        var due = ask.Due(now, showWalls, camera.Valid ? camera.Position : default, lookAt, Model.TakeEdited());
+        if (due != WallAskKind.None) Model.SendWalls(lookAt?.Point, lookAt?.Entity ?? 0, walls: due == WallAskKind.Walls);
         if (mode && hammer && tool.Material != 0)
         {
             if (now >= nextMaterial)
@@ -153,13 +155,14 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     /// a held object goes back when it can't be held any more (<paramref name="canHold"/>: Shaper mode on, alive, in a world,
     /// allowed props), another prop or the free hammer is chosen, or the item in hand changes; the aimed object is asked about
     /// while the tool is out and nothing is held. Returns the crosshair's hit to ask about.</summary>
-    private (WorldPosition Point, uint Entity)? Hands(bool mode, bool canHold, (WorldPosition Point, uint Entity)? aimed, uint? hand)
+    private (WorldPosition Point, uint Entity)? Hands(bool mode, bool canHold, (WorldPosition Point, uint Entity)? aimed, EntityId player)
     {
         long now = Environment.TickCount64;
         bool toolOut = mode && (ArmedTool is not null || Model.TabShowing(now));
         keys.Enable(toolOut);
         if (Model.Held is { } held)
         {
+            uint? hand = HeldItemOf(player);
             if (held.Token != heldToken) { heldToken = held.Token; heldHand = hand; }
             var tool = Model.Tool;
             if (!canHold) Model.PutBack(words: ShaperLocale.Get("props.hands.put_back_mode_ended", held.Name));

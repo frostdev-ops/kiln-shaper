@@ -4,6 +4,7 @@ using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using KilnShaper.Core.Texts;
 using KilnShaper.Server;
 
@@ -30,6 +31,11 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     /// <summary>What this tool does with the objects it takes.</summary>
     private AreaObjectUse Use => Id switch { "prop-delete" => AreaObjectUse.Remove, "prop-duplicate" => AreaObjectUse.Copy, _ => AreaObjectUse.Move };
 
+    /// <summary>The marked area when this edit takes its objects from it (null: a new prop, an aimed or held object, or the
+    /// chosen props), so an area marked for something else never counts against the edit's size.</summary>
+    private ISelection? AreaOf(OperationContext context) =>
+        Id == "prop-place" || context.Args.Has("entity") || context.Args.GetBool("picked") ? null : context.Selection;
+
     public OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
     {
         plans.Remove(context);
@@ -38,7 +44,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         {
             if ((context.Request.Flags & RequestFlags.Temporary) != 0)
                 throw new ArgumentException(ShaperLocale.In(language, "props.refusals.temporary"));
-            if (context.Selection is { } selection && context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
+            if (AreaOf(context) is { } selection && context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
             {
                 refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(language, "props.refusals.smaller_area"));
                 return OperationFootprint.None;
@@ -141,6 +147,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         }
         using var group = context.World.BeginGroup(context.Edit);
         int changed = 0, holds = 0, unreadable = 0, stayed = 0;
+        var became = new Dictionary<EntityId, PlacedProp?>(); // UXB-11: the player's chosen props follow the edit
         EntityId lastPlaced = EntityId.None;
         // A cancel ends the wait; the loop then says what was done, with its undo step.
         var pace = new CellIo.Pacer(context, CellIo.ObjectsPerTick(context), throwOnCancel: false);
@@ -153,7 +160,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             // someone moved, filled or set up since stays as it is.
             if (change.Before is { } seen)
             {
-                if (Props.Get(seen.Entity) != seen || (change.Remove || change.InPlace) && IdentityReason(seen, language) is not null)
+                if (Props.Get(seen.Entity) != seen || change.Remove && IdentityReason(seen, language) is not null)
                 {
                     if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
                     stayed++;
@@ -178,6 +185,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                     var moved = Props.MoveInPlace(moving.Entity, change.Position, change.Rotation, PropScales.ToPlace(change.Scale), group.Options);
                     if (!moved.Ok) return FinishFailure(moved.Text.Length > 0 ? moved.TextIn(language) : ShaperLocale.In(language, "props.failed.move"));
                     lastPlaced = moving.Entity;
+                    became[moving.Entity] = Props.Get(moving.Entity);
                     changed++;
                     continue;
                 }
@@ -231,8 +239,10 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                         continue;
                     }
                     // SEC-4: an undo must know which new object this one became.
-                    if (placed != EntityId.None)
-                        Props.Moved(old, copy ?? old with { Entity = placed, Position = change.Position, Rotation = change.Rotation });
+                    var follows = placed == EntityId.None ? null
+                        : copy ?? old with { Entity = placed, Position = change.Position, Rotation = change.Rotation };
+                    if (follows is not null) Props.Moved(old, follows);
+                    became[old.Entity] = follows;
                 }
             }
             catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
@@ -241,7 +251,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 context.Services?.Log($"Shaper {Id} stopped at an object: {e.Message}");
                 if (placed != EntityId.None && !(change.Remove && change.Before is { } original && !Standing(original.Entity)) && !Withdraw(placed, copy, waited))
                     changed++;
-                return FinishFailure(ShaperLocale.In(language, placed == EntityId.None && change.Template is not null ? "props.failed.place" : "props.failed.remove"));
+                return FinishFailure(placed == EntityId.None && change.Template is not null
+                    ? ShaperLocale.In(language, "props.failed.place") : ShaperLocale.In(language, "props.failed.remove"));
             }
             if (placed != EntityId.None) lastPlaced = placed;
             changed++;
@@ -254,13 +265,22 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 : put.Fresh ? ShaperLocale.In(language, "props.hands.moved_fresh") : ShaperLocale.In(language, "props.hands.moved", put.Name);
             var answer = new ShaperArgs().Set("kind", "prop-held").Set("held", put.Token).Set("entity", (long)source.Entity.Value)
                 .Set("placed", (long)lastPlaced.Value);
+            Chosen(answer);
             return OperationOutcome.Done(text + plan.Note, journal: group.Commit(), data: answer);
         }
-        return OperationOutcome.Done(ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed) + plan.Note + Stayed(language, stayed) + itemsNote + HoldWarning(language), journal: group.Commit());
+        return OperationOutcome.Done(ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed) + plan.Note + Stayed(language, stayed) + itemsNote + HoldWarning(language),
+            journal: group.Commit(), data: Chosen(new ShaperArgs()));
+
+        ShaperArgs Chosen(ShaperArgs data)
+        {
+            if (PropSelection.Follow(context.State, became) is { } left) data.Set(PropSelection.CountKey, left);
+            return data;
+        }
 
         OperationOutcome FinishFailure(string text)
         {
             long journal = group.Commit();
+            PropSelection.Follow(context.State, became);
             return new OperationOutcome(false, RefusalCode.WorldRefused,
                 (changed == 0 ? text : text + " " + ShaperLocale.In(language, "props.failed.partly")) + plan.Note + HoldWarning(language), JournalId: journal);
         }
@@ -371,12 +391,12 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             }
             else if (args.GetBool("picked"))
             {
-                if (c.State.Extra.GetValueOrDefault("props.selection") is not PlacedProp[] picked) throw new ArgumentException(ShaperLocale.In(language, "props.refusals.select_again"));
+                if (PropSelection.Get(c.State) is not { Length: > 0 } picked) throw new ArgumentException(ShaperLocale.In(language, "props.refusals.select_again"));
                 found = picked.Select(p => Props.Get(p.Entity) == p ? p : throw new ArgumentException(ShaperLocale.In(language, "props.refusals.selection_changed"))).ToArray();
             }
-            else if (c.Selection is { } selection)
+            else if (AreaOf(c) is { } selection)
                 found = Props.Query(selection.Bounds).Where(p => selection.Contains(c.World.CellOf(p.Position))).ToArray();
-            else if (c.State.Extra.GetValueOrDefault("props.selection") is PlacedProp[] saved)
+            else if (PropSelection.Get(c.State) is { Length: > 0 } saved)
                 found = saved.Select(p => Props.Get(p.Entity) == p ? p : throw new ArgumentException(ShaperLocale.In(language, "props.refusals.selection_changed"))).ToArray();
             else throw new ArgumentException(ShaperLocale.In(language, "props.refusals.nothing_chosen"));
             var pick = AreaObjects.Classify(c, Props, Use, found);
@@ -403,27 +423,21 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                     Id == "prop-duplicate" && (Props.IdentityState(prop.Entity) & PropIdentityState.LootChest) != 0, scale));
             }
         }
-        // Kiln's prop placement base check covers +/- 0.5 m, not only its anchor cell. The pipeline must
-        // authorize that whole envelope before it can safely opt into InBases for the grouped calls.
-        CellPos[] cells = changes.SelectMany(change => change.Before is { } old
-                ? new[] { old.Position, change.Position } : new[] { change.Position })
-            .SelectMany(p => new[] { c.World.CellOf(new(p.X - .5, p.Y - .5, p.Z - .5)), c.World.CellOf(new(p.X + .5, p.Y + .5, p.Z + .5)) }).ToArray();
-        int minX = cells.Min(p => p.X), minY = cells.Min(p => p.Y), minZ = cells.Min(p => p.Z);
-        var bounds = new CellBox(minX, minY, minZ, checked(cells.Max(p => p.X) - minX + 1),
-            checked(cells.Max(p => p.Y) - minY + 1), checked(cells.Max(p => p.Z) - minZ + 1));
-        return new(changes.ToArray(), new(bounds, Math.Max(changes.Count, c.Selection?.CellCount ?? 1))
-        { ProtectedTargets = changes.Where(change => (change.Remove || change.InPlace) && change.Before is not null).Select(change => change.Before!.Entity).ToHashSet() }, note);
+        return new(changes.ToArray(), FootprintOf(c, changes, AreaOf(c)?.CellCount ?? 1), note);
     }
 
-    /// <summary>prop-hands: the area edits' footprint of these changes (both ends of a move, with Kiln's half-metre base check).</summary>
-    private static OperationFootprint FootprintOf(OperationContext c, IReadOnlyList<Change> changes)
+    /// <summary>The footprint of these changes: both ends of a move, and at least <paramref name="searched"/> cells (the area
+    /// that was searched for them).</summary>
+    private static OperationFootprint FootprintOf(OperationContext c, IReadOnlyList<Change> changes, long searched = 1)
     {
+        // Kiln's prop placement base check covers +/- 0.5 m, not only its anchor cell. The pipeline must
+        // authorize that whole envelope before it can safely opt into InBases for the grouped calls.
         CellPos[] cells = changes.SelectMany(change => change.Before is { } old ? new[] { old.Position, change.Position } : new[] { change.Position })
             .SelectMany(p => new[] { c.World.CellOf(new(p.X - .5, p.Y - .5, p.Z - .5)), c.World.CellOf(new(p.X + .5, p.Y + .5, p.Z + .5)) }).ToArray();
         int minX = cells.Min(p => p.X), minY = cells.Min(p => p.Y), minZ = cells.Min(p => p.Z);
         var bounds = new CellBox(minX, minY, minZ, checked(cells.Max(p => p.X) - minX + 1),
             checked(cells.Max(p => p.Y) - minY + 1), checked(cells.Max(p => p.Z) - minZ + 1));
-        return new(bounds, changes.Count)
+        return new(bounds, Math.Max(changes.Count, searched))
         { ProtectedTargets = changes.Where(change => (change.Remove || change.InPlace) && change.Before is not null).Select(change => change.Before!.Entity).ToHashSet() };
     }
 

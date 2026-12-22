@@ -252,6 +252,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
     private bool showItems;
     private int page;
     private ChestRefillUnit refillUnit = ChestRefillUnit.Minutes;
+    private readonly Props.SearchPause looksTyping = new(), lootTyping = new(), itemsTyping = new();
 
     public void Build(ShaperPanelContext context)
     {
@@ -264,6 +265,10 @@ public sealed class ChestPanelTab : IShaperPanelTab
         var ui = frame.Draw;
         if (!m.Allowed) { ui.TextWrapped(ShaperLocale.Get("chests.panel.no_access")); return; }
         m.Start();
+        long now = Environment.TickCount64;
+        if (looksTyping.Take(now)) m.LoadPicker("looks", 0, looksSearch);
+        if (lootTyping.Take(now)) m.LoadPicker("loot", 0, lootSearch);
+        if (itemsTyping.Take(now)) m.LoadPicker("items", 0, itemsSearch);
         var kit = frame.Kit;
         TabCardControls.Pages(ui, kit, "chests.pages", TabCardControls.ChestPages, ref page);
         var aim = Aim();
@@ -284,12 +289,12 @@ public sealed class ChestPanelTab : IShaperPanelTab
         var before = m.Draft;
         var draft = before;
         if (page == 0)
-            Picker(ui, kit, m, "looks", ShaperLocale.Get("chests.panel.look"), ShaperLocale.Get("chests.panel.search_looks"), ref looksSearch, draft.Look, row => draft = draft with { Look = row.Id });
+            Picker(ui, kit, m, "looks", ShaperLocale.Get("chests.panel.look"), ShaperLocale.Get("chests.panel.search_looks"), ref looksSearch, looksTyping, draft.Look, row => draft = draft with { Look = row.Id });
         if (page == 1)
         {
             if (m.Selected != 0 && ui.Selectable(ShaperLocale.Get("chests.panel.keep_loot"), draft.Loot == "existing")) draft = draft with { Loot = "existing" };
             if (ui.Selectable(ShaperLocale.Get("chests.panel.lock_only"), draft.Loot == "none")) draft = draft with { Loot = "none" };
-            Picker(ui, kit, m, "loot", ShaperLocale.Get("chests.panel.loot"), ShaperLocale.Get("chests.panel.search_loot"), ref lootSearch, draft.Loot, row => draft = draft with { Loot = row.Id });
+            Picker(ui, kit, m, "loot", ShaperLocale.Get("chests.panel.loot"), ShaperLocale.Get("chests.panel.search_loot"), ref lootSearch, lootTyping, draft.Loot, row => draft = draft with { Loot = row.Id });
             draft = draft with
             {
                 Tier = Number(ui, kit, "tier", ShaperLocale.Get("chests.panel.gear_level"), draft.Tier, 0, 255),
@@ -328,7 +333,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
                     ui.ItemIcon(new ItemId(draft.LockItem), 40 * ui.Scale);
                     ui.SameLine(); ui.Text(ShaperLocale.Get("chests.panel.lock_item"));
                 }
-                Picker(ui, kit, m, "items", ShaperLocale.Get("chests.panel.item_needed"), ShaperLocale.Get("chests.panel.search_items"), ref itemsSearch,
+                Picker(ui, kit, m, "items", ShaperLocale.Get("chests.panel.item_needed"), ShaperLocale.Get("chests.panel.search_items"), ref itemsSearch, itemsTyping,
                     draft.LockItem.ToString(CultureInfo.InvariantCulture), row =>
                     {
                         if (uint.TryParse(row.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var item)) draft = draft with { LockItem = item };
@@ -418,11 +423,11 @@ public sealed class ChestPanelTab : IShaperPanelTab
         TabCardControls.Number(ui, kit, "chests." + id, label, ref n, min, max, 1, "%.0f");
         return Math.Clamp((int)MathF.Round(n), min, max);
     }
-    private static void Picker(UiDraw ui, UiKit kit, ChestPanelModel model, string kind, string label, string searchHint, ref string search, string selected, Action<ChestPickerRow> choose)
+    private static void Picker(UiDraw ui, UiKit kit, ChestPanelModel model, string kind, string label, string searchHint, ref string search, Props.SearchPause typing, string selected, Action<ChestPickerRow> choose)
     {
         using var id = ui.Id("chest-picker-" + kind);
         ui.Separator(label);
-        if (ui.SearchField("search", ref search, searchHint)) model.LoadPicker(kind, 0, search);
+        if (ui.SearchField("search", ref search, searchHint)) typing.Typed(Environment.TickCount64);
         var page = model.Picker(kind);
         string note = model.LoadNote(kind);
         PanelLayout.Note(ui, note);

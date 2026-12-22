@@ -55,7 +55,7 @@ public sealed class PropsPacingTests
         f.Props.Changing = () => perTick[ticks] = perTick.GetValueOrDefault(ticks) + 1;
         var result = await Run(op, new ShaperArgs().Set("dz", 40).Set("yaw", 15));
         Assert.True(result.Ok, result.Text);
-        Assert.True(ticks >= 4, $"{ticks} ticks");
+        Assert.Equal(3, ticks); // 64, 64, 64 and 8 objects: four ticks, so three waits
         int each = id is "prop-move" or "prop-rotate" ? 2 : 1; // a move places and removes
         Assert.All(perTick, t => Assert.True(t.Value <= 64 * each, $"{t.Value} calls in tick {t.Key}"));
         Assert.Equal(1, f.World.Groups);
@@ -101,6 +101,38 @@ public sealed class PropsPacingTests
         Assert.True(result.Ok, result.Text);
         Assert.True(f.Props.Live.ContainsKey(hall[^1].Entity));
         Assert.Contains("1 object changed in the meantime and stayed where it is.", result.Text);
+    }
+
+    // UXB-11: the chosen props are the moved ones after a move, and fewer after a removal.
+    [Fact]
+    public async Task The_players_chosen_props_follow_a_move_and_a_removal()
+    {
+        var chosen = Hall(3);
+        var state = new PlayerShaperState(new(7));
+        PropSelection.Set(state, chosen);
+        async Task<OperationOutcome> Picked(PropEditOperation op, ShaperArgs args)
+        {
+            var plain = f.Context(op.Id, args.Set("picked", 1));
+            var ctx = new OperationContext(plain.Caller, plain.Request, state, f.World, plain.Grant, null, null, null, default) { Edit = plain.Edit };
+            op.Footprint(ctx, out var refusal);
+            return refusal ?? await op.RunAsync(ctx);
+        }
+        var moved = await Picked(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
+        Assert.True(moved.Ok, moved.Text);
+        Assert.Equal(3, moved.Data!.GetInt(PropSelection.CountKey));
+        Assert.All(PropSelection.Get(state)!, p => Assert.Equal(43, f.Props.Live[p.Entity].Position.Z));
+        var turned = await Picked(new RotatePropsOperation(f.Props), new ShaperArgs().Set("yaw", 90));
+        Assert.True(turned.Ok, turned.Text);
+        var copied = await Picked(new DuplicatePropsOperation(f.Props), new ShaperArgs().Set("dx", 100));
+        Assert.True(copied.Ok, copied.Text);
+        Assert.Equal(3, copied.Data!.GetInt(PropSelection.CountKey));
+        Assert.Equal(6, f.Props.Live.Count);
+        var removed = await Picked(new DeletePropsOperation(f.Props), new ShaperArgs());
+        Assert.True(removed.Ok, removed.Text);
+        Assert.Equal(0, removed.Data!.GetInt(PropSelection.CountKey));
+        Assert.Equal(3, f.Props.Live.Count);
+        var again = await Picked(new DeletePropsOperation(f.Props), new ShaperArgs());
+        Assert.Equal("Select the props again first.", again.Text);
     }
 
     [Fact]

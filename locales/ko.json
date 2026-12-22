@@ -1780,7 +1780,7 @@
     },
     "props_walls": {
       "name": "소품",
-      "usage": "props-walls [look.x look.y look.z]"
+      "usage": "props-walls [look.x look.y look.z] [aimed]"
     },
     "pyramid": {
       "name": "피라미드",
@@ -2781,7 +2781,7 @@
       "pitch": "앞뒤 기울기(도)",
       "roll": "옆 기울기(도)",
       "show_walls": "벽 외곽선 항상 표시",
-      "walls_note": "셰이퍼 모드 밖의 보이지 않는 벽도 포함합니다. 외곽선은 표시일 뿐 정확한 충돌 경계가 아닙니다.",
+      "walls_note": "어떤 도구를 쓰든, 셰이퍼 모드 밖에서도 가까운 보이지 않는 벽을 표시합니다. 외곽선은 표시일 뿐 정확한 충돌 경계가 아닙니다.",
       "free_hammer": "공중에 건축",
       "refund": "아이템 돌려받기",
       "change_heading": "월드에 이미 있는 소품 바꾸기",

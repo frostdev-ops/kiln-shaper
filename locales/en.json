@@ -2096,7 +2096,7 @@
     },
     "props_walls": {
       "name": "Props",
-      "usage": "props-walls [look.x look.y look.z]"
+      "usage": "props-walls [look.x look.y look.z] [aimed]"
     },
     "pyramid": {
       "name": "Pyramid",
@@ -3278,7 +3278,7 @@
       "pitch": "Tilt forward or back (degrees)",
       "roll": "Tilt sideways (degrees)",
       "show_walls": "Always show wall outlines",
-      "walls_note": "Includes invisible walls outside Shaper mode. Outlines are markers, not exact collision edges.",
+      "walls_note": "Shows invisible walls near you with every tool, and outside Shaper mode too. Outlines are markers, not exact collision edges.",
       "free_hammer": "Build in the air",
       "refund": "Return its item",
       "change_heading": "Change props already in the world",
