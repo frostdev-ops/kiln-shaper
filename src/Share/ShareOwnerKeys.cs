@@ -49,7 +49,7 @@ public class MemoryShareOwnerKeys(Func<DateTimeOffset>? clock = null) : IShareOw
     {
         lock (gate)
         {
-            var next = new List<ShareOwnerKey>(keys); change(next); Prune(next);
+            var next = new List<ShareOwnerKey>(Stored() ?? keys); change(next); Prune(next);
             Save(next); keys = next;
         }
     }
@@ -59,26 +59,50 @@ public class MemoryShareOwnerKeys(Func<DateTimeOffset>? clock = null) : IShareOw
         list.RemoveAll(k => k.Code is null && k.Created < cut);
         if (list.Count > Max) list.RemoveRange(0, list.Count - Max);
     }
+    /// <summary>The stored list a change starts from, when there is one besides this memory; throws when it can't be read
+    /// right now, and then nothing changes.</summary>
+    protected virtual IReadOnlyList<ShareOwnerKey>? Stored() => null;
     /// <summary>Stores the whole list; throws when it can't, and then nothing changes.</summary>
     protected virtual void Save(IReadOnlyList<ShareOwnerKey> list) { }
     protected void Load(IEnumerable<ShareOwnerKey> list) { lock (gate) { var loaded = list.ToList(); Prune(loaded); keys = loaded; } }
 }
 
 /// <summary>Owner keys in a JSON file next to Shaper's other files: written whole through a temporary file, readable by
-/// the player only where the system has file modes, never through a link; a file that can't be read starts an empty list.</summary>
+/// the player only where the system has file modes, never through a link. A key is the only way to take its share back, so
+/// the file is never written over unread: a change starts from what the file holds now (another game on this PC may have
+/// added keys), waits while the file can't be opened, and puts a damaged file aside.</summary>
 public sealed class FileShareOwnerKeys : MemoryShareOwnerKeys
 {
+    /// <summary>More than <see cref="MemoryShareOwnerKeys.Max"/> keys take, with the longest names: anything larger isn't
+    /// a key list.</summary>
+    private const long MaxFileBytes = 4 << 20;
     private readonly string path;
     public FileShareOwnerKeys(string path, Func<DateTimeOffset>? clock = null) : base(clock)
     {
         this.path = Path.GetFullPath(path);
+        try { if (Read(out _) is { } list) Load(list); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+    /// <summary>The file's keys; null without a file (a link counts as none, and <see cref="Save"/> refuses it) and for a
+    /// <paramref name="damaged"/> one.</summary>
+    private List<ShareOwnerKey>? Read(out bool damaged)
+    {
+        damaged = false;
+        var file = new FileInfo(path);
+        if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+        if (file.Length > MaxFileBytes) { damaged = true; return null; }
         try
         {
-            if (File.Exists(this.path) && (File.GetAttributes(this.path) & FileAttributes.ReparsePoint) == 0 && new FileInfo(this.path).Length <= 1 << 20)
-                Load((JsonSerializer.Deserialize<ShareOwnerKey[]>(File.ReadAllBytes(this.path)) ?? [])
-                    .Where(k => k is { Key.Length: 64 } && k.Key.All(char.IsAsciiHexDigitLower)));
+            return [.. (JsonSerializer.Deserialize<ShareOwnerKey[]>(File.ReadAllBytes(path)) ?? [])
+                .Where(k => k is { Key.Length: 64 } && k.Key.All(char.IsAsciiHexDigitLower))];
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+        catch (JsonException) { damaged = true; return null; }
+    }
+    protected override IReadOnlyList<ShareOwnerKey>? Stored()
+    {
+        var list = Read(out bool damaged);
+        if (damaged) File.Move(path, path + ".damaged-" + Guid.NewGuid().ToString("N")[..8]);
+        return list;
     }
     protected override void Save(IReadOnlyList<ShareOwnerKey> list)
     {
@@ -90,7 +114,7 @@ public sealed class FileShareOwnerKeys : MemoryShareOwnerKeys
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         try
         {
-            using (var file = new FileStream(temp, options)) file.Write(JsonSerializer.SerializeToUtf8Bytes(list));
+            using (var file = new FileStream(temp, options)) { file.Write(JsonSerializer.SerializeToUtf8Bytes(list)); file.Flush(flushToDisk: true); }
             File.Move(temp, path, true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }

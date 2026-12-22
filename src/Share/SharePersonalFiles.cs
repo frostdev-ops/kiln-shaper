@@ -17,11 +17,12 @@ public static class SharePersonalFiles
         string path = Path.Combine(directory, name + ".kschem");
         if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw TextErrors.InvalidData(TextRef.Of("share.files.saved_link"), "The saved blueprint cannot be a link.");
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.WriteAllBytes(temp, bytes); cancel.ThrowIfCancellationRequested(); File.Move(temp, path, true); return path; }
+        try { ShareFiles.WriteNew(temp, bytes); cancel.ThrowIfCancellationRequested(); File.Move(temp, path, true); return path; }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
     public static byte[] Thumbnail(byte[] bytes)
     {
+        bytes = ShareFiles.Ordinary(bytes);
         var header = ShareFiles.Validate(bytes);
         if (header.Shaper?.ThumbnailPng is { } embedded)
         {
@@ -29,8 +30,18 @@ public static class SharePersonalFiles
         }
         byte[] prefix = ShareFiles.Prefix(bytes); using var packed = new MemoryStream(bytes, prefix.Length, bytes.Length - prefix.Length, false);
         using var deflate = new DeflateStream(packed, CompressionMode.Decompress);
-        byte[] raw = new byte[checked((int)header.CellCount * 2)]; deflate.ReadExactly(raw); var cells = new ushort[checked((int)header.CellCount)];
-        for (int i = 0; i < cells.Length; i++) cells[i] = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(i * 2));
+        BlueprintMemory.Check(header.CellCount);
+        var cells = new ushort[(int)header.CellCount]; byte[] raw = new byte[1 << 16];
+        for (int at = 0; at < cells.Length;)
+        {
+            int count = Math.Min(raw.Length / 2, cells.Length - at); deflate.ReadExactly(raw, 0, count * 2);
+            for (int i = 0; i < count; i++)
+            {
+                ushort cell = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(i * 2));
+                // An unpainted block has fill 0, which the picture reads as air: as in a picture made while saving.
+                cells[at++] = (byte)cell >= 128 && cell <= byte.MaxValue ? (ushort)(cell | 0xff00) : cell;
+            }
+        }
         using var json = JsonDocument.Parse(prefix.AsMemory(16, prefix.Length - 20));
         var props = json.RootElement.GetProperty("props").EnumerateArray().Select(p =>
         {

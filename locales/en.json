@@ -1436,6 +1436,9 @@
       "prop_size": "A prop size must be above 0 and belong to a prop in the blueprint.",
       "tags": "Tags must not be blank and counts must not be negative.",
       "thumbnail": "An embedded thumbnail must be a PNG of at most 512 KiB.",
+      "shape": "The blueprint's saved shape is damaged.",
+      // {0} the blueprint's cells, {1} megabytes; on the server or on the player's PC, wherever it is opened
+      "no_memory": "There isn't enough free memory to open this blueprint. It has {0:N0} cells and needs about {1:N0} MB.",
       "cells_incomplete": "The blueprint cell data is incomplete.",
       "fewer_cells": "The blueprint has fewer cells than its dimensions.",
       "more_cells": "The blueprint has more cells than its dimensions."
@@ -2170,6 +2173,10 @@
       // {0} the blueprint's name, {1} cells, {2} objects
       "saved": "Saved '{0}' ({1:N0} cells, {2:N0} objects).",
       "nothing_without_terrain": "Nothing to save: no building blocks or objects remain without terrain.",
+      // added to "Saved ..." when the selection's shape (a sphere, a curve) doesn't fit in the file
+      "shape_not_kept": "Its shape is too detailed for the file, so pasting it with air clears its whole box.",
+      // added to "Saved ..." when the Site fit settings of a very large building don't fit in the file
+      "site_not_kept": "It is too large to keep its Site fit settings, so choose them again after loading it.",
       // {0} the blueprint's name
       "pull_preview": "This copies {0} to your PC.",
       "pulling": "Copying the blueprint to your PC...",
@@ -2574,8 +2581,8 @@
       "yes_or_no": "Use yes or no for {0}.",
       "int": {
         // {0} {1} the smallest and largest numbers
-        "turn": "Choose a turn between {0} and {1} whole cells.",
-        "copies": "Choose copies between {0} and {1} whole cells.",
+        "turn": "Choose a turn from {0} to {1} degrees.",
+        "copies": "Choose between {0} and {1} copies.",
         "distance": "Choose a distance between {0} and {1} whole cells.",
         "east_west": "Choose an east-west offset between {0} and {1} whole cells.",
         "up_down": "Choose an up-down offset between {0} and {1} whole cells.",
@@ -2605,6 +2612,9 @@
       "stopped_partway": "Stopped partway: {0:N0} cells changed and {1} moved or placed. Undo takes them back.",
       // {0} why it stopped (the world's words), {1} cells changed, {2} ops.objects.count_*
       "stopped_partway_because": "Stopped partway ({0}): {1:N0} cells changed and {2} moved or placed. Undo takes them back.",
+      // added to a paste's answer; {0} is "3 objects"
+      "already_there": "{0} already there, left as is.",
+      "stopped_unsure": "That couldn't be finished, and part of it may be in place. Look there before you use Undo.",
       // props=no is typed as is
       "unplaceable": "One of the objects can't be placed on this server. Leave objects out with props=no.",
       "no_sizes": "This server can't place objects at a different size. Leave objects out.",
@@ -2942,6 +2952,8 @@
       "pick_share": "Choose a blueprint to share first.",
       "sharing": "Sharing on Crucible…",
       "share_stopped": "Sharing stopped before Crucible answered. Try again.",
+      // added after a share or export of a blueprint saved with site settings
+      "site_left_out": "That copy leaves out the site settings.",
       // {0} the blueprint file, {1} its picture file
       "list_how": "On Crucible's page, sign in and choose this file: {0}. Picture, if it asks: {1}",
       "nothing_to_remove": "Nothing to remove.",
@@ -2995,6 +3007,7 @@
       "exact_name": "Exact name",
       "mod_raises": "A mod has to raise this event. Shaper does not guess game events.",
       "place_at": "Place at this point (metres)",
+      "turn": "Turn",
       // the up-down coordinate; X and Z stay letters
       "height": "Height",
       "keep_blocks": "Keep existing blocks",
@@ -3734,6 +3747,24 @@
     "switched_no_key": "Now on Paint with {0}."
   },
   "site": {
+    // why Site fit can't go here; {0} {1} {2} the place's numbers
+    "conflict": {
+      "outside": "It reaches outside the world.",
+      "unloaded": "Part of the area isn't loaded yet. Move closer and try again.",
+      "building": "A building stands at ({0}, {1}, {2}). Allow replacing existing buildings, or aim somewhere else.",
+      "object": "An object is in the way at ({0}, {1}, {2}).",
+      "object_room": "One of its objects has no room at ({0}, {1}, {2}).",
+      // {0} the support depth in cells, {1} {2} {3} where the search ended
+      "depth": "No ground within {0} cells under the floor, down to ({1}, {2}, {3}). Raise the support drop, or aim somewhere else.",
+      "uncertain": "What is at ({0}, {1}, {2}) can't carry a support.",
+      // {0} the object's name
+      "object_size": "The game doesn't say how much room {0} needs, so Site fit can't check it. Leave objects out, or use ordinary paste.",
+      "coverage": "The room for an object can't be checked here. Leave objects out, or use ordinary paste.",
+      "protected": "It reaches into a protected area.",
+      "changed": "The area changed. Preview again.",
+      "history": "It changes more than Undo can keep in one step.",
+      "refused": "The server refused it here. Its log says why."
+    },
     "errors": {
       "apply_failed": "The site placement could not be applied.",
       // {0} reason, {1} applied cells, {2} placed props

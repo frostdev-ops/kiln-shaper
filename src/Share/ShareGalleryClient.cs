@@ -116,7 +116,7 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     public async Task<byte[]> FetchAsync(string code, CancellationToken cancel)
     {
         byte[] bytes = await ReadAsync(HttpMethod.Get, Api + "/" + Code(code) + "/file", null, null, ShareFiles.MaxFileBytes, cancel).ConfigureAwait(false);
-        ShareFiles.Validate(bytes); return bytes;
+        ShareFiles.ValidateOrdinary(bytes, out _); return bytes;
     }
     public async Task<byte[]> ThumbnailAsync(string code, CancellationToken cancel)
     {
@@ -128,7 +128,8 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     /// everyone (that is a choice on its Crucible page, for a signed-in account).</summary>
     public async Task<ShareReceipt> ShareAsync(byte[] bytes, string name, IReadOnlyList<string> tags, byte[] thumbnail, CancellationToken cancel)
     {
-        ShareFiles.Validate(bytes);
+        // Crucible keeps ordinary blueprints: one saved with site settings is shared without them.
+        bytes = ShareFiles.Ordinary(bytes); ShareFiles.ValidateOrdinary(bytes, out _);
         if (name.Trim().Length is < 1 or > 100 || tags.Count > 8 || tags.Any(t => !AllowedTags.Contains(t))) throw new InvalidDataException(ShaperLocale.Get("share.crucible.name_and_tags"));
         if (thumbnail.Length > 512 << 10) throw new InvalidDataException(ShaperLocale.Get("share.crucible.picture_too_large"));
         var body = JsonSerializer.SerializeToUtf8Bytes(new { name = name.Trim(), description = "", tags, file = Convert.ToBase64String(bytes), thumbnail = Convert.ToBase64String(thumbnail) });

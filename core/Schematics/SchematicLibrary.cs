@@ -50,7 +50,7 @@ public sealed class SchematicLibrary
                         try
                         {
                             using var input = File.OpenRead(path);
-                            var header = SchematicHeaders.Read(input);
+                            var header = SchematicSitePackage.ReadBlueprintHeader(input);
                             var metadata = header.Shaper;
                             var name = string.IsNullOrWhiteSpace(header.Name) ? System.IO.Path.GetFileNameWithoutExtension(path) : header.Name;
                             var entry = new SchematicLibraryEntry(path, name, header.Size, header.CellCount, header.PropCount,

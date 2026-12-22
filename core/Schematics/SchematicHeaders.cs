@@ -34,6 +34,43 @@ public sealed record ShaperMetadata
     /// <summary>The size of each scaled prop, by its place in the file's prop list (Kiln's own prop entries have no size);
     /// a prop not listed is at size 1. Each size is finite and above 0. Null or empty: the key is left out.</summary>
     public IReadOnlyDictionary<int, float>? PropScales { get; init; }
+    /// <summary>Which cells belong to the building when it isn't its whole box (<see cref="SchematicShape"/>), so pasting it with
+    /// its air clears only those. Kept as text here: a header is read often, the shape only when the cells are. Null: the
+    /// whole box.</summary>
+    public string? Included { get; init; }
+}
+
+/// <summary>The shape of a building that isn't its whole box (a sphere, a curve, one without its terrain): one bit per cell in
+/// file order, compressed, as text for <see cref="ShaperMetadata.Included"/>.</summary>
+public static class SchematicShape
+{
+    /// <summary>The longest text a header carries (a header is read whole to list a file): enough for a ball about 500 cells
+    /// across.</summary>
+    public const int MaxChars = 1 << 20;
+
+    /// <summary>The text for <paramref name="included"/>: null for a whole box, and with <paramref name="lost"/> set for a shape
+    /// too intricate for a header.</summary>
+    public static string? Encode(ReadOnlySpan<bool> included, out bool lost)
+    {
+        lost = false;
+        if (included.IndexOf(false) < 0) return null;
+        string text = SchematicSiteMetadataCodec.PackBits(included);
+        lost = text.Length > MaxChars;
+        return lost ? null : text;
+    }
+
+    /// <summary>The cells of a file's text; throws <see cref="InvalidDataException"/> when it isn't one flag for each of its
+    /// <paramref name="cells"/> cells. Read the cells first: the count comes from the file.</summary>
+    public static bool[] Decode(string text, int cells)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length is 0 or > MaxChars) throw Damaged();
+        try { return SchematicSiteMetadataCodec.UnpackBits(text, cells); }
+        catch (InvalidDataException e) { throw Damaged(e); }
+    }
+
+    private static InvalidDataException Damaged(Exception? inner = null) =>
+        TextErrors.InvalidData(TextRef.Of("errors.blueprint.shape"), "The blueprint's saved shape is damaged.", inner);
 }
 
 /// <summary>A header-only snapshot; no cell decompression is performed.</summary>
@@ -73,6 +110,7 @@ public static class SchematicHeaders
         Set(shaper, "thumbnailPng", metadata.ThumbnailPng is null ? null : JsonValue.Create(Convert.ToBase64String(metadata.ThumbnailPng)));
         Set(shaper, "propScales", metadata.PropScales is not { Count: > 0 } scales ? null : new JsonObject(scales.OrderBy(p => p.Key)
             .Select(p => KeyValuePair.Create(p.Key.ToString(CultureInfo.InvariantCulture), (JsonNode?)JsonValue.Create(p.Value)))));
+        Set(shaper, "included", metadata.Included is null ? null : JsonValue.Create(metadata.Included));
         if (root["shaper"] is null) root["shaper"] = shaper;
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(root);
         if (json.Length > MaxHeaderBytes) throw TextErrors.Argument(TextRef.Of("errors.blueprint.header_too_large"), "The blueprint header is too large.");
@@ -187,6 +225,7 @@ public static class SchematicHeaders
             ThumbnailReference = (string?)shaper["thumbnailRef"],
             ThumbnailPng = shaper["thumbnailPng"] is null ? null : Convert.FromBase64String((string)shaper["thumbnailPng"]!),
             PropScales = shaper["propScales"] is null ? null : ReadScales(shaper["propScales"]!.AsObject()),
+            Included = (string?)shaper["included"],
         };
         ValidateMetadata(result, propCount);
         return result;
@@ -213,6 +252,8 @@ public static class SchematicHeaders
                     throw TextErrors.Argument(TextRef.Of("errors.blueprint.prop_size"), "A prop size must be above 0 and belong to a prop in the blueprint.");
         if (metadata.Tags is null || metadata.Tags.Any(t => string.IsNullOrWhiteSpace(t)) || metadata.CellCount < 0 || metadata.PropCount < 0)
             throw TextErrors.Argument(TextRef.Of("errors.blueprint.tags"), "Tags must not be blank and counts must not be negative.");
+        if (metadata.Included is { Length: 0 or > SchematicShape.MaxChars })
+            throw TextErrors.Argument(TextRef.Of("errors.blueprint.shape"), "The blueprint's saved shape is damaged.");
         if (metadata.ThumbnailPng is { } png && (png.Length > MaxThumbnailBytes || !png.AsSpan().StartsWith(PngSignature)))
             throw TextErrors.Argument(TextRef.Of("errors.blueprint.thumbnail"), "An embedded thumbnail must be a PNG of at most 512 KiB.");
     }

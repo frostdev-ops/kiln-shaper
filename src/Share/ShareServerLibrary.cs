@@ -8,7 +8,12 @@ namespace KilnShaper.Share;
 /// <summary>Flat, safe-name server library. Save/load fully validate before bytes cross the library boundary.</summary>
 public sealed class ShareServerLibrary(string directory) : IServerSchematicLibrary
 {
+    /// <summary>Guards the names for completion. The server's tick takes it, so nothing opens a file under it.</summary>
     private readonly object gate = new();
+    /// <summary>Guards the listing, which reads every file's header when it is old. Off the tick only, as <see cref="files"/>.</summary>
+    private readonly object listing = new();
+    /// <summary>Guards the files themselves: one isn't replaced while it is read.</summary>
+    private readonly object files = new();
     private readonly string root = Path.GetFullPath(directory);
     public bool Available => true;
     public string WhyUnavailable => "";
@@ -39,7 +44,7 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
     }
     public bool TryLoad(string name, out byte[] bytes)
     {
-        lock (gate)
+        lock (files)
         {
             bytes = [];
             try { string path = FilePath(name); NoLink(path); bytes = ShareFiles.Read(path); return true; }
@@ -48,10 +53,11 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
     }
     /// <summary>Listing cache: rebuilt after a save or delete, when the folder changes, or after a minute (hand-edited files).</summary>
     private SchematicListing[]? cached;
+    private int changed;
     private DateTime cachedFolderTime;
     private long cachedAt;
     internal int HeaderReads { get; private set; }
-    internal void Refresh() { lock (gate) { cached = null; nameCache = null; } }
+    internal void Refresh() { Interlocked.Exchange(ref changed, 1); lock (gate) nameCache = null; }
     private string[]? nameCache;
     private DateTime nameFolderTime;
     private long namesAt;
@@ -77,7 +83,7 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
     }
     public SchematicPage List(int offset, int limit)
     {
-        lock (gate)
+        lock (listing)
         {
             offset = Math.Max(0, offset); limit = Math.Clamp(limit, 1, 12);
             var rows = Rows();
@@ -88,6 +94,7 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
     {
         try
         {
+            if (Interlocked.Exchange(ref changed, 0) == 1) cached = null;
             if (!Directory.Exists(root) || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) { cached = null; return []; }
             DateTime folderTime = Directory.GetLastWriteTimeUtc(root); long now = Environment.TickCount64;
             if (cached is not null && folderTime == cachedFolderTime && now - cachedAt < 60_000) return cached;
@@ -98,23 +105,9 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
                 string name = Path.GetFileNameWithoutExtension(path); if (!SafeName(name) || name != name.ToLowerInvariant()) continue;
                 try
                 {
-                    NoLink(path); var info = new FileInfo(path); if (info.Length > ShareFiles.MaxFileBytes) continue;
-                    HeaderReads++; Core.Schematics.SchematicHeader header;
-                    using (var input = File.OpenRead(path)) header = Core.Schematics.SchematicHeaders.Read(input);
-                    string author = header.Shaper?.Author ?? header.Author; DateTimeOffset saved = info.LastWriteTimeUtc;
-                    try
-                    {
-                        string metadata = path + ".json";
-                        if (File.Exists(metadata) && (File.GetAttributes(metadata) & FileAttributes.ReparsePoint) == 0 && new FileInfo(metadata).Length <= 4096)
-                        {
-                            using var json = JsonDocument.Parse(File.ReadAllBytes(metadata));
-                            string note = json.RootElement.GetProperty("author").GetString() ?? author;
-                            saved = json.RootElement.GetProperty("saved").GetDateTimeOffset(); author = note;
-                        }
-                    }
-                    // Damaged notes only lose the saved-by line; the building itself stays listed.
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
-                    rows.Add(new(name, author.Length > 100 ? author[..100] : author, info.Length, saved));
+                    // One file at a time: a save or delete waits for that one, not for the whole folder. Windows refuses to
+                    // replace a file that is open.
+                    lock (files) { if (Row(name, path) is { } row) rows.Add(row); }
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
             }
@@ -122,41 +115,70 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { cached = null; return []; }
     }
-    public LibraryResult Save(string name, byte[] bytes, string authorName)
+    private SchematicListing? Row(string name, string path)
     {
-        lock (gate)
+        NoLink(path); var info = new FileInfo(path); if (info.Length > ShareFiles.MaxFileBytes) return null;
+        HeaderReads++; Core.Schematics.SchematicHeader header;
+        using (var input = File.OpenRead(path)) header = Core.Schematics.SchematicSitePackage.ReadBlueprintHeader(input);
+        string author = header.Shaper?.Author ?? header.Author; DateTimeOffset saved = info.LastWriteTimeUtc;
+        try
         {
-            string? temp = null, metaTemp = null;
-            try
+            string metadata = path + ".json";
+            if (File.Exists(metadata) && (File.GetAttributes(metadata) & FileAttributes.ReparsePoint) == 0 && new FileInfo(metadata).Length <= 4096)
             {
-                string path = FilePath(name); ShareFiles.Validate(bytes); NoLink(path); NoLink(path + ".json");
-                if (authorName.Length > 100 || authorName.Any(char.IsControl)) throw TextErrors.InvalidData(TextRef.Of("share.library.bad_builder"), "The builder name is invalid.");
-                Directory.CreateDirectory(root); temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; metaTemp = temp + ".json";
-                File.WriteAllBytes(temp, bytes);
-                File.WriteAllBytes(metaTemp, JsonSerializer.SerializeToUtf8Bytes(new { author = authorName, saved = DateTimeOffset.UtcNow }));
-                cached = null; nameCache = null; File.Move(temp, path, true); File.Move(metaTemp, path + ".json", true);
-                return LibraryResult.Said(true, TextRef.Of("share.library.saved"));
+                using var json = JsonDocument.Parse(File.ReadAllBytes(metadata));
+                string note = json.RootElement.GetProperty("author").GetString() ?? author;
+                saved = json.RootElement.GetProperty("saved").GetDateTimeOffset(); author = note;
             }
-            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { return Failed(e, TextRef.Of("share.library.save_failed")); }
-            finally { if (temp is not null && File.Exists(temp)) File.Delete(temp); if (metaTemp is not null && File.Exists(metaTemp)) File.Delete(metaTemp); }
         }
+        // Damaged notes only lose the saved-by line; the building itself stays listed.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
+        return new(name, author.Length > 100 ? author[..100] : author, info.Length, saved);
+    }
+    public LibraryResult Save(string name, byte[] bytes, string authorName) => Save(name, bytes, authorName, maxCells: 0, replace: true)!;
+
+    /// <summary>Checks the file (once, <paramref name="maxCells"/> too: 0 means any size) and writes it. Null when one of that
+    /// name is there already and <paramref name="replace"/> is false. Off the tick: it takes a while for a big one.</summary>
+    internal LibraryResult? Save(string name, byte[] bytes, string authorName, long maxCells, bool replace)
+    {
+        string? temp = null, metaTemp = null;
+        try
+        {
+            string path = FilePath(name); ShareFiles.Validate(bytes, maxCells); NoLink(path); NoLink(path + ".json");
+            if (authorName.Length > 100 || authorName.Any(char.IsControl)) throw TextErrors.InvalidData(TextRef.Of("share.library.bad_builder"), "The builder name is invalid.");
+            Directory.CreateDirectory(root); temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; metaTemp = temp + ".json";
+            ShareFiles.WriteNew(temp, bytes);
+            ShareFiles.WriteNew(metaTemp, JsonSerializer.SerializeToUtf8Bytes(new { author = authorName, saved = DateTimeOffset.UtcNow }));
+            lock (files)
+            {
+                if (!replace && File.Exists(path)) return null;
+                NoLink(path); NoLink(path + ".json");
+                File.Move(temp, path, true); File.Move(metaTemp, path + ".json", true);
+            }
+            Refresh();
+            return LibraryResult.Said(true, TextRef.Of("share.library.saved"));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { return Failed(e, TextRef.Of("share.library.save_failed")); }
+        finally { if (temp is not null && File.Exists(temp)) File.Delete(temp); if (metaTemp is not null && File.Exists(metaTemp)) File.Delete(metaTemp); }
     }
     public LibraryResult Delete(string name)
     {
-        lock (gate)
+        try
         {
-            try
+            lock (files)
             {
                 string path = FilePath(name); NoLink(path); NoLink(path + ".json");
                 if (!File.Exists(path)) return LibraryResult.Said(false, TextRef.Of("share.not_in_library"));
-                cached = null; nameCache = null; File.Delete(path); File.Delete(path + ".json"); return LibraryResult.Said(true, TextRef.Of("share.library.removed"));
+                File.Delete(path); File.Delete(path + ".json");
             }
-            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { return Failed(e, TextRef.Of("share.library.remove_failed")); }
+            Refresh();
+            return LibraryResult.Said(true, TextRef.Of("share.library.removed"));
         }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { return Failed(e, TextRef.Of("share.library.remove_failed")); }
     }
     /// <summary>A refused change: a bad file's own words (in the player's language when it has a key), else
     /// <paramref name="otherwise"/>.</summary>
-    private static LibraryResult Failed(Exception e, TextRef otherwise) =>
+    internal static LibraryResult Failed(Exception e, TextRef otherwise) =>
         e is InvalidDataException ? TextErrors.TextOf(e) is { } words ? LibraryResult.Said(false, words) : new(false, e.Message)
             : LibraryResult.Said(false, otherwise);
 }

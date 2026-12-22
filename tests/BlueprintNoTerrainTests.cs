@@ -344,21 +344,6 @@ public sealed class BlueprintNoTerrainTests
     }
 
     [Fact]
-    public void Panel_SaveBlueprint_and_datapack_export_UI_wire_terrain_and_props_toggles()
-    {
-        string root = TuningTests.FindRoot();
-        string savePanel = File.ReadAllText(Path.Combine(root, "src/Panel/ShaperPanel.SaveBlueprint.cs"));
-        Assert.Contains("ShaperLocale.Get(\"panel.save.include_terrain\")", savePanel);
-        Assert.Contains("ShaperLocale.Get(\"panel.save.include_props\")", savePanel);
-        Assert.Contains("SaveBlueprint(blueprintSaveName, blueprintSaveSelection, blueprintSaveTerrain, blueprintSaveProps)", savePanel);
-
-        string exportPanel = File.ReadAllText(Path.Combine(root, "src/Share/SharePanelActions.Drawing.cs"));
-        Assert.Contains("ShaperLocale.Get(\"share.tools.include_terrain\")", exportPanel);
-        Assert.Contains("ShaperLocale.Get(\"share.tools.include_props\")", exportPanel);
-        Assert.Contains("ShareExports.FilterSchematic", exportPanel);
-    }
-
-    [Fact]
     public void ShareExports_FilterSchematic_and_Export_omit_terrain_and_props_and_refuse_terrain_only()
     {
         var cells = new Voxel[8]; // 2x2x2

@@ -42,6 +42,8 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
     public CellBox? DeniedZone { get; set; }
     public List<CellBox> ProtectedBaseBoxes { get; } = [];
     public Action? BeforeApply { get; set; }
+    /// <summary>Runs once everything is written and in the journal (a test throws here).</summary>
+    public Action? AfterApply { get; set; }
     public Func<SchematicSitePlan, SchematicSiteResult?>? CustomApplyOverride { get; set; }
 
     public int SitePlanCalls { get; private set; }
@@ -101,6 +103,20 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
         if (plan.Ok)
             RunServerChecks(plan, options, extra);
         return Task.FromResult(new ShaperSitePlan(plan, extra, ServerBound: plan.Ok && extra.Count == 0));
+    }
+
+    /// <summary>Whether a preview may be planned off the tick (Kiln with direct cell reads).</summary>
+    public bool OffTickPlans { get; set; } = true;
+    public VoxelGrid? SiteGrid => OffTickPlans ? Grid : null;
+    public CellBox? SiteReach(Schematic schematic, CellPos target, SchematicSiteOptions options) =>
+        KilnBuildWorld.PreloadBox(schematic, target, options, Grid, 1L << 25);
+    public int QuickLooks { get; private set; }
+    public bool SiteLooksClear(SchematicSitePlan plan)
+    {
+        QuickLooks++;
+        Plans.Add(plan);
+        return !IncompletePropCoverage && CanRetainHistory && !(DeniedZone is { } zone && Selections.BoxMath.Overlaps(zone, plan.Footprint)) &&
+            !ProtectedBaseBoxes.Any(b => Selections.BoxMath.Overlaps(b, plan.Footprint));
     }
 
     public Task<SchematicSiteResult> ApplySiteAsync(ShaperSitePlan wrapped, CancellationToken cancel)
@@ -167,6 +183,7 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
             redoStack.RemoveAll(e => e.Owner == owner);
         }
 
+        AfterApply?.Invoke();
         return Task.FromResult(new SchematicSiteResult(applied, placed, journalId, null, []));
     }
 
@@ -389,6 +406,15 @@ internal sealed class SitePropsBackendFake : IPropWorld, ISitePropBoundsProvider
     {
         MeasureCalls++;
         return Colliders.TryGetValue(entity, out var b) ? b : null;
+    }
+
+    /// <summary>The room each kind of object takes by the server's game data (null: the game has none for it).</summary>
+    public Dictionary<Guid, (Vector3 Min, Vector3 Max)> Rooms { get; } = [];
+    public int TemplateCalls { get; private set; }
+    public (Vector3 Min, Vector3 Max)? MeasureTemplate(PropTemplate template)
+    {
+        TemplateCalls++;
+        return Rooms.TryGetValue(template.Id, out var room) ? room : null;
     }
 
     public PropOverlap OverlapsCollider(WorldPosition min, WorldPosition max)

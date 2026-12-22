@@ -172,9 +172,22 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         Run(async cancel =>
         {
             Say(ShaperLocale.Get("share.panel.fetching")); byte[] bytes = await gallery.FetchAsync(code, cancel).ConfigureAwait(false);
-            bool replaced = File.Exists(Path.Combine(personalDirectory, code + ".kschem"));
+            string path = Path.Combine(personalDirectory, code + ".kschem"), sha = BlueprintProvenance.Sha256Hex(bytes);
+            bool replaced = File.Exists(path);
+            // Only a copy that is still as it was downloaded is replaced: the player's own changes stay, next to a new copy.
+            if (replaced && BlueprintProvenance.TryHashFile(path) is var onDisk && onDisk != sha &&
+                (onDisk is null || BlueprintProvenance.TryRead(path)?.SourceSha256 != onDisk))
+            {
+                if (BlueprintProvenance.TryHashFile(Path.Combine(personalDirectory, BlueprintProvenance.SeparateStem(code, sha) + ".kschem")) == sha)
+                { Say(ShaperLocale.Get("share.panel.already_saved", code)); return; }
+                var (copyPath, stem) = SaveSeparateCopy(code, sha, bytes, cancel);
+                WriteCrucibleProvenance(copyPath, code, sha, null, bytes);
+                LocalIndex.Invalidate(copyPath);
+                Say(ShaperLocale.Get("share.panel.code_saved_new", code, stem));
+                return;
+            }
             string savedPath = SharePersonalFiles.Save(personalDirectory, code, bytes, cancel);
-            WriteCrucibleProvenance(savedPath, code, BlueprintProvenance.Sha256Hex(bytes), null, bytes);
+            WriteCrucibleProvenance(savedPath, code, sha, null, bytes);
             LocalIndex.Invalidate(savedPath);
             Say(replaced ? ShaperLocale.Get("share.panel.code_saved_replaced", code) : ShaperLocale.Get("share.panel.code_saved", code));
         });
@@ -235,7 +248,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         {
             if (prefetchedBytes is not null)
             {
-                ShareFiles.Validate(prefetchedBytes);
+                ShareFiles.ValidateOrdinary(prefetchedBytes, out _);
                 bytes = prefetchedBytes;
             }
             else
@@ -453,7 +466,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temp, bytes);
+            ShareFiles.WriteNew(temp, bytes);
             cancel.ThrowIfCancellationRequested();
             File.Move(temp, full, overwrite);
             return full;
@@ -518,9 +531,11 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             var tags = entry.Tags.Where(ShareGalleryClient.AllowedTags.Contains).Distinct().Take(8).ToArray();
             var receipt = await gallery.ShareAsync(bytes, entry.Name, tags, SharePersonalFiles.Thumbnail(bytes), cancel).ConfigureAwait(false);
             lock (gate) { sharedCode = receipt.Code; toolsWanted = true; toolMode = "receipt"; }
-            Say(receipt.Code + " · " + receipt.Message);
+            Say(receipt.Code + " · " + receipt.Message + SiteNote(bytes));
         }, ShaperLocale.Get("share.panel.share_stopped"));
     }
+    /// <summary>What a share of a blueprint with site settings leaves out, else nothing.</summary>
+    private static string SiteNote(byte[] bytes) => SchematicSitePackage.IsPackage(bytes) ? " " + ShaperLocale.Get("share.panel.site_left_out") : "";
     /// <summary>To list the build for everyone: a signed-in player shares its file on Crucible's Blueprints page. This
     /// opens that page and saves a picture next to the file for the form (the page reads the picture saved in the
     /// build when it has one).</summary>
@@ -534,8 +549,11 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             byte[] bytes = ReadPersonal(entry);
             string folder = Path.Combine(exportDirectory, "share-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
             string picture = Path.Combine(folder, "preview.png"); File.WriteAllBytes(picture, SharePersonalFiles.Thumbnail(bytes));
-            lock (gate) { uploadPath = entry.Path; thumbnailPath = picture; }
-            Say(ShaperLocale.Get("share.panel.list_how", entry.Path, picture));
+            // Crucible's form takes ordinary blueprints: one saved with site settings gets an ordinary copy to pick there.
+            string file = entry.Path;
+            if (SchematicSitePackage.IsPackage(bytes)) { file = Path.Combine(folder, Path.GetFileName(entry.Path)); File.WriteAllBytes(file, ShareFiles.Ordinary(bytes)); }
+            lock (gate) { uploadPath = file; thumbnailPath = picture; }
+            Say(ShaperLocale.Get("share.panel.list_how", file, picture) + SiteNote(bytes));
             await desktop.OpenUrlAsync(ShareGalleryClient.SharePage).WaitAsync(cancel).ConfigureAwait(false);
         });
     }

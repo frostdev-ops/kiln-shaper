@@ -91,7 +91,7 @@ public sealed partial class SharePanelActions
                 }
                 ui.SectionDivider(ShaperLocale.Get("share.tools.place_at"));
                 Coordinate(ui, "x", "X", ref x); Coordinate(ui, "y", ShaperLocale.Get("share.tools.height"), ref y); Coordinate(ui, "z", "Z", ref z);
-                ui.SectionDivider("Turn");
+                ui.SectionDivider(ShaperLocale.Get("share.tools.turn"));
                 foreach (int turn in new[] { 0, 90, 180, 270 })
                 {
                     if (Choose(ui, "export.turn." + turn, turn + "°", turns == turn, beside: turn != 0)) turns = turn;
@@ -109,10 +109,10 @@ public sealed partial class SharePanelActions
                     bool keepTerrain = exportTerrain, keepProps = exportProps;
                     Run(cancel =>
                     {
-                        byte[] bytes = ReadPersonal(entry); cancel.ThrowIfCancellationRequested();
+                        byte[] bytes = ReadPersonal(entry); cancel.ThrowIfCancellationRequested(); string note = SiteNote(bytes);
                         bytes = ShareExports.FilterSchematic(bytes, keepTerrain, keepProps); cancel.ThrowIfCancellationRequested();
                         var destination = Path.Combine(exportDirectory, "building-" + Guid.NewGuid().ToString("N"));
-                        var result = ShareExports.Export(destination, bytes, rule); Say(ShaperLocale.Get("share.tools.saved_in", Path.GetDirectoryName(Path.GetDirectoryName(result.SchematicPath))));
+                        var result = ShareExports.Export(destination, bytes, rule); Say(ShaperLocale.Get("share.tools.saved_in", Path.GetDirectoryName(Path.GetDirectoryName(result.SchematicPath))) + note);
                         return Task.CompletedTask;
                     });
                 }

@@ -90,6 +90,28 @@ public sealed class ShareClientTests
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
+    [Fact] public async Task Code_fetch_keeps_a_copy_the_player_changed_and_replaces_only_an_untouched_one()
+    {
+        string root = Path.Combine(Path.GetDirectoryName(typeof(ShareTests).Assembly.Location)!, "share-client-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            byte[] shared = ShareTests.FileBytes(), mine = ShareTests.FileBytes(5), newer = ShareTests.FileBytes(3);
+            using var http = new HttpClient(new ShareTests.FakeHttp(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(shared) }));
+            using var actions = new SharePanelActions(new PanelSessionTests.Session(), new(http), root, Path.Combine(root, "exports"), new Desktop());
+            string file = Path.Combine(root, "KS-7H2K-9M3P.kschem");
+            actions.ImportCode("KS-7H2K-9M3P"); await actions.Completion;
+            // Untouched since the download: a newer version takes its place.
+            shared = newer; actions.ImportCode("KS-7H2K-9M3P"); await actions.Completion;
+            Assert.Equal(newer, File.ReadAllBytes(file)); Assert.Contains("replac", actions.Status, StringComparison.OrdinalIgnoreCase);
+            // Changed by the player: kept, and the download goes next to it, once.
+            File.WriteAllBytes(file, mine);
+            for (int i = 0; i < 2; i++) { actions.ImportCode("KS-7H2K-9M3P"); await actions.Completion; }
+            Assert.Equal(mine, File.ReadAllBytes(file));
+            var copy = Assert.Single(Directory.GetFiles(root, "*.kschem"), p => p != file);
+            Assert.Equal(newer, File.ReadAllBytes(copy)); Assert.Contains("already", actions.Status);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
     [Fact] public async Task Malformed_download_never_creates_a_personal_file()
     {
         string root = Path.Combine(Path.GetDirectoryName(typeof(ShareTests).Assembly.Location)!, "share-client-" + Guid.NewGuid().ToString("N"));

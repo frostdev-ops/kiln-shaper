@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
+using KilnShaper.Ops;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
 
@@ -21,6 +22,8 @@ public sealed class ShareServerRuntime : IShaperServerFeature
 {
     private readonly ShareTransferStore store;
     private readonly SharePullStore pulls;
+    private readonly ClipboardMemory memory;
+    private long nextMemory;
     private readonly ModContext context;
     private readonly IDisposable left, stopping;
     public ShareServerRuntime(ModContext context, ShaperServices services)
@@ -28,12 +31,19 @@ public sealed class ShareServerRuntime : IShaperServerFeature
         this.context = context;
         services.Library = new ShareServerLibrary(Path.Combine(context.DataDirectory, "schematics"));
         Permissions.Register(ShareLibraryOperation.Permission, PermissionLevel.Admin, ShaperLocale.Get("share.permission"));
-        store = ShareServerState.For(services); pulls = ShareServerState.Pulls(services);
+        store = ShareServerState.For(services); pulls = ShareServerState.Pulls(services); memory = ClipboardMemory.For(services);
         left = Events.On<PlayerLeftEvent>(e => { store.Drop(e.Player.Entity.Value); pulls.Drop(e.Player.Entity.Value); });
         stopping = Events.On<ServerStoppingEvent>(_ => { store.Dispose(); pulls.Dispose(); });
         context.Tick.Pre += Tick;
     }
-    private void Tick(in TickInfo tick) { store.Sweep(); pulls.Sweep(); }
+    private void Tick(in TickInfo tick)
+    {
+        store.Sweep(); pulls.Sweep();
+        long now = Environment.TickCount64;
+        if (now < nextMemory) return;
+        nextMemory = now + 1000;
+        memory.Sweep(now);
+    }
     public void Dispose() { context.Tick.Pre -= Tick; left.Dispose(); stopping.Dispose(); store.Dispose(); pulls.Dispose(); }
 }
 
@@ -56,7 +66,12 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
         var args = context.Args; string token = args.GetString("token"), action = args.GetString("action");
         try
         {
-            if (action == "begin") store.Begin(player, token, args.GetInt("length"), args.GetInt("header"), args.GetString("sha256"), context.Grant.MaxCells);
+            if (action == "begin")
+            {
+                // Said before the player sends all of it, not after.
+                if (services.Schematics is MemorySchematicInbox inbox && args.GetInt("length") > inbox.MaxBytesTotal) throw TextErrors.InvalidData(TextRef.Of("share.transfer.cannot_keep"), "The server cannot keep this blueprint. Try a smaller one.");
+                store.Begin(player, token, args.GetInt("length"), args.GetInt("header"), args.GetString("sha256"), context.Grant.MaxCells);
+            }
             else
             {
                 var transfer = store.Get(player, token);
@@ -64,18 +79,20 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
                 if (action is "header" or "file")
                 {
                     var page = ShareTransferPages.Decode(args); store.Charge(player, token, page.Bytes.Length);
-                    if (action == "header") transfer.AddHeader(page.Offset, page.Bytes); else transfer.AddFile(page.Offset, page.Bytes);
+                    if (action == "file") transfer.AddFile(page.Offset, page.Bytes);
+                    else if (transfer.AppendHeader(page.Offset, page.Bytes))
+                    {
+                        await context.OffTick("shaper.share.check", _ => { transfer.CheckHeader(); return true; });
+                        StillRunning(); transfer.AcceptHeader();
+                    }
                 }
                 else if (action == "finish")
                 {
                     string name = args.GetString("name");
                     if (!MemorySchematicInbox.ValidName(name)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.short_name"), "Choose a shorter blueprint name without control characters.");
-                    byte[] bytes = transfer.Snapshot();
-                    await Task.Run(() => ShareFiles.Validate(bytes, context.Grant.MaxCells), context.Cancel);
-                    await context.NextTick();
-                    // A disconnect, world stop, timeout or newer transfer invalidates this completion.
-                    if (!ReferenceEquals(store.Get(player, token), transfer)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.ended"), "The blueprint transfer ended. Try again.");
-                    context.Cancel.ThrowIfCancellationRequested();
+                    if (!transfer.TryFinish()) return OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(context.Language, "share.pull.checking"));
+                    byte[] bytes = await context.OffTick("shaper.share.check", _ => transfer.Finish());
+                    StillRunning();
                     bool replaced = services.Schematics.TryGet(context.Caller.Player, name, out _);
                     if (!services.Schematics.Accept(context.Caller.Player, name, bytes)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.cannot_keep"), "The server cannot keep this blueprint. Try a smaller one.");
                     store.Drop(player);
@@ -83,6 +100,13 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
                         : ShaperLocale.In(context.Language, "share.transfer.sent"), data: new ShaperArgs().Set("name", name).Set("replaced", replaced));
                 }
                 else throw TextErrors.InvalidData(TextRef.Of("share.transfer.bad_action"), "Choose a blueprint transfer action.");
+
+                // A disconnect, world stop, timeout or newer transfer invalidates a check that ran off the tick.
+                void StillRunning()
+                {
+                    if (!ReferenceEquals(store.Get(player, token), transfer)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.ended"), "The blueprint transfer ended. Try again.");
+                    context.Cancel.ThrowIfCancellationRequested();
+                }
             }
             var active = store.Get(player, token);
             return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.transfer.sending"), data: new ShaperArgs().Set("header.offset", active.HeaderOffset).Set("file.offset", active.FileOffset).Set("header.ready", active.HeaderReady));

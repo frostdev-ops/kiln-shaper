@@ -27,12 +27,8 @@ internal static class BlueprintThumbnails
                     throw TextErrors.InvalidData(TextRef.Of("share.not_in_library"), "That blueprint is not in the server library.");
             }
             else bytes = copy!;
-            SchematicSiteMetadata? siteMeta = null;
-            byte[] kschemBytes = bytes;
-            if (SchematicSitePackage.IsPackage(bytes))
-                (siteMeta, kschemBytes) = SchematicSitePackage.Read(bytes);
-            var header = ShareFiles.Validate(kschemBytes, out bool hasTerrain, 0, siteMeta?.Included);
-            byte[] png = SharePersonalFiles.Thumbnail(kschemBytes);
+            var header = ShareFiles.Validate(bytes, out bool hasTerrain);
+            byte[] png = SharePersonalFiles.Thumbnail(bytes);
             // A picture is one existing transfer page (16 bounded text fields). A huge imported PNG still gets dimensions
             // and a crisp placeholder, rather than changing the protocol or silently truncating the image.
             var result = png.Length <= ShareTransferPages.PageBytes ? ShareTransferPages.Encode(new(0, png)) : new ShaperArgs();
