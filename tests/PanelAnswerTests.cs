@@ -353,4 +353,18 @@ public sealed class PanelAnswerTests
         Assert.Equal("0", p.DraftFor(ground.Variants.First(v => v.Op == "brush")).Parameters!["strength"]);
     }
 
+    [Fact] public void A_curve_thickness_let_go_just_before_the_card_closed_is_still_sent()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("area");
+        p.Choose("area", "area.curve");
+        p.Tick();
+        session.Sent.Clear();
+        p.CurveThickness.Change("radius", 7.5, Environment.TickCount64);
+        p.Close();
+        p.Tick();
+        var sent = Assert.Single(session.Sent, s => s.Op == "curve");
+        Assert.Equal(7.5, sent.Args.GetDouble("radius"));
+    }
 }

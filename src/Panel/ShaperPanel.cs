@@ -96,6 +96,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             if (disposed) return;
             clientThread = Environment.CurrentManagedThreadId;
+            TickCurve();
             while (incoming.TryDequeue(out var action)) action();
             foreach (var dabs in pendingBrushDabs.ToArray())
             {
@@ -385,6 +386,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = 0;
         cardAsks.Clear();
+        curveSliders.Forget();
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
         propBounds.Clear();
         History.Replace([]); DisposePictures(); ResetBlueprints(); ForgetWaterStatus();
