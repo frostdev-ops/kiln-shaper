@@ -263,7 +263,8 @@ public sealed class ClientHandsTests
         using var rig = new Rig(viaPanel ? "staged-panel" : "staged");
         if (!viaPanel) rig.TakePanelAway();
         rig.Client.SwitchMode(true);
-        rig.ModeInputs[^1].Press(ShaperInput.V, KeyMods.Ctrl);
+        if (viaPanel) Assert.True(rig.Panel.Stage(new("paste")));
+        else rig.ModeInputs[^1].Press(ShaperInput.V, KeyMods.Ctrl);
         uint id = Assert.Single(rig.Transport.Sent, r => r.Op == "paste").Id;
         rig.Client.OnResult(new ShaperResult(id, "paste", true, 1, 0, "1 cell", new ShaperArgs()));
         Assert.True(rig.Client.ConfirmationPending);

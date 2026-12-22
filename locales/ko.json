@@ -19,6 +19,12 @@
     "place": "배치",
     "sample": "추출",
     "tools": "도구",
+    "line": {
+      "start": "시작점",
+      "end": "끝점",
+      "start_again": "다시 시작",
+      "thickness": "두께"
+    },
     "or": "또는",
     "middle_button": "가운데 버튼",
     "preview_here": "여기에 미리보기",
@@ -63,11 +69,13 @@
       "cancel_sample": "재료 추출 취소",
       "clear_selection": "선택 해제",
       "back_to_tool": "이전 도구로 돌아가기",
+      "stop_change": "변경 멈추기",
       "short": {
         "cancel_sample": "취소",
         "back": "돌아가기",
         "put_away": "넣기",
         "drop": "버리기",
+        "stop": "멈추기",
         "close": "닫기",
         "clear": "해제"
       }
@@ -582,6 +590,7 @@
     "strip": {
       "size": "{0} · 크기 {1}",
       "height": " · 높이 {0}",
+      "thick": "{0} · 두께 {1}",
       "click_hint": "클릭하면 미리보기, 다시 클릭하거나 {0}를 누르면 적용",
       "clearcube": "{0} · {1} × {1} × {1}",
       "marked_area": "{0} · 표시한 영역",
@@ -942,7 +951,10 @@
       "options_closed": "추가 옵션을 닫았습니다",
       "sample_canceled": "재료 추출 취소됨",
       "back_to": "{0}(으)로 돌아갔습니다",
-      "back_to_tool": "이전 도구로 돌아갔습니다"
+      "back_to_tool": "이전 도구로 돌아갔습니다",
+      "stopping": "변경을 멈추는 중입니다",
+      "stopping_puts_back": "멈추는 중입니다. 모두 원래대로 돌아갑니다.",
+      "stopping_keeps": "멈추는 중입니다. 이미 만든 부분은 남습니다."
     },
     "aim_first": "먼저 지점을 조준하세요.",
     "plan_aim_card": "카드를 닫고 평면 보기에서 클릭하세요.",
@@ -955,6 +967,11 @@
     "select_first": "먼저 영역을 선택하세요.",
     "getting_preview": "미리보기를 가져오는 중... {0}로 적용하고 {1}로 버립니다.",
     "preview_not_ready": "미리보기가 아직 준비되지 않았습니다.",
+    "preview_changed": "이곳이 바뀌어 새 미리보기를 표시했습니다. {0} 키를 누르거나 다시 클릭하면 만들어집니다.",
+    "replace_points": "점 {0}개로 그린 영역입니다. 다시 클릭하면 새 영역으로 바뀝니다.",
+    "still_making": "마지막 변경을 아직 만드는 중입니다. {0} 키로 멈춥니다.",
+    "cant_turn": "돌릴 수 없는 도구입니다: {0}",
+    "cant_mirror": "뒤집을 수 없는 도구입니다: {0}",
     "undo_stays": "변경 내용은 기록에 남아 있습니다.",
     "select_first_corners": "먼저 영역을 선택하세요. 왼쪽 클릭과 오른쪽 클릭으로 모서리를 정합니다.",
     "area_shape_ready": "{0} 준비됨 · {1}"
@@ -2942,11 +2959,11 @@
       "click": "왼쪽 클릭: 소품 미리보기 · 오른쪽 클릭: 소품 선택"
     },
     "hints": {
-      "copy_here": "여기에 {0} 복사",
-      "put_here": "여기에 {0} 놓기",
       "keep_copying": "계속 복사",
       "place_it": "놓기",
-      "put_down": "내려놓기",
+      "preview_here": "여기에 미리보기",
+      "move_preview": "미리보기 옮기기",
+      "pick_up_again": "다시 들기",
       "place": "배치",
       "pick_up": "{0} 집기",
       "pick_up_button": "집기",
@@ -3420,6 +3437,11 @@
     "invalid_material": "해당 지형 재료(#{0})는 칠할 수 없습니다. 이전 선택을 유지합니다.",
     "no_permission": "현재 권한 그룹에서는 브러시 지형 추출을 사용할 수 없습니다.",
     "sampled": "칠하기 재료로 {0}을(를) 추출했습니다.",
+    "sampled_for": "{1} 재료로 {0}을(를) 추출했습니다.",
+    "change": "원본: {0}. {1}을(를) 한 번 더 누르면 대상을 고릅니다.",
+    "into": "{0}을(를) {1}(으)로 바꿉니다.",
+    "banner_for": "{0} · {1}",
+    "panel_hint_tool": "{0}: 조준한 재료를 가져옵니다.",
     "banner": "칠하기 · {0}",
     "mix_kept": "{0}을(를) 추출했습니다 — 현재 재료 혼합은 유지했습니다. 이 재료로 칠하려면 혼합을 비우세요.",
     "mix_kept_banner": "{0} · 혼합 유지됨",

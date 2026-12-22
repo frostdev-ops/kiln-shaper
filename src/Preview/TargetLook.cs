@@ -87,6 +87,20 @@ internal static class TargetLook
     /// <summary>A selection just made: the outline sweep's time and line thickness.</summary>
     public const long SweepMs = 560;
     public const float SweepLine = 2.6f;
+    /// <summary>The side of the marked area the wheel moves: its light, its edges, and its arrow (thickness; its length as a share of the
+    /// side's shorter edge, within these metres).</summary>
+    public static readonly Color WheelSideFill = new(255, 214, 120, 62);
+    public const float WheelSideLine = 2.2f, WheelArrowLine = 3f, WheelArrowShare = .5f, WheelArrowMin = .6f, WheelArrowMax = 1.6f;
+
+    // ---- a preview over Plan View's picture ----
+
+    /// <summary>How strong its faces are there, as a share of a preview's usual alpha (the ground behind them is far away and flat), and what
+    /// is below the height that was aimed at or marked, as a share of that.</summary>
+    public const float PlanStrength = 1.5f, PlanBelow = .4f;
+    /// <summary>How light its sides are, tops being 1: east and west, north and south, undersides.</summary>
+    public const float PlanSideX = .72f, PlanSideZ = .55f, PlanUnder = .4f;
+    /// <summary>The faces are put in order again once the camera has moved this share of its distance to the nearest one (3 degrees).</summary>
+    public const double PlanCameraShare = .05;
 
     // ---- aimed tools ----
 
@@ -96,6 +110,9 @@ internal static class TargetLook
     /// <summary>The snapped corner brackets: share of the shortest edge, at most this many metres; thickness.</summary>
     public const double BracketShare = .3, BracketMaxMetres = 1.5;
     public const float BracketLine = 2.4f;
+    /// <summary>The ghost where something was set down and its preview is being built, and the brackets round a ghost that isn't a box:
+    /// shares of alpha.</summary>
+    public const float BuildingAlpha = .6f, FigureBracket = .45f;
     /// <summary>A refused preview flashes the ghost warm this long.</summary>
     public const long RefusedFlashMs = 650;
     /// <summary>Past this many metres in one step the ghost jumps instead of gliding (a new aim far away).</summary>

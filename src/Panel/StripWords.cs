@@ -110,10 +110,11 @@ public sealed partial class ShaperPanel
             case HandKind.ClearCube:
                 if (tool.Size is { } edge) facts.Add(new(Box((int)edge, (int)edge, (int)edge)));
                 break;
-            case HandKind.Blueprint:
-                if (LoadedSize() is { } size) facts.Add(new(Box(size.X, size.Y, size.Z)));
+            case HandKind.Paste or HandKind.Blueprint:
+                if (tool.Extent is { } copy) facts.Add(new(SelectionDisplay.Label(copy)));
+                else if (tool.Kind == HandKind.Blueprint && LoadedSize() is { } size) facts.Add(new(Box(size.X, size.Y, size.Z))); // a server that doesn't say
                 break;
-            case HandKind.Shape or HandKind.Brush when tool.Size is { } radius:
+            case HandKind.Shape or HandKind.Brush when tool.Size is { } radius && tool.Id != "line": // (the Thick line's size is its thickness)
                 facts.Add(new(Cells(KilnShaper.Preview.BrushFootprint.Across(radius), "across")));
                 if (tool.Height is { } high) facts.Add(new(ShaperLocale.Get("panel.strip.high", high), SpareHeight));
                 break;

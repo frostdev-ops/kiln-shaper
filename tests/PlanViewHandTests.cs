@@ -53,7 +53,9 @@ public sealed partial class PlanViewTests
         public bool PanelOpen => false;
         public bool HasPendingEscapeLayer => false;
         public bool DrivesOwnHeldRepeat => true;
-        public IShaperTool? ArmedTool => null;
+        public IShaperTool? ArmedTool { get; set; }
+        public bool OnPreview { get; set; }
+        public Selections.ShaperFace? WheelSide { get; set; }
         public string ModeKeyLabel => "T";
         private void Note(string what, CellPos? cell) => Did.Add((what, cell, Session.LastTarget is { IsAvailable: true } t ? t.Cell : null));
         public void PrimaryPress(ShaperToolClick? click, KeyMods mods, bool isBrushOverheadSafe)

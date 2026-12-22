@@ -177,6 +177,7 @@ public sealed class OutlineTool : IShaperTool
     private readonly Func<AreaView> view;
     private readonly Action<uint, bool> sent;
     private readonly Action<string> say;
+    private readonly ReplaceDrawnArea replaceDrawn;
 
     /// <param name="session">Where requests go.</param>
     /// <param name="view">The outline being drawn.</param>
@@ -188,6 +189,7 @@ public sealed class OutlineTool : IShaperTool
         this.view = view;
         this.sent = sent ?? ((_, _) => { });
         this.say = say ?? (_ => { });
+        replaceDrawn = new(() => Environment.TickCount64, this.say);
     }
 
     /// <inheritdoc/>
@@ -232,6 +234,8 @@ public sealed class OutlineTool : IShaperTool
             else Send(Act("undo"), quiet: false);
             return;
         }
+        // With no outline being drawn this point starts a new one, and what is marked goes.
+        if (!view().Drawing && !replaceDrawn.Allows(session.Selection)) return;
         Send(Act("add").Set("pos", click.Cell), quiet: true);
     }
 

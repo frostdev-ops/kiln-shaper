@@ -181,6 +181,26 @@ public sealed class BrushHologramTests
     }
 
     [Fact]
+    public void The_cells_do_not_stay_behind_when_the_brush_moves_on()
+    {
+        using var rig = new Rig();
+        uint first = rig.ShowOne();
+        rig.Held.Aim = At(11, 5, 10);                   // one cell aside, a little sway: no blinking
+        rig.Hologram.Tick();
+        Assert.Equal((true, first), (rig.Hologram.Showing, rig.Hologram.ShownId));
+        rig.Held.Aim = At(12, 5, 10);
+        rig.Hologram.Tick();
+        Assert.False(rig.Hologram.Showing);
+        Assert.Null(rig.Backend.Shown);
+        Assert.Null(rig.Hologram.Ring);
+        rig.ShowOne();
+        Assert.True(rig.Hologram.Showing);
+        rig.Held.Version++;                             // another size
+        rig.Hologram.Tick();
+        Assert.False(rig.Hologram.Showing);
+    }
+
+    [Fact]
     public void Small_camera_sway_past_the_crosshair_reach_is_not_a_move()
     {
         using var rig = new Rig();
@@ -273,7 +293,7 @@ public sealed class BrushHologramTests
         rig.Held.Aim = At(40, 5, 10);
         rig.RunTo(rig.Now + 1000);
         Assert.Equal(2, rig.Session.Sent.Count);
-        Assert.True(rig.Hologram.Showing);              // the old one stays until the answer
+        Assert.False(rig.Hologram.Showing);             // the old one isn't left behind
         rig.Session.Refuse(rig.Session.Sent[^1].Id, RefusalCode.Nothing);
         Assert.False(rig.Hologram.Showing);
         Assert.Null(rig.Backend.Shown);
@@ -378,7 +398,7 @@ public sealed class BrushHologramTests
         rig.Session.Layer(9999, PreviewKind.Removed);
         rig.Session.Answer(9999);
         Assert.Same(shown, rig.Backend.Shown);
-        rig.Held.Aim = At(30, 5, 10);
+        rig.Held.Aim = At(11, 5, 10);
         rig.RunTo(rig.Now + 1000);
         uint second = rig.Session.Sent[^1].Id;
         Assert.NotEqual(first, second);
@@ -427,7 +447,7 @@ public sealed class BrushHologramTests
     {
         using var rig = new Rig();
         rig.ShowOne();
-        rig.Held.Version++;
+        rig.Held.Aim = At(11, 5, 10);
         rig.RunTo(rig.Now + 1000);
         Assert.Equal(2, rig.Session.Sent.Count);
         rig.Session.Refuse(rig.Session.Sent[^1].Id, RefusalCode.Busy, "A newer preview replaced this one.");
@@ -703,8 +723,7 @@ public sealed class BrushHologramTests
     public void An_answer_for_an_aim_the_player_has_left_is_not_drawn()
     {
         using var rig = new Rig();
-        uint first = rig.ShowOne();                     // the hologram at (10,5,10)
-        var ring = rig.Hologram.Ring;
+        rig.ShowOne();                                  // the hologram at (10,5,10)
         rig.Held.Aim = At(20, 5, 10);
         rig.RunTo(rig.Now + 1000);
         uint second = rig.Session.Sent[^1].Id;          // asked about (20,5,10)
@@ -712,8 +731,8 @@ public sealed class BrushHologramTests
         rig.Hologram.Tick();
         rig.Session.Layer(second, PreviewKind.Added);
         rig.Session.Answer(second, Landed("20,5,10"));
-        Assert.Equal(first, rig.Hologram.ShownId);      // the hologram already drawn stays until the new one arrives
-        Assert.Equal(ring, rig.Hologram.Ring);
+        Assert.False(rig.Hologram.Showing);             // neither the answer nor the first hologram, far from the brush by now
+        Assert.Null(rig.Hologram.Ring);
         rig.RunTo(rig.Now + 1000);
         uint third = rig.Session.Sent[^1].Id;
         Assert.Equal("30,5,10", rig.Session.Sent[^1].Args.Get("center"));
@@ -726,7 +745,7 @@ public sealed class BrushHologramTests
     public void Back_to_the_first_spot_before_the_answer_asks_again_and_drops_the_stale_hologram()
     {
         using var rig = new Rig();
-        uint stale = rig.ShowOne();                     // drawn for (10,5,10)
+        rig.ShowOne();                                  // drawn for (10,5,10)
         rig.Held.Aim = At(20, 5, 10);                   // A
         rig.RunTo(rig.Now + 1000);
         uint a = rig.Session.Sent[^1].Id;
@@ -736,7 +755,7 @@ public sealed class BrushHologramTests
         rig.Hologram.Tick();
         rig.Session.Layer(a, PreviewKind.Added);        // A's first answer lands now: the player left A in between
         rig.Session.Answer(a, Landed("20,5,10"));
-        Assert.Equal(stale, rig.Hologram.ShownId);
+        Assert.False(rig.Hologram.Showing);
         rig.RunTo(rig.Now + 1000);
         Assert.Equal(3, rig.Session.Sent.Count);        // it asks about A again
         uint again = rig.Session.Sent[^1].Id;

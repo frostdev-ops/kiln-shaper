@@ -1,3 +1,4 @@
+using System.Numerics;
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Protocol;
@@ -145,30 +146,145 @@ internal sealed class AimDrawer
 
     private void Aimed(WorldCanvas w, in AimFrame f, ShaperTarget t)
     {
-        var g = f.Grid;
         var shape = f.Tool.Shape ?? new AimShape(AimShapeKind.Point);
+        if (f.Tool.Down is { } down)
+        {
+            // Set down: until its preview is there the ghost stands where it will be. With the crosshair on it nothing else shows.
+            if (f.Tool.Building) Ghost(w, f, down.Shape, down.At, TargetLook.Fade(TargetLook.Gold, TargetLook.BuildingAlpha), glide: false);
+            if (f.Tool.OnPreview) { aimedGhost.Reset(); return; }
+        }
         long refusedAge = f.Now - f.RefusedAt;
         float refused = f.RefusedAt > 0 && refusedAge >= 0 && refusedAge < TargetLook.RefusedFlashMs
             ? 1 - (float)refusedAge / TargetLook.RefusedFlashMs : 0;
         var colour = TargetLook.Mix(TargetLook.Gold, TargetLook.Warm, refused);
         if (t.InAir) colour = TargetLook.Fade(colour, TargetLook.AimedAirAlpha);
-        if (shape.Shown(t.Cell) is not { } box)
+        Ghost(w, f, shape, shape.Anchor(t.Cell, t.Ray), colour, glide: true);
+    }
+
+    private void Ghost(WorldCanvas w, in AimFrame f, in AimShape shape, CellPos cell, Color colour, bool glide)
+    {
+        var g = f.Grid;
+        if (shape.Shown(cell) is not { } box)
         {
-            // Paste and blueprints: the size comes with the preview; the dot and the snapped cell show where it starts.
-            var at = shape.Lifted(t.Cell);
+            // A copy of unknown size (a server before 1.8): the dot and the snapped cell show where it starts.
+            var at = shape.Lifted(cell);
             AimDot(w, g, at, f.Now, outline: false, colour);
             Brackets(w, g.CornerOf(at), g.CornerOf(new CellPos(at.X + 1, at.Y + 1, at.Z + 1)), colour);
             return;
         }
         var (min, max) = g.Corners(box);
-        var eased = aimedGhost.Update(min, max, f.Now, TargetLook.AimedFollowTauMs);
-        w.Box(eased.Min, eased.Max, TargetLook.Fade(colour, .55f), TargetLook.AimedLine);
-        if (shape.WedgeLow is { } low) WedgeSlope(w, eased.Min, eased.Max, low, box, shape.WedgeDegrees, colour);
+        // A line's far end moves across its near one: a gliding box would turn inside out.
+        var (from, to) = glide && shape.Figure != AimFigure.Line ? aimedGhost.Update(min, max, f.Now, TargetLook.AimedFollowTauMs) : (min, max);
+        Figure(w, g, shape, cell, box, from, to, colour);
         // The grid cells it will really take: crisp corner brackets on the snapped box, the ghost glides into them.
-        Brackets(w, min, max, colour);
-        w.Marker(g.CenterOf(shape.Lifted(t.Cell)), colour, TargetLook.AimDot, MarkerShape.Diamond);
-        // The size of a shape is on the strip.
+        if (shape.Figure != AimFigure.Line) Brackets(w, min, max, shape.Figure is AimFigure.Box or AimFigure.Walls ? colour : TargetLook.Fade(colour, TargetLook.FigureBracket));
+        w.Marker(g.CenterOf(shape.Lifted(cell)), colour, TargetLook.AimDot, MarkerShape.Diamond);
+        // The strip says how big it is.
         if (!shape.SizeOnStrip) w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Fade(Color.White, .85f));
+    }
+
+    // Each shape's own outline, filling the box from..to. Lines only, nothing kept.
+    private static void Figure(WorldCanvas w, ShaperGrid g, in AimShape shape, CellPos cell, CellBox box, WorldPosition from, WorldPosition to, Color colour)
+    {
+        const float line = TargetLook.AimedLine;
+        switch (shape.Figure)
+        {
+            case AimFigure.Ball: Shape(w, cylinder: false, from, to, colour, line); break;
+            case AimFigure.Cylinder: Shape(w, cylinder: true, from, to, colour, line); break;
+            case AimFigure.RoundWalls:
+            {
+                Shape(w, cylinder: true, from, to, colour, line);
+                double rx = (to.X - from.X) / 2 - g.CellSize, rz = (to.Z - from.Z) / 2 - g.CellSize;
+                if (rx <= 0 || rz <= 0) break;
+                var top = new WorldPosition((from.X + to.X) / 2, to.Y, (from.Z + to.Z) / 2);
+                Ring(w, top, rx, 0, rz, TargetLook.Fade(colour, TargetLook.ShapeSideShare), line, BrushFootprint.Segments(Math.Max(rx, rz)));
+                break;
+            }
+            case AimFigure.Cone or AimFigure.Pyramid:
+            {
+                var tip = new WorldPosition((from.X + to.X) / 2, to.Y, (from.Z + to.Z) / 2);
+                var low = new WorldPosition(tip.X, from.Y, tip.Z);
+                double rx = (to.X - from.X) / 2, rz = (to.Z - from.Z) / 2;
+                bool round = shape.Figure == AimFigure.Cone;
+                if (round) Ring(w, low, rx, 0, rz, colour, line, BrushFootprint.Segments(Math.Max(rx, rz)));
+                for (int i = 0; i < 4; i++)
+                {
+                    var a = Foot(i);
+                    w.Line(a, tip, colour, line);
+                    if (!round) w.Line(a, Foot(i + 1), colour, line);
+                }
+                break;
+                // A cone's sides meet its ring on the axes, a pyramid's its corners.
+                WorldPosition Foot(int i)
+                {
+                    int q = i & 3;
+                    return round ? new(low.X + (q == 0 ? rx : q == 2 ? -rx : 0), low.Y, low.Z + (q == 1 ? rz : q == 3 ? -rz : 0))
+                        : new(low.X + (q is 0 or 3 ? rx : -rx), low.Y, low.Z + (q < 2 ? rz : -rz));
+                }
+            }
+            case AimFigure.Arch: Arch(w, g, shape, from, to, colour); break;
+            case AimFigure.Line: Line(w, g, shape, cell, colour); break;
+            case AimFigure.Walls:
+            {
+                w.Box(from, to, colour, line);
+                double in1 = g.CellSize;
+                if (to.X - from.X <= 2 * in1 || to.Z - from.Z <= 2 * in1) break;
+                w.Box(new(from.X + in1, from.Y, from.Z + in1), new(to.X - in1, to.Y, to.Z - in1), TargetLook.Fade(colour, TargetLook.ShapeSideShare), line);
+                break;
+            }
+            default:
+                w.Box(from, to, TargetLook.Fade(colour, .55f), line);
+                if (shape.WedgeLow is { } side) WedgeSlope(w, from, to, side, box, shape.WedgeDegrees, colour);
+                break;
+        }
+    }
+
+    // Front and back: the outer bow, and the opening under it. Between them the feet and the top.
+    private static void Arch(WorldCanvas w, ShaperGrid g, in AimShape shape, WorldPosition from, WorldPosition to, Color colour)
+    {
+        bool acrossX = shape.AcrossX;
+        double middle = acrossX ? (from.X + to.X) / 2 : (from.Z + to.Z) / 2;
+        double wide = (acrossX ? to.X - from.X : to.Z - from.Z) / 2, high = to.Y - from.Y, band = shape.Band * g.CellSize;
+        double near = acrossX ? from.Z : from.X, far = acrossX ? to.Z : to.X;
+        var faint = TargetLook.Fade(colour, TargetLook.ShapeSideShare);
+        Bow(wide, high, colour);
+        if (wide > band && high > band) Bow(wide - band, high - band, faint);
+        void Bow(double half, double up, Color c)
+        {
+            int segments = Math.Max(8, BrushFootprint.Segments(Math.Max(half, up)) / 2);
+            for (int i = 0; i < segments; i++)
+            {
+                double a = i * Math.PI / segments, b = (i + 1) * Math.PI / segments;
+                w.Line(At(near, a), At(near, b), c, TargetLook.AimedLine);
+                w.Line(At(far, a), At(far, b), c, TargetLook.AimedLine);
+            }
+            for (int i = 0; i <= 2; i++) w.Line(At(near, i * Math.PI / 2), At(far, i * Math.PI / 2), c, TargetLook.AimedLine);
+            WorldPosition At(double deep, double t)
+            {
+                double across = middle + Math.Cos(t) * half, y = from.Y + Math.Sin(t) * up;
+                return acrossX ? new(across, y, deep) : new(deep, y, across);
+            }
+        }
+    }
+
+    // A block as thick as the line at each end, and its edges from one to the other.
+    private static void Line(WorldCanvas w, ShaperGrid g, in AimShape shape, CellPos cell, Color colour)
+    {
+        var end = shape.Lifted(cell);
+        double half = (shape.Reach + .5) * g.CellSize;
+        var b = g.CenterOf(end);
+        Block(b);
+        if (shape.Start is not { } start || start == end) return;
+        var a = g.CenterOf(start);
+        Block(a);
+        w.Line(a, b, colour, TargetLook.AimedLine);
+        var faint = TargetLook.Fade(colour, TargetLook.ShapeSideShare);
+        for (int i = 0; i < 8; i++)
+        {
+            double x = (i & 1) != 0 ? half : -half, y = (i & 2) != 0 ? half : -half, z = (i & 4) != 0 ? half : -half;
+            w.Line(new(a.X + x, a.Y + y, a.Z + z), new(b.X + x, b.Y + y, b.Z + z), faint, TargetLook.AimCellLine);
+        }
+        void Block(WorldPosition c) => w.Box(new(c.X - half, c.Y - half, c.Z - half), new(c.X + half, c.Y + half, c.Z + half), colour, TargetLook.AimedLine);
     }
 
     /// <summary>The Wedge's slope inside its ghost box: both side profiles (low edge on the floor, up the slope, flat to the rear)
@@ -414,6 +530,40 @@ internal sealed class AimDrawer
             boxLabel = Tools.SelectionDisplay.Label(box);
         }
         return boxLabel;
+    }
+
+    // ---- the marked area ----
+
+    private (CellBox Of, string Language, string Is)? areaLabel;
+    /// <summary>The marked area's size, made again only when it or the language changes.</summary>
+    public string AreaLabel(CellBox box)
+    {
+        string language = KilnShaper.Client.HandWords.Language;
+        if (areaLabel is not { } kept || kept.Of != box || kept.Language != language)
+            areaLabel = kept = (box, language, Tools.SelectionDisplay.Label(box));
+        return kept.Is;
+    }
+
+    /// <summary>The side of the marked area the wheel moves: lit, with an arrow the way it goes. Returns the arrow's tip.</summary>
+    public WorldPosition WheelSide(WorldCanvas w, WorldPosition min, WorldPosition max, ShaperFace side)
+    {
+        var step = side.Step();
+        // The side's first corner and its two edges.
+        var corner = new WorldPosition(step.X > 0 ? max.X : min.X, step.Y > 0 ? max.Y : min.Y, step.Z > 0 ? max.Z : min.Z);
+        Vector3 x = new((float)(max.X - min.X), 0, 0), y = new(0, (float)(max.Y - min.Y), 0), z = new(0, 0, (float)(max.Z - min.Z));
+        var (u, v) = step.X != 0 ? (y, z) : step.Y != 0 ? (z, x) : (x, y);
+        w.Fill(new WorldFace(Vector3.Zero, u, v, TargetLook.WheelSideFill), corner);
+        WorldPosition At(Vector3 by) => new(corner.X + by.X, corner.Y + by.Y, corner.Z + by.Z);
+        w.Line(corner, At(u), TargetLook.Gold, TargetLook.WheelSideLine); w.Line(At(u), At(u + v), TargetLook.Gold, TargetLook.WheelSideLine);
+        w.Line(At(u + v), At(v), TargetLook.Gold, TargetLook.WheelSideLine); w.Line(At(v), corner, TargetLook.Gold, TargetLook.WheelSideLine);
+        float length = Math.Clamp(Math.Min(u.Length(), v.Length()) * TargetLook.WheelArrowShare, TargetLook.WheelArrowMin, TargetLook.WheelArrowMax);
+        Vector3 out_ = new(step.X, step.Y, step.Z), foot = (u + v) / 2, tip = foot + out_ * length;
+        w.Line(At(foot), At(tip), TargetLook.Gold, TargetLook.WheelArrowLine);
+        // Four strokes, so that it is an arrow from wherever one looks.
+        Vector3 back = tip - out_ * (length * .35f), across = Vector3.Normalize(u) * (length * .22f), along = Vector3.Normalize(v) * (length * .22f);
+        w.Line(At(tip), At(back + across), TargetLook.Gold, TargetLook.WheelArrowLine); w.Line(At(tip), At(back - across), TargetLook.Gold, TargetLook.WheelArrowLine);
+        w.Line(At(tip), At(back + along), TargetLook.Gold, TargetLook.WheelArrowLine); w.Line(At(tip), At(back - along), TargetLook.Gold, TargetLook.WheelArrowLine);
+        return At(tip);
     }
 
     // ---- the selection's moments ----

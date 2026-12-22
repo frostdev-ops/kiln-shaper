@@ -121,22 +121,41 @@ internal readonly record struct BrushLook(string Kind, double Size, double Stren
 }
 
 /// <summary>How an aimed tool's footprint follows from its aim cell: the box the tool sends, so the ghost shows what a click
-/// covers. Shapes are centred on the aim, columns stand on it; <see cref="Point"/>: the size is only known after the preview
-/// (paste, blueprints).</summary>
-internal enum AimShapeKind { Point, Shape, Column, ClearCube }
+/// covers. Shapes are centred on the aim, columns stand on it; <see cref="Held"/>: by the middle of the side nearest the player (an
+/// arch, the copy); <see cref="Line"/>: from its start to the aim; <see cref="Point"/>: a copy whose size the server never said.</summary>
+internal enum AimShapeKind { Point, Shape, Column, ClearCube, Held, Line }
+
+/// <summary>What the ghost draws inside its box.</summary>
+internal enum AimFigure { Box, Ball, Cylinder, Cone, Pyramid, Wedge, Arch, Line, Walls, RoundWalls }
 
 /// <summary>An aimed tool's footprint rule (<see cref="Box"/>).</summary>
 /// <param name="WedgeLow">The Wedge's low side (null for every other tool, or a Face-me wedge with no camera).</param>
 /// <param name="WedgeDegrees">The Wedge's preset angle, 0 for Free.</param>
-/// <param name="Reach">How many cells the tool builds past the box it sends: a Thick line runs between that box's corners and is
-/// thicker than one cell all along (<see cref="Shown"/>).</param>
+/// <param name="Reach">How many cells the tool builds past the box it sends: a Thick line runs between its two ends and is thicker than
+/// one cell all along (<see cref="Shown"/>).</param>
 internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int Height = 0, int Size = 0, bool Centered = false, int Lift = 0,
     Selections.ShaperFace? WedgeLow = null, int WedgeDegrees = 0, int Reach = 0)
 {
     private static readonly HashSet<string> Shapes = new(ShapeChoices.All.Select(s => s.Id), StringComparer.Ordinal);
 
-    /// <summary>The tool strip says how big it is ("9 cells across · 8 high"), so its ghost doesn't.</summary>
-    public bool SizeOnStrip => Kind is AimShapeKind.Shape or AimShapeKind.Column or AimShapeKind.ClearCube;
+    /// <summary>The tool strip says how big it is ("9 cells across · 8 high"), so its ghost doesn't. A Thick line's length is only
+    /// here: the strip says how thick it is.</summary>
+    public bool SizeOnStrip => Kind is not (AimShapeKind.Point or AimShapeKind.Line);
+    public AimFigure Figure { get; init; }
+    /// <summary>Of <see cref="AimShapeKind.Held"/>: the side toward the player. It goes away from them, starting at the aimed cell.</summary>
+    public Selections.ShaperFace Front { get; init; } = Selections.ShaperFace.South;
+    /// <summary>An arch's cells from front to back.</summary>
+    public int Depth { get; init; } = 1;
+    /// <summary>How thick an arch's band is.</summary>
+    public int Band { get; init; } = 1;
+    /// <summary>The copy's cells.</summary>
+    public CellBox? Copy { get; init; }
+    /// <summary>A line's first end, once it is set.</summary>
+    public CellPos? Start { get; init; }
+
+    /// <summary>The copy, <paramref name="size"/> cells, held by the side toward the player. Null size: the server never said it.</summary>
+    public static AimShape OfCopy(CellBox? size, Selections.ShaperFace? front, int lift) => size is not { } copy ? new(AimShapeKind.Point, Lift: lift)
+        : new(AimShapeKind.Held, Lift: lift) { Copy = copy, Front = front ?? WedgeOperation.FallbackFacing };
 
     /// <summary>The footprint rule of <paramref name="operation"/> with <paramref name="parameters"/> and a Q+wheel
     /// <paramref name="lift"/> (cells). <paramref name="look"/>: the side toward the camera, for a Face-me wedge.</summary>
@@ -159,19 +178,49 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
             string? kind = parameters?.GetValueOrDefault(ShaperToolIds.Kind);
             if (ShapeChoices.IsFloor(operation, kind)) height = 1;
             else if (!ShapeChoices.HasHeight(operation, kind)) height = (int)Math.Min(2L * radius + 1, int.MaxValue);
-            bool column = operation is "cyl" or "masonry" or "cone" or "pyramid" or "wedge" or "arch";
+            bool column = operation is "cyl" or "masonry" or "cone" or "pyramid" or "wedge";
+            int thickness = int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Thickness), NumberStyles.Integer, CultureInfo.InvariantCulture, out int thick)
+                ? Math.Clamp(thick, 1, KernelArgs.NoMax) : 1;
             if (operation == "wedge")
             {
                 bool facing = WedgeOptions.TryFacing(parameters?.GetValueOrDefault(ShaperToolIds.Facing), out var low);
                 WedgeOptions.TryAngle(parameters?.GetValueOrDefault(ShaperToolIds.Angle), out int degrees);
-                return new(AimShapeKind.Column, radius, height, Lift: lift, WedgeLow: facing ? low ?? look : look, WedgeDegrees: degrees);
+                return new(AimShapeKind.Column, radius, height, Lift: lift, WedgeLow: facing ? low ?? look : look, WedgeDegrees: degrees) { Figure = AimFigure.Wedge };
             }
-            int reach = operation == "line" && int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Thickness), NumberStyles.Integer, CultureInfo.InvariantCulture, out int thick)
-                ? Math.Max(0, thick / 2) : 0;
-            return new(column ? AimShapeKind.Column : AimShapeKind.Shape, radius, height, Lift: lift, Reach: reach);
+            if (operation == "arch")
+            {
+                WedgeOptions.TryFacing(parameters?.GetValueOrDefault(ShaperToolIds.Facing), out var front);
+                int depth = int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Depth), NumberStyles.Integer, CultureInfo.InvariantCulture, out int d)
+                    ? Math.Clamp(d, 1, KernelArgs.NoMax) : thickness;
+                return new(AimShapeKind.Held, radius, height, Lift: lift)
+                { Figure = AimFigure.Arch, Front = front ?? look ?? WedgeOperation.FallbackFacing, Depth = depth, Band = thickness };
+            }
+            if (operation == "line") return new(AimShapeKind.Line, Lift: lift, Reach: thickness / 2) { Figure = AimFigure.Line };
+            return new(column ? AimShapeKind.Column : AimShapeKind.Shape, radius, height, Lift: lift)
+            {
+                Figure = operation switch
+                {
+                    "sphere" or "hollowsphere" or "ellipsoid" => AimFigure.Ball,
+                    "cyl" => AimFigure.Cylinder,
+                    "cone" => AimFigure.Cone,
+                    "pyramid" => AimFigure.Pyramid,
+                    _ => kind switch
+                    {
+                        nameof(KilnShaper.Core.Ops.MasonryKind.BoxWalls) => AimFigure.Walls,
+                        nameof(KilnShaper.Core.Ops.MasonryKind.RoundWalls) => AimFigure.RoundWalls,
+                        nameof(KilnShaper.Core.Ops.MasonryKind.RoundSolid) or nameof(KilnShaper.Core.Ops.MasonryKind.RoundFloor) => AimFigure.Cylinder,
+                        _ => AimFigure.Box,
+                    },
+                },
+            };
         }
         return new(AimShapeKind.Point, Lift: lift);
     }
+
+    /// <summary>The cell it starts at for a click at <paramref name="aim"/>. The aimed cell is the empty one in front of a wall; an arch
+    /// starts in the wall itself, or a thin one would stand before it and open nothing.</summary>
+    public CellPos Anchor(CellPos aim, AimRay? ray) =>
+        Figure == AimFigure.Arch && ray is { Solid: { } solid, Outside: { } outside } && outside == aim && solid.Y == outside.Y ? solid : aim;
 
     /// <summary>The cells the tool would cover when clicked at <paramref name="aim"/> (lift applied), or null for a point
     /// or a box past the world's cell range.</summary>
@@ -187,6 +236,9 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
                 AimShapeKind.Column => new CellBox(checked(at.X - Radius), at.Y, checked(at.Z - Radius),
                     checked(2 * Radius + 1), Height, checked(2 * Radius + 1)),
                 AimShapeKind.ClearCube => ClearCubeOperation.CubeBox(at, Size, Size, Centered),
+                AimShapeKind.Held when Copy is { } copy => HeldBox(at, copy.SizeX, copy.SizeY, copy.SizeZ),
+                AimShapeKind.Held => AcrossX ? HeldBox(at, checked(2 * Radius + 1), Height, Depth) : HeldBox(at, Depth, Height, checked(2 * Radius + 1)),
+                AimShapeKind.Line => CellBox.FromCorners(Start ?? at, at),
                 _ => null,
             };
             // Its far corner must be a cell too, or the drawing would wrap round the world.
@@ -195,6 +247,13 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
         }
         catch (OverflowException) { return null; }
     }
+
+    /// <summary>It stands across X: its front looks north or south.</summary>
+    public bool AcrossX => Front is Selections.ShaperFace.North or Selections.ShaperFace.South;
+
+    private CellBox HeldBox(CellPos at, int x, int y, int z) => checked(AcrossX
+        ? new(at.X - (x - 1) / 2, at.Y, Front == Selections.ShaperFace.South ? at.Z : at.Z - (z - 1), x, y, z)
+        : new(Front == Selections.ShaperFace.West ? at.X : at.X - (x - 1), at.Y, at.Z - (z - 1) / 2, x, y, z));
 
     /// <summary>The cells the tool builds when clicked at <paramref name="aim"/>: <see cref="Box"/>, and past it on every side by
     /// <see cref="Reach"/>. This is what the ghost shows.</summary>
@@ -223,6 +282,13 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
 internal readonly record struct AimToolState(AimToolKind Kind, BrushLook? Brush = null, AimShape? Shape = null,
     Selections.AreaForm Area = Selections.AreaForm.Box, CellPos[]? Points = null)
 {
+    /// <summary>An aimed tool that is set down: its shape there, and the cell it starts at.</summary>
+    public (AimShape Shape, CellPos At)? Down { get; init; }
+    /// <summary>Set down, but its preview isn't there yet: the ghost stands in for it.</summary>
+    public bool Building { get; init; }
+    /// <summary>The crosshair is on the preview, so a click makes it: nothing follows the crosshair.</summary>
+    public bool OnPreview { get; init; }
+
     public static AimToolState ForBrush(BrushLook brush) => new(AimToolKind.Brush, Brush: brush);
 
     public static AimToolState ForShape(AimShape shape) => new(AimToolKind.Aimed, Shape: shape);
@@ -500,6 +566,9 @@ internal sealed class SelectionMoments
     public long Pos1At { get; private set; }
     public long Pos2At { get; private set; }
     public long SweepAt { get; private set; }
+
+    /// <summary>What is there at the next look is the baseline again.</summary>
+    public void Forget() { seen = false; Pos1At = Pos2At = SweepAt = 0; }
 
     public void Observe(ShaperSelectionState s, long now)
     {

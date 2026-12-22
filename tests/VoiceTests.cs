@@ -81,7 +81,7 @@ public sealed class VoiceTests : IDisposable
         Assert.DoesNotContain("Nearer / farther", Labels(r));
 
         Assert.True(r.Panel.Apply());
-        Assert.Equal(["Tools", "Put away"], Labels(r)); // it is being made: no click does anything
+        Assert.Equal(["Tools", "Stop"], Labels(r)); // it is being made: no click does anything
     });
 
     [Fact]
@@ -592,8 +592,9 @@ public sealed class VoiceTests : IDisposable
     public void A_shape_s_ghost_leaves_its_size_to_the_strip_and_the_brush_says_the_same_width()
     {
         AimShape Of(string op) => AimShape.Of(op, new Dictionary<string, string> { ["radius"] = "4", ["height"] = "8" }, 0);
-        foreach (string op in new[] { "sphere", "cyl", "wedge", "clearcube" }) Assert.True(Of(op).SizeOnStrip, op);
-        Assert.False(Of("paste").SizeOnStrip); // the only place that says how big a copy is where it will stand
+        foreach (string op in new[] { "sphere", "cyl", "wedge", "arch", "clearcube" }) Assert.True(Of(op).SizeOnStrip, op);
+        Assert.True(AimShape.OfCopy(new CellBox(0, 0, 0, 3, 3, 3), null, 0).SizeOnStrip);
+        Assert.False(Of("line").SizeOnStrip); // the strip says how thick it is, not how long
         using var texts = Language("en-us");
         Assert.StartsWith(BrushFootprint.Across(4) + " across", BrushFootprint.Label(new BrushLook("add", 4, .6, "none", 0, 0)));
         Assert.Equal(9, BrushFootprint.Across(4));
