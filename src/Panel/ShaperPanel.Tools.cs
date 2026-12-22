@@ -235,24 +235,12 @@ public sealed partial class ShaperPanel
             parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(at);
             if (draft.Operation == "wedge") { panel.ResolveWedgeAtClick(parameters); shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing); }
             SelectionWire? footprint = null;
-            if (draft.Operation == "brush" || ShapeChoices.All.Any(s => s.Id == draft.Operation))
+            // The ghost's own rule (the lift is in the cell already), so what is sent is what the player saw.
+            var rule = KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift: 0);
+            if (rule.Kind != KilnShaper.Preview.AimShapeKind.Point)
             {
-                int radius = Math.Clamp(Radius(parameters), 1, BrushPreset.MaxSize);
-                int height = int.TryParse(parameters.GetValueOrDefault("height", "8"), out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
-                bool column = draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "wedge" or "arch";
-                try
-                {
-                    footprint = new(SelectionShape.Cuboid, new CellBox(checked(at.X - radius), checked(at.Y - (column ? 0 : radius)), checked(at.Z - radius),
-                        checked(2 * radius + 1), column ? height : checked(2 * radius + 1), checked(2 * radius + 1)), 1, []);
-                }
-                catch (OverflowException) { return false; }
-            }
-            else if (draft.Operation == "clearcube")
-            {
-                int size = ClearSize(parameters);
-                bool centered = parameters.GetValueOrDefault("anchor") is "center" or "centre";
-                try { footprint = new(SelectionShape.Cuboid, Ops.ClearCubeOperation.CubeBox(at, size, size, centered), 1, []); }
-                catch (OverflowException) { return false; }
+                if (rule.Box(at) is not { } box) return false;
+                footprint = new(SelectionShape.Cuboid, box, 1, []);
             }
             if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
             last = at; previewId = panel.State.PreviewId;

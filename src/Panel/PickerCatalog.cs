@@ -49,4 +49,12 @@ public static class ShapeChoices
         new("masonry", "tools.shapes.variants.round_walls", Masonry: MasonryKind.RoundWalls),
         new("masonry", "tools.shapes.variants.round_floor", Masonry: MasonryKind.RoundFloor)
     ];
+
+    /// <summary>A floor (<paramref name="kind"/>: a masonry shape's kind): one row, whatever the height says.</summary>
+    public static bool IsFloor(string operation, string? kind) =>
+        operation == "masonry" && kind is nameof(MasonryKind.BoxFloor) or nameof(MasonryKind.RoundFloor);
+
+    /// <summary>Whether an aimed shape has a height of its own: not the balls (as high as they are wide), a line or a floor.</summary>
+    public static bool HasHeight(string operation, string? kind) =>
+        operation is "cyl" or "cone" or "pyramid" or "wedge" or "arch" or "ellipsoid" or "masonry" && !IsFloor(operation, kind);
 }

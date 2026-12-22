@@ -1,0 +1,100 @@
+using KilnShaper.Client;
+using KilnShaper.Core.Ops;
+using KilnShaper.Operations;
+using KilnShaper.Panel;
+using KilnShaper.Preview;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
+using Kiln;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>audit-ring: a shape placed by aiming is as big as its card says. What the click sends as its area, the ghost at the
+/// aim and the cells the operation builds are the same box, for every shape (an oval taller than it is wide was cut to its
+/// width, and a floor's ghost was a room high).</summary>
+[Collection("PanelBrushFactory")]
+public sealed class AimedShapeTests
+{
+    private static readonly CellPos At = new(40, 30, 50);
+
+    public static TheoryData<string, int, int> Shapes()
+    {
+        var data = new TheoryData<string, int, int>();
+        foreach (var v in ShaperJobs.ById("shapes")!.Variants)
+            foreach (var (radius, height) in new[] { (4, 20), (4, 3), (3, 7) }) data.Add(v.Id, radius, height);
+        return data;
+    }
+
+    [Theory, MemberData(nameof(Shapes))]
+    public async Task A_shape_builds_exactly_the_box_its_click_sends_and_its_ghost_shows(string variant, int radius, int height)
+    {
+        var v = ShaperJobs.ById("shapes")!.Variants.Single(x => x.Id == variant);
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session) { Clock = () => 1000, EscapeToast = _ => { } };
+        panel.SetMaterials([new(9, "Stone Block", "Blocks", new(77), new(1, 2, 3, 4))]);
+        panel.SetGrid(.5, default);
+        panel.SetMaterial(9);
+        panel.SideNumber("size", radius);        // the fields the card's sliders set
+        panel.SideNumber("level", height);
+        Assert.True(panel.Choose("shapes", variant));
+        var tool = panel.ArmedTool!;
+        tool.Primary(new(At, false, KeyMods.None, false));
+        var sent = session.Sent.Last(s => s.Op == v.Op);
+        var footprint = sent.Selection!.Bounds;
+
+        // the ghost at the aim before the click
+        var ghost = ((IAimLookTool)tool).AimLook.Shape!.Value.Box(At);
+        Assert.Equal(footprint, ghost);
+
+        // what the server builds in that footprint with the same numbers
+        var world = new FakeWorld { ApplyEdits = true };
+        var perms = new FakePermissions();
+        var settings = new ShaperServerSettings();
+        var registry = new OperationRegistry();
+        var services = new ShaperServices(world, new FakeGuard(), new FakeLocator(), () => settings, registry);
+        registry.Discover(services);
+        ShaperStubs.RegisterMissing(registry);
+        var pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies());
+        perms.Grant(new EntityId(5), ShaperNodes.Admin);
+        var outcome = await pipe.Submit(new ShaperCaller(new EntityId(5), "root"), new ShaperRequest(1, sent.Op, sent.Selection, sent.Args, RequestFlags.None, sent.Seed));
+        Assert.True(outcome.Ok, outcome.Text);
+        var cells = world.Written.Where(c => c.Value.Fill != 0 || c.Value.IsBuilding).Select(c => c.Key).ToList();
+        var built = CellBox.FromCorners(new(cells.Min(c => c.X), cells.Min(c => c.Y), cells.Min(c => c.Z)),
+            new(cells.Max(c => c.X), cells.Max(c => c.Y), cells.Max(c => c.Z)));
+        if (v.Op == "wedge")
+        {
+            // its low edge runs out to nothing, so the last row or two may stay empty
+            Assert.Equal((footprint.Y, footprint.SizeY), (built.Y, built.SizeY));
+            Assert.All(cells, c => Assert.True(footprint.Contains(c)));
+        }
+        else if (v.Op == "ellipsoid" && height % 2 == 0)
+        {
+            // An oval with an even height has no middle row, so the one cell at the tip of its widest row (X and Z) is rounded off.
+            Assert.Equal((footprint.Y, footprint.SizeY), (built.Y, built.SizeY));
+            Assert.Equal((footprint.X + 1, footprint.SizeX - 2, footprint.Z + 1, footprint.SizeZ - 2), (built.X, built.SizeX, built.Z, built.SizeZ));
+        }
+        else Assert.Equal(footprint, built);
+
+        // and as big as the card's numbers say
+        Assert.Equal(2 * radius + 1, footprint.SizeX);
+        if (ShapeChoices.HasHeight(v.Op, v.Value)) Assert.Equal(height, footprint.SizeY);
+        else Assert.Equal(ShapeChoices.IsFloor(v.Op, v.Value) ? 1 : 2 * radius + 1, footprint.SizeY);
+    }
+
+    [Fact]
+    public void Only_shapes_with_a_height_of_their_own_say_one()
+    {
+        var shapes = ShaperJobs.ById("shapes")!.Variants;
+        Assert.Equal(["shapes.sphere", "shapes.hollowsphere", "shapes.line", "shapes.masonry.BoxFloor", "shapes.masonry.RoundFloor"],
+            shapes.Where(v => !ShapeChoices.HasHeight(v.Op, v.Value)).Select(v => v.Id));
+        using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1000, EscapeToast = _ => { } };
+        string height = ShaperLocale.Get("panel.strip.height", 8);
+        foreach (var v in shapes)
+        {
+            Assert.True(panel.Choose("shapes", v.Id));
+            Assert.Equal(ShapeChoices.HasHeight(v.Op, v.Value), panel.ToolSummary!.Contains(height));
+        }
+    }
+}
