@@ -327,8 +327,9 @@ public sealed partial class ShaperPanel
         if (OffersProtected(v))
         {
             changed |= Switch(ui, ShaperLocale.Get("panel.options.include_protected"), ref includeProtected);
-            // protect-scope (Wulfhram): the switch is one change only (it turns off when a change is made); say so.
-            Sentence(ui, k, ShaperLocale.Get("panel.options.include_protected_once"));
+            // protect-scope (Wulfhram): the switch is one change only (it turns off when a change is made); say so. A brush's strokes
+            // are many: there it stays.
+            Sentence(ui, k, v.Kind == JobKind.Brush ? ShaperLocale.Get("panel.options.include_protected_brush") : ShaperLocale.Get("panel.options.include_protected_once"));
         }
         if (alsoChests) DrawChestSwitch(ui, k);
         if (SmallLine(ui, k, "more", ShaperLocale.Get("panel.options.fewer"), selected: true)) ToggleMoreOptions();

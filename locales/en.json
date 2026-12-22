@@ -446,6 +446,7 @@
       "include_protected": "Include protected objects and zones",
       // under that switch: it is for one change only
       "include_protected_once": "Turns off after each change.",
+      "include_protected_brush": "With a brush it stays on until you turn it off.",
       // beside the button More options, after the masks that are on ("Ground only · Temporary · Protected too"): short
       "on_temporary": "Temporary",
       "on_protected": "Protected too",

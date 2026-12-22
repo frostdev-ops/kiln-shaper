@@ -381,6 +381,7 @@
       "temporary_once": "임시: 다음 재시작 때 사라집니다",
       "include_protected": "보호된 오브젝트와 구역도 포함",
       "include_protected_once": "변경할 때마다 꺼집니다.",
+      "include_protected_brush": "브러시에서는 끌 때까지 켜져 있습니다.",
       "on_temporary": "임시",
       "on_protected": "보호된 것도 포함",
       "also_chests": "아이템이 있을 수 있는 상자도 포함 ({0})",
