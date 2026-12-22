@@ -62,6 +62,13 @@ public sealed partial class ShaperPanel
     // why the brushes or the area tools are greyed out (their tip), and the mix the brush paints with: read on the tick
     private string? sideBrushWhy, sideAreaWhy;
     private int sideMixSeen;
+    // a mix is shown by its own materials: they are the first tiles, lit, each with its share ("×2")
+    private string[] sideMixParts = [];
+    // Swap material's two slots: the one the player lit, or null for the one that comes next ("Change" until it has a material,
+    // then "Into"); and what they hold, read when it changes
+    private bool? sideFillsChange;
+    private (int From, int Into, MaterialPicker Of)? sideSlotsSeen;
+    private (UiImage? Icon, string Name) sideChange, sideInto;
     private const int SideBlueprintsMax = 12;
     // the Blueprints tab asked for this PC's blueprints and the player's server copies in this world
     private bool sideBlueprintsAsked;
@@ -114,6 +121,7 @@ public sealed partial class ShaperPanel
             ReadSideTool();
             if (now - sideWordsAt >= 1000) ReadSideWords(now);
             ReadSideMix();
+            ReadSideSlots();
             if (sideTab == SideTab.Blueprints && now - sideBlueprintsAt >= 1000) ReadSideBlueprints(now);
         }
         if (!sideUi) return;
@@ -263,6 +271,7 @@ public sealed partial class ShaperPanel
     {
         var variant = VariantOf(job);
         if (ReferenceEquals(job, sideSeenJob) && ReferenceEquals(variant, sideSeenVariant) && ReferenceEquals(armedTool, sideSeenArmed)) return;
+        if (!ReferenceEquals(variant, sideSeenVariant)) sideFillsChange = null; // another tool: its slots begin anew
         sideSeenJob = job; sideSeenVariant = variant; sideSeenArmed = armedTool;
         ReadSideOtherLine(variant);
         if (sideTool.Picked && !sideTool.Area) SyncArmedSettings();
@@ -316,6 +325,7 @@ public sealed partial class ShaperPanel
             ReadSideOtherLine(VariantOf(job));
         }
         ReadSideMaterials();
+        sideSlotsSeen = null;
         sideBrushWhy = SideWhy(GroundBrushes); sideAreaWhy = SideWhy(GroundAreas);
         if (!sideUi) return;
         sideAlphaNow = PanelChrome.BackgroundAlpha(Ui.Themes.Player); // the player's opacity: windows are made again on a change
@@ -326,14 +336,16 @@ public sealed partial class ShaperPanel
         sideTabIcon = GlyphImage("ground", 255, 251, 236);
     }
 
-    /// <summary>The material tiles: the player's recent picks first, then the ground's own materials (the game's terrain set,
-    /// in the game's order), eight at most; "More materials" opens the full picker.</summary>
+    /// <summary>The material tiles: a mix's own materials first, then the player's recent picks, then the ground's own materials
+    /// (the game's terrain set, in the game's order), eight at most; "More materials" opens the full picker.</summary>
     private void ReadSideMaterials()
     {
         int recentKey = recent.Count == 0 ? 0 : HashCode.Combine(recent.Count, recent[0], recent[^1]);
         if (ReferenceEquals(sideMaterialsFrom, Materials) && recentKey == sideRecentSeen) return;
         sideMaterialsFrom = Materials; sideRecentSeen = recentKey;
-        sideMaterials = SideMaterialChoices(Materials.Choices, recent, 8);
+        var mixed = mix.OrderBy(x => x.Key).Where(x => Materials.Of(x.Key) is not null).Take(8).ToArray();
+        sideMixParts = mixed.Select(x => "×" + x.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        sideMaterials = SideMaterialChoices(Materials.Choices, [.. mixed.Select(x => x.Key), .. recent], 8);
         sideMaterialIcons = sideUi ? sideMaterials.Select(m => (UiImage?)Ui.ItemImage(m.Icon)).ToArray() : new UiImage?[sideMaterials.Length];
         sideMixSeen = 0;
         sideLayout = null;
@@ -352,7 +364,31 @@ public sealed partial class ShaperPanel
         if (line == words.Mix) return;
         sideWords = words with { Mix = line };
         sideLayout = null;
+        sideMaterialsFrom = null; // the mix's own materials come first
+        ReadSideMaterials();
+        sideMixSeen = seen;
     }
+
+    /// <summary>What Swap material's slots show. Every tick, without making anything until one changes.</summary>
+    private void ReadSideSlots()
+    {
+        if (!sideTool.Replace) return;
+        int from = fromMaterial ?? 0, into = air ? -1 : water ? -2 : material;
+        if (sideSlotsSeen is { } seen && seen.From == from && seen.Into == into && ReferenceEquals(seen.Of, Materials)) return;
+        sideSlotsSeen = (from, into, Materials);
+        sideChange = SideSlotOf(from);
+        sideInto = into == -1 ? (sideUi ? AirPicture() : null, AirName) : into == -2 ? (sideUi ? WaterPicture() : null, WaterName) : SideSlotOf(into);
+    }
+    private (UiImage? Icon, string Name) SideSlotOf(int value) => value != 0 && Materials.Of((byte)value) is { } m
+        ? (sideUi ? Ui.ItemImage(m.Icon) : null, m.Name) : (null, ShaperLocale.Get("panel.material.pick_one"));
+
+    /// <summary>Whether a material tile fills "Change" (Swap material only): the player lit that slot, or it is still empty.</summary>
+    private bool SideFillsChange => sideTool.Replace && (sideFillsChange ?? fromMaterial is null);
+    /// <summary>What the panel's material part shows (tests): the lit slot, both slots' names, and a mix's tiles with their shares.</summary>
+    internal (bool FillsChange, string Change, string Into, string[] Mix) SideMaterialState
+    { get { lock (gate) return (SideFillsChange, sideChange.Name, sideInto.Name, sideMixParts.Select((parts, i) => sideMaterials[i].Name + " " + parts).ToArray()); } }
+    /// <summary>A click on a slot: the tiles fill it next.</summary>
+    internal void SideLightSlot(bool change) { lock (gate) sideFillsChange = change; }
 
     /// <summary>Why the player can't use these tools (a group's tools share their permission), or null when they can.</summary>
     private string? SideWhy(IReadOnlyList<JobVariant> tools)
@@ -441,14 +477,16 @@ public sealed partial class ShaperPanel
         return true;
     }
 
-    /// <summary>A material tile: the brush paints with it. A mix would go on painting whatever tile is picked (the panel has no
-    /// "Clear mix"), so the tile takes its place; the heading named the mix until now.</summary>
+    /// <summary>A material tile: the brush paints with it, and a mix ends. Swap material: it goes into the lit slot.</summary>
     internal void SidePickMaterial(byte value)
     {
         lock (gate)
         {
-            mix.Clear();
-            SetMaterial(value);
+            ReadSideTool();
+            bool change = SideFillsChange;
+            sideFillsChange = null; // "Into" comes next
+            if (change) SetFromMaterial(value);
+            else SetMaterial(value); // ends a mix
         }
     }
 
@@ -560,13 +598,19 @@ public sealed partial class ShaperPanel
         _ => (0, 0, 1),
     };
 
-    /// <summary>"More materials": the Ground card with the material picker open, the picker every card uses.</summary>
-    private void SideMoreMaterials()
+    /// <summary>"More materials": the Ground card with the material picker open, the picker every card uses, for the lit slot.</summary>
+    internal void SideMoreMaterials()
     {
-        sideFocus = false;
-        OpenJob("ground");
-        OpenFlyout(false);
+        lock (gate)
+        {
+            bool change = SideFillsChange;
+            sideFocus = false; sideFillsChange = null;
+            OpenJob("ground");
+            OpenFlyout(change);
+        }
     }
+    /// <summary>Whether the open picker fills "Change" (tests).</summary>
+    internal bool? PickerFillsChange { get { lock (gate) return flyoutOpen ? fromSlot : null; } }
 
     // ---- drawing (render thread) ----
     // Every frame: no measuring, no layout, no allocation (index loops, not foreach over the layout's lists).
@@ -772,13 +816,17 @@ public sealed partial class ShaperPanel
         }
         DrawSideText(k, l.AreaNote, ox, oy, text, UiToken.Sub);
         for (int i = 0; i < l.Numbers.Count; i++) DrawSideNumber(k, l.Numbers[i], l, ox, oy, now);
+        if (l.Slots.Count == 2) DrawSideSlots(k, l, ox, oy, text, now);
         DrawSideText(k, l.MaterialHeading, ox, oy, text, UiToken.Sub);
+        bool fillsChange = SideFillsChange;
         for (int i = 0; i < l.MaterialTiles.Count && i < sideMaterials.Length; i++)
         {
             var r = l.MaterialTiles[i];
             var m = sideMaterials[i];
-            bool chosen = !water && !air && mix.Count == 0 && material == m.Material;
-            var (clicked, item) = FeelDraw.Slot(k, SideMaterialIds[i], ox + r.X, oy + r.Y, ox + r.Right, oy + r.Bottom, sideMaterialIcons[i], chosen, now: now, unit: l.Unit);
+            bool mixed = !fillsChange && i < sideMixParts.Length;
+            bool chosen = fillsChange ? fromMaterial == m.Material : mixed || !water && !air && mix.Count == 0 && material == m.Material;
+            var (clicked, item) = FeelDraw.Slot(k, SideMaterialIds[i], ox + r.X, oy + r.Y, ox + r.Right, oy + r.Bottom, sideMaterialIcons[i], chosen,
+                corner: mixed ? sideMixParts[i] : null, now: now, unit: l.Unit);
             if (item.Hovered) k.Tip(ox + r.X, oy + r.Bottom + 4 * l.Unit, m.Name, l.Window.Right);
             if (clicked) SidePickMaterial(m.Material);
         }
@@ -798,6 +846,34 @@ public sealed partial class ShaperPanel
         DrawSideText(k, l.BlueprintsEmpty, ox, oy, text, UiToken.Sub);
         if (l.BlueprintsButton is { } card && SideButton(k, l, card, ox, oy, small, now)) { sideFocus = false; OpenJob("blueprints"); }
         DrawSideText(k, l.BodyHints, ox, oy, text, UiToken.Sub);
+    }
+
+    /// <summary>Swap material's "Change" and "Into": the one the tiles fill is lit. A mix shares its slot, as it does on the tool
+    /// strip: up to four pictures, two by two.</summary>
+    private void DrawSideSlots(UiKit k, SidePanelLayout l, float ox, float oy, float text, long now)
+    {
+        DrawSideText(k, l.SlotArrow, ox, oy, text, UiToken.Sub);
+        bool fillsChange = SideFillsChange;
+        for (int i = 0; i < 2; i++)
+        {
+            var b = l.Slots[i];
+            bool lit = fillsChange == (i == 0), mixed = i == 1 && sideMixParts.Length > 0;
+            var (icon, name) = i == 0 ? sideChange : sideInto;
+            DrawSideText(k, b.Lines, ox, oy, text, lit ? UiToken.Gold : UiToken.Sub);
+            float x = ox + b.Box.X, y = oy + b.Box.Y;
+            var (clicked, item) = FeelDraw.Slot(k, b.Id, x, y, x + b.Box.Width, y + b.Box.Height, mixed ? null : icon, lit, now: now, badge: false, unit: l.Unit);
+            if (mixed)
+            {
+                float gap = 2 * l.Unit, inset = 4 * l.Unit, side = (b.Box.Width - 2 * inset - gap) / 2;
+                int count = Math.Min(4, sideMixParts.Length);
+                for (int p = 0; p < count; p++)
+                    if (sideMaterialIcons[p] is { } picture)
+                        PanelLayout.Picture(k.Draw, k, picture, x + inset + p % 2 * (side + gap),
+                            count == 2 ? y + (b.Box.Height - side) / 2 : y + inset + p / 2 * (side + gap), side);
+            }
+            if (item.Hovered) k.Tip(x, y + b.Box.Height + 4 * l.Unit, mixed && sideWords?.Mix is { } mixWordsNow ? mixWordsNow : name, l.Window.Right);
+            if (clicked) SideLightSlot(i == 0);
+        }
     }
 
     private void DrawSideNumber(UiKit k, SideNumber n, SidePanelLayout l, float ox, float oy, long now)
