@@ -118,6 +118,7 @@ We went through every part of Shaper for this version. These are the things you 
 
 **Props, loot chests and zones**
 
+- When a zone stops you from placing, moving or removing an object, the answer names the zone.
 - Undo and redo no longer give an object's item, or a loot chest's loot, a second time, also after several moves in a row. When an object comes back without its item, Shaper tells you. You no longer lose an item either when equal objects stood on the same spot.
 - Shaper no longer promises that props outside a base stay: the game removes them at the next restart. Placing, moving or copying one there says so before and after.
 - Moving, turning or removing a loot chest of the world that nobody has opened yet now says that its loot is lost, so you can open it first.

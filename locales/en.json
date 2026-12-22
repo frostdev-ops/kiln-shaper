@@ -3453,6 +3453,8 @@
       "no_move_in_place": "This Kiln can't move objects in place yet.",
       "protection_unavailable": "Area protection isn't available right now.",
       "area_protected": "This area doesn't allow changing objects. Try a spot outside it.",
+      // {0} the zone's name as its maker typed it. The spot can be up to half a metre outside it
+      "zone_protected": "The zone \"{0}\" doesn't allow changing objects. Try a spot farther away from it.",
       // an admin, for a tool whose card has the switch (panel.options.include_protected under panel.options.more)
       "area_protected_admin": "This area doesn't allow changing objects. To change them anyway, tick \"Include protected objects and zones\" in \"More options\" (it turns off after each change).",
       // an admin's typed command

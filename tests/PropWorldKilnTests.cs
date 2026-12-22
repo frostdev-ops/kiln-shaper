@@ -78,6 +78,24 @@ public sealed class PropWorldKilnTests
         Assert.True(world.MayChange(Player, new(1, 2, 3), removal: true).Ok);
     }
 
+    /// <summary>A spot beside a zone is outside it, so the answer has to say which zone it means.</summary>
+    [Fact]
+    public void The_refusal_names_the_zone_and_an_admin_can_still_pass_it()
+    {
+        kiln.BesideZone = true;
+        var no = world.MayChange(Player, new(1, 2, 3), removal: false);
+        Assert.Equal("The zone \"House\" doesn't allow changing objects. Try a spot farther away from it.", no.Text);
+        Assert.Contains("\"House\"", no.TextIn("ko-kr"));
+        Assert.True(no.OfZone);
+        kiln.Denied = GameplayActions.Break;
+        Assert.Equal(no.Text, world.MayChange(Player, new(1, 2, 3), removal: true).Text);
+        kiln.Zone = new() { Name = " " };
+        no = world.MayChange(Player, new(1, 2, 3), removal: false);
+        Assert.Equal("This area doesn't allow changing objects. Try a spot outside it.", no.Text);
+        Assert.True(no.OfZone);
+        Assert.False(PropActionResult.Refused("The world isn't ready.").OfZone);
+    }
+
     [Fact]
     public void An_area_that_only_forbids_breaking_stops_removals_and_not_placements()
     {
@@ -279,9 +297,10 @@ public sealed class PropWorldKilnTests
         public bool HoldsAvailable => true;
         public bool IsHeld(EntityId entity) => Held;
         public bool GameplayAvailable { get; set; } = true;
-        public bool IsDenied(EntityId player, WorldPosition position, GameplayActions actions) => (actions & Denied) != 0;
+        public ProtectionZone? Zone = new() { Name = "House" };
+        ProtectionZone? IPropKiln.Denied(EntityId player, WorldPosition position, GameplayActions actions) => (actions & Denied) != 0 ? Zone : null;
         public bool BesideZone;
-        public bool PlacingDenied(EntityId player, WorldPosition position) => BesideZone || IsDenied(player, position, GameplayActions.Build);
+        public ProtectionZone? PlacingDenied(EntityId player, WorldPosition position) => BesideZone || (GameplayActions.Build & Denied) != 0 ? Zone : null;
         public bool RollsLoot(EntityId entity) => Rolls;
         public bool TemplatesAvailable => true;
         public IReadOnlyList<TemplateInfo> Templates

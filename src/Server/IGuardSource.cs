@@ -160,7 +160,7 @@ internal sealed class KilnGuardSource : IGuardSource
         return ZoneCheck.DenyingObject(InForce(), at, p => DeniedAt(player, p, GameplayActions.Build), touch);
     }
 
-    private static ProtectionZone? DeniedAt(EntityId player, WorldPosition at, GameplayActions actions)
+    internal static ProtectionZone? DeniedAt(EntityId player, WorldPosition at, GameplayActions actions)
     {
         if (!Gameplay.Available || !Gameplay.IsDenied(player, at, actions, out uint id)) return null;
         return Gameplay.Zones.FirstOrDefault(z => z.Id == id)?.Zone ?? new ProtectionZone(); // a zone Kiln names no owner for
