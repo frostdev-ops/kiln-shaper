@@ -96,7 +96,8 @@ public sealed class PropsCardTests
         Assert.Equal(36, PropsPanelTab.NextPage(24, next: -1, sent: 14, page: 12)); // two are left
         Assert.Equal(-1, PropsPanelTab.NextPage(24, next: -1, sent: 8, page: 12));
         var grid = CardTileGrid.Of(ShaperJobs.ById("props")!.Width - 68, 1.4f);
-        Assert.InRange(grid.Height(PropsPanelTab.PictureRows * grid.Columns), 150, 250);
+        // 223 is what the 720p card has left for them beside its rows; more, and the page scrolls by a pixel or two
+        Assert.InRange(grid.Height(PropsPanelTab.PictureRows * grid.Columns), 150, 222);
     }
 
     /// <summary>The hammer's materials came as one list, however long: a page of them fits the card now.</summary>
