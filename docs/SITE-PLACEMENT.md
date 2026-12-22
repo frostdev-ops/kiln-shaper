@@ -1,22 +1,22 @@
 # Site-fit placement
 
-Site-fit placement lets you see how a copied building or Blueprint will sit on sloped or uneven terrain before you place it, without erasing the surrounding yard or landscape.
+Site-fit placement, **Fit it to the ground** on the cards, lets you see how a copied building or Blueprint will sit on sloped or uneven terrain before you place it, without erasing the surrounding yard or landscape.
 
 Requires **Kiln 0.2.0-dev.33.7** or newer on both the server and client.
 
 ## How it works
 
-Ordinary copy and paste (`//paste`, `//paste merge=yes`, `//paste air=yes`) and existing clipboards work exactly as before. Site-fit placement is opt-in:
+Ordinary copy and paste (`//paste`, `//paste merge=yes`, `//paste air=yes`) and existing clipboards work exactly as before. Site-fit placement is opt-in: turn on **Fit it to the ground** in Copy & paste or beside a Blueprint, or type `//paste site=yes`.
 
 - **Exterior air stays untouched by default.** Only explicitly marked interior rooms and doorway openings are cleared, so gardens, fences, and terrain beside a cottage are preserved.
-- **Bottom-layer supports grow down to solid bearing ground.** Select which solid bottom-layer floor cells may drop supports (perimeter, full floor, corners, or custom cells), set a maximum drop depth (`0–256` cells), and pick a support material visually from the material picker.
+- **Bottom-layer supports grow down to solid bearing ground.** Select which solid bottom-layer floor cells may drop supports (perimeter, full floor, corners, or custom cells), set a maximum drop depth (`0–256` cells), and pick a support material visually from the material picker. On the card: **Clear inside it**, **Supports under the floor** and **Deepest supports (cells)**.
 - **Non-color 3D preview & panel diagnostics.** Alongside colored surface layers (green additions, red clearances, blue supports, amber blocked cells), the 3D overlay draws distinct shapes, drop lines, wireframes, and labels:
   - Square (`ADD`) — structural additions
   - Diamond (`CLEAR`) — selective interior/doorway clearances
   - Triangle + vertical drop line (`SUP -N`) — floor support columns with drop depth
   - Cross + wireframe box (`BLOCKED` / `PROP BLOCKED`) — blocked cells, unsupported spans, or props at risk
-- **Panel summary & confirmation.** The Copy & Paste card displays the footprint, material bill, deepest support column, unsupported span explanation, props at risk, and exact refusal reason. Confirming (`Enter` or Place site) displays the active mode and costs, and stays disabled whenever a site preview is blocked.
-- **Quick reset.** Click **Reset site fit** in the Copy & Paste card (or run `//site reset`) to restore clean defaults.
+- **Panel summary & confirmation.** The Copy & Paste card displays the footprint, material bill, deepest support column, unsupported span explanation, props at risk, and exact refusal reason. Confirming (`Enter` or **Place it**) displays the active mode and costs, and stays disabled whenever a site preview is blocked.
+- **Quick reset.** Click **Reset these settings** in the Copy & Paste card (or run `//site reset`) to restore clean defaults.
 
 ## Commands
 
