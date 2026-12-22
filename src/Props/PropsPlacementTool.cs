@@ -1,97 +1,267 @@
 using System.Globalization;
+using System.Numerics;
 using Kiln;
 using KilnShaper.Client;
+using KilnShaper.Operations;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
 
 namespace KilnShaper.Props;
 
-/// <summary>In-world prop tool: click stages a frozen preview in M3's panel; Enter follows its existing apply path.
-/// prop-hands: a held object (picked up or copied) is put down the same way: the click previews it at the aim point with the
-/// tool's grid, snap, lift and turn, and Enter puts it down. <paramref name="keyName"/>: the key in use for a hands-on key
-/// (null: unbound), for the hint row.</summary>
+/// <summary>In-world prop tool, with the gesture of every other tool that is put down: a click sets it down as a preview, a click on
+/// that preview (or Enter) makes it, a click elsewhere moves it there, a right click picks it up again. The preview itself is the
+/// panel's. prop-hands: a held object (picked up or copied) is put down the same way, with the tool's grid, snap, lift and turn.
+/// <paramref name="keyName"/>: the key in use for a hands-on key (null: unbound), for the hint row.</summary>
 public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession session, Func<PanelDraft, bool> stage,
-    Func<PropHandKey, string?>? keyName = null) : IShaperTool
+    Func<PropHandKey, string?>? keyName = null) : IShaperTool, IShaperTurnTool
 {
+    /// <summary>A preview is asked for again at most this often while the wheel, R or the tab's settings change the prop.</summary>
+    internal const long RebuildGapMs = 350;
+
+    /// <summary>What was set down and with what. Never changed in place: the render thread draws it while it is being built.</summary>
+    /// <param name="Preview">The panel's preview of it.</param>
+    /// <param name="Cell">The cell the crosshair was on.</param>
+    /// <param name="Point">Where it stands, without the tool's lift and before the grid.</param>
+    /// <param name="Tool">The tool's settings it was asked for with.</param>
+    /// <param name="Asked">Where that preview stands: <paramref name="Point"/> on the grid, lifted.</param>
+    /// <param name="Held">The object from the world it is, or null: a new prop.</param>
+    internal sealed record SetDown(uint Preview, CellPos Cell, WorldPosition Point, PropsToolSettings Tool, WorldPosition Asked, PropHeld? Held);
+
     private readonly Func<PropHandKey, string?> keyName = keyName ?? DefaultKey;
+    private volatile SetDown? down;
+    private long? rebuiltAt;
+    private sealed record Line(PropsToolSettings Tool, PropHeld? Held, bool Floats, double CellSize, ShortcutMap Keys, string Language, HandTool Is);
+    private Line? line;
+
+    /// <summary>The panel whose preview this is; null: none (nothing is ever set down then).</summary>
+    internal Func<IPreviewHost?> Host { get; init; } = () => null;
+    /// <summary>The size of a prop's model by its template's name, once known.</summary>
+    internal Func<string, PropModelBox?> Bounds { get; init; } = _ => null;
+    internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
 
     /// <summary>The keys Shaper registers (Kiln's Keys page may change them).</summary>
     public static string DefaultKey(PropHandKey key) => key switch { PropHandKey.PickUp => "F", PropHandKey.Copy => "C", _ => "E" };
 
-    public string Name => model.Held is { } held ? held.Copy ? ShaperLocale.Get("props.tool.copying", held.Name) : ShaperLocale.Get("props.tool.moving", held.Name)
-        : model.Tool.FreeHammer ? ShaperLocale.Get("props.tool.free_hammer") : model.Tool.Template?.DisplayName ?? ShaperLocale.Get("props.tool.name");
-    public string ClickHint => model.Held is not null ? ShaperLocale.Get("props.tool.click_held", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
-        : model.Tool.FreeHammer ? ShaperLocale.Get("props.tool.click_hammer", ShaperLocale.Key("height"), ShaperLocale.Key("direction_pair"), ShaperLocale.Key("direction_pair")) : ShaperLocale.Get("props.tool.click");
+    public string Name => NameOf(model.Tool, model.Held);
+    private static string NameOf(PropsToolSettings tool, PropHeld? held) => held is not null
+        ? held.Copy ? ShaperLocale.Get("props.tool.copying", held.Name) : ShaperLocale.Get("props.tool.moving", held.Name)
+        : tool.FreeHammer ? ShaperLocale.Get("props.tool.free_hammer") : tool.Template?.DisplayName ?? ShaperLocale.Get("props.tool.name");
+    public string ClickHint => ClickOf(model.Tool, model.Held);
+    private static string ClickOf(PropsToolSettings tool, PropHeld? held) => held is not null ? ShaperLocale.Get("props.tool.click_held", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
+        : tool.FreeHammer ? ShaperLocale.Get("props.tool.click_hammer", ShaperLocale.Key("height"), ShaperLocale.Key("direction_pair"), ShaperLocale.Key("direction_pair")) : ShaperLocale.Get("props.tool.click");
     public double RepeatPerSecond => 0;
+
+    /// <inheritdoc/>
+    public HandTool? InHand
+    {
+        get
+        {
+            var (snapshot, tool, held) = model.ReadPreviewState();
+            bool floats = Floats(tool);
+            var keys = ShaperShortcuts.Display;
+            string language = HandWords.Language;
+            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Tool, tool) && ReferenceEquals(kept.Held, held) && kept.Floats == floats &&
+                kept.CellSize == snapshot.CellSize && ReferenceEquals(kept.Keys, keys) && kept.Language == language) return kept.Is;
+            var made = new HandTool(held is null ? HandKind.Prop : HandKind.HeldObject, held is not null ? "prop-move" : tool.Template is null ? "" : "prop-place", NameOf(tool, held))
+            {
+                Click = ClickOf(tool, held),
+                Keys = HandKeys.Lift | (floats ? HandKeys.Distance : 0) | (tool.FreeHammer ? 0 : HandKeys.Turn),
+                Lift = snapshot.CellSize > 0 ? (int)Math.Round(tool.Height / snapshot.CellSize) : 0,
+                Distance = floats ? tool.Distance : null,
+            };
+            Volatile.Write(ref line, new(tool, held, floats, snapshot.CellSize, keys, language, made));
+            return made;
+        }
+    }
+
+    // It hangs at its own distance; on a surface only where the crosshair meets none.
+    private bool Floats(PropsToolSettings tool) => tool.Snap != PropSnap.Surface || session.Target is { IsAvailable: true, InAir: true };
+
+    /// <inheritdoc/>
+    public HandPreview Own(in HandPreview preview) => Shown is { } it
+        ? preview with { OfHand = true, Box = BoxOf(it), SetDownAt = it.Cell } : preview;
+
+    /// <summary>What it set down, while the panel shows that preview; null: the prop follows the crosshair.</summary>
+    internal SetDown? Shown => down is { } it && Host()?.PreviewShown == it.Preview ? it : null;
+    /// <summary>For the frame: what is set down, and whether its preview is there to be seen.</summary>
+    internal (SetDown? Down, bool Ready) Drawn => Shown is { } it ? (it, Host()?.PreviewReady == true) : (null, false);
+    /// <summary>Whether the crosshair is on what it set down (<see cref="HandPreview.IsAimedAt"/>).</summary>
+    internal bool AimedAt(SetDown it) => session.Target is { IsAvailable: true } aim && Own(it).IsAimedAt(aim.Cell, aim.Ray, session.Grid);
+    private HandPreview Own(SetDown it) => new(HandPhase.Ready, Box: BoxOf(it), OfHand: true) { SetDownAt = it.Cell };
+
     public void Primary(ShaperToolClick click)
     {
-        var tool = model.Tool;
-        var aimed = model.Snapshot.Target;
-        // Plan View: this click's own spot, not the last tick's.
-        if (PlanView.PlanViewClientFeature.TryPointed(session, out var pointed))
-            aimed = pointed is { } on ? PropsClientRuntime.Pointed(tool, model.Snapshot.Origin, model.Snapshot.CellSize, on.Point, on.InAir) : null;
-        if (click.Repeat || aimed is not { } point) return;
-        if (model.Held is not null)
+        if (click.Repeat) return;
+        var panel = Host();
+        if (panel?.Making == true) { panel.SayStillMaking(); return; }
+        bool keep = (click.Mods & KeyMods.Shift) != 0;
+        if (Shown is { } it && Own(it).IsAimedAt(click.Cell, click.Ray, session.Grid))
         {
-            if (model.HeldDraft(point, (click.Mods & KeyMods.Shift) != 0, session.Temporary) is { } put) stage(put);
+            if (keep && panel!.PreviewReady) model.KeepCopy();
+            panel!.Apply(); // says so while the preview is still being built
             return;
         }
-        if (tool.Template is null) return;
-        var args = new Dictionary<string, string>
-        {
-            ["template"] = tool.Template.Id.ToString("D"), ["free"] = tool.FreeRotation ? "1" : "0",
-        };
-        void Number(string key, double value) => args[key] = value.ToString("R", CultureInfo.InvariantCulture);
-        Number("x", point.X); Number("y", point.Y); Number("z", point.Z);
-        Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
-        if (!PropScales.IsNormal(tool.Scale)) Number("scale", tool.Scale);
-        if (stage(new("prop-place", Temporary: session.Temporary, Parameters: args, Refund: tool.Refund)))
-            model.Tool = tool with { Refund = false };
+        var (snapshot, tool, held) = model.ReadPreviewState();
+        var aimed = snapshot.Target;
+        // Plan View: this click's own spot, not the last tick's.
+        if (PlanView.PlanViewClientFeature.TryPointed(session, out var pointed))
+            aimed = pointed is { } on ? PropsClientRuntime.Pointed(tool, snapshot.Origin, snapshot.CellSize, on.Point, on.InAir) : null;
+        if (aimed is not { } point) return;
+        var from = new WorldPosition(point.X, point.Y - tool.Height, point.Z);
+        if (Stage(new(0, click.Cell, from, tool, point, held), keep) && held is null) model.Tool = model.Tool with { Refund = false };
     }
+
+    /// <summary>Asks the panel for its preview, with the tool as it is in <paramref name="it"/>.</summary>
+    private bool Stage(SetDown it, bool keep)
+    {
+        PanelDraft draft;
+        if (it.Held is not null)
+        {
+            if (model.HeldDraft(it.Asked, keep, session.Temporary) is not { } put) return false;
+            draft = put;
+        }
+        else
+        {
+            var tool = it.Tool;
+            if (tool.Template is null) return false;
+            var args = new Dictionary<string, string>
+            {
+                ["template"] = tool.Template.Id.ToString("D"), ["free"] = tool.FreeRotation ? "1" : "0",
+            };
+            void Number(string key, double value) => args[key] = value.ToString("R", CultureInfo.InvariantCulture);
+            Number("x", it.Asked.X); Number("y", it.Asked.Y); Number("z", it.Asked.Z);
+            Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
+            if (!PropScales.IsNormal(tool.Scale)) Number("scale", tool.Scale);
+            draft = new("prop-place", Temporary: session.Temporary, Parameters: args, Refund: tool.Refund);
+        }
+        if (!stage(draft)) return false;
+        uint shown = Host()?.PreviewShown ?? 0;
+        down = shown == 0 ? null : it with { Preview = shown };
+        return true;
+    }
+
+    /// <summary>Right click: picks up again what it set down. With nothing set down it chooses the prop aimed at.</summary>
     public bool Secondary(ShaperToolClick click)
     {
+        if (Shown is not null) { PickUp(); return true; }
         var grid = model.Snapshot;
         var point = new WorldPosition(grid.Origin.X + (click.Cell.X + .5) * grid.CellSize,
             grid.Origin.Y + (click.Cell.Y + .5) * grid.CellSize, grid.Origin.Z + (click.Cell.Z + .5) * grid.CellSize);
         model.Send("props-select", new ShaperArgs().Set("aim", true).Set("x", point.X).Set("y", point.Y).Set("z", point.Z));
         return true;
     }
+
+    /// <summary>Takes its preview away; the prop follows the crosshair again.</summary>
+    internal void PickUp()
+    {
+        if (Shown is not null) Host()?.Drop();
+        down = null;
+    }
+
+    /// <summary>Each client tick. The preview goes when what was set down is no longer in the hand (put back, another prop chosen). When
+    /// the wheel, R or the tab changed the prop it is asked for again where it stands, and Enter waits for that.</summary>
+    internal void Tick()
+    {
+        if (down is not { } it) return;
+        if (Shown is null || Host() is not { } panel) { down = null; return; } // made, dropped, or another preview's turn
+        var (snapshot, tool, held) = model.ReadPreviewState();
+        if (held?.Token != it.Held?.Token || held is null && tool.Template?.Id != it.Tool.Template?.Id) { PickUp(); return; }
+        WorldPosition? at = null;
+        try { at = Placed(it.Point, tool, snapshot); }
+        catch (ArgumentException) { } // lifted or pushed out of the world
+        if (at == it.Asked && Turn(tool) == Turn(it.Tool)) { panel.OutOfDate(0); return; }
+        panel.OutOfDate(it.Preview);
+        long now = Clock();
+        if (rebuiltAt is { } was && now - was < RebuildGapMs) return;
+        rebuiltAt = now;
+        if (at is not { } point || !Stage(it with { Tool = tool with { Refund = it.Tool.Refund }, Asked = point, Held = held }, held?.KeepNext == true)) PickUp();
+        static (double, double, double, bool, float) Turn(PropsToolSettings t) => (t.Yaw, t.Pitch, t.Roll, t.FreeRotation, t.Scale);
+    }
+
+    private static WorldPosition Placed(WorldPosition point, PropsToolSettings tool, PropsClientSnapshot grid)
+    {
+        if (tool.Snap == PropSnap.Grid) point = PropGeometry.Snap(point, PropSnap.Grid, grid.Origin, grid.CellSize, null);
+        var at = new WorldPosition(point.X, point.Y + tool.Height, point.Z);
+        PropGeometry.Validate(at);
+        return at;
+    }
+
+    /// <summary>The cells its model covers there; before the model's size is known, the one cell it stands in.</summary>
+    private CellBox? BoxOf(SetDown it)
+    {
+        var grid = session.Grid;
+        var turn = it.Held?.Turned(it.Tool) ?? PropGeometry.Rotation(it.Tool.Yaw, it.Tool.Pitch, it.Tool.Roll, it.Tool.FreeRotation);
+        string? model = (it.Held?.Template ?? it.Tool.Template)?.Name;
+        if (model is null || Bounds(model) is not { } bounds || !bounds.TryPlace(it.Asked, turn, new Vector3(it.Held?.Size ?? it.Tool.Scale), out var center, out var size))
+            return CellBox.FromCorners(grid.CellOf(it.Asked), grid.CellOf(it.Asked));
+        // Half the box its turned edges span.
+        var x = Vector3.Abs(Vector3.Transform(Vector3.UnitX * size.X, turn));
+        var y = Vector3.Abs(Vector3.Transform(Vector3.UnitY * size.Y, turn));
+        var z = Vector3.Abs(Vector3.Transform(Vector3.UnitZ * size.Z, turn));
+        var half = (x + y + z) * .5f;
+        return CellBox.FromCorners(grid.CellOf(new(center.X - half.X, center.Y - half.Y, center.Z - half.Z)),
+            grid.CellOf(new(center.X + half.X, center.Y + half.Y, center.Z + half.Z)));
+    }
+
+    /// <summary>Q + wheel: up and down. The wheel: nearer and farther where it hangs in the air; set down and aimed at, the preview goes
+    /// with it. Shift + wheel does nothing: a prop has its own size.</summary>
     public bool TryWheel(int steps, KeyMods mods, bool vertical)
     {
         if ((mods & KeyMods.Ctrl) != 0) return false;
+        if ((mods & KeyMods.Shift) != 0 && !vertical) return true;
         var tool = model.Tool;
-        model.Tool = vertical ? tool with { Height = Math.Clamp(tool.Height + steps * .5, -64, 64) }
-            : tool with { Distance = Math.Clamp(tool.Distance + steps * .5, 2, 64) };
+        if (vertical)
+        {
+            model.Tool = tool with { Height = Math.Clamp(tool.Height + steps * .5, -64, 64) };
+            return true;
+        }
+        if (!Floats(tool)) return true;
+        double distance = Math.Clamp(tool.Distance + steps * .5, 2, 64), by = distance - tool.Distance;
+        model.Tool = tool with { Distance = distance };
+        if (by != 0 && Shown is { } it && session.Target?.Ray is { } ray && AimedAt(it))
+            down = it with { Point = new(it.Point.X + ray.Direction.X * by, it.Point.Y + ray.Direction.Y * by, it.Point.Z + ray.Direction.Z * by) };
         return true;
     }
 
-    /// <summary>prop-hands: the hint row. Holding: where the click puts it. Aiming at an object: its name and the hands-on keys,
-    /// or why it can't be picked up. Otherwise Shaper's usual "Place".</summary>
-    public IReadOnlyList<ShaperHint>? Hints => Hint(model, keyName);
+    /// <summary>R: a quarter turn. The free hammer turns with the game's own keys.</summary>
+    public bool Turn(int quarters)
+    {
+        var tool = model.Tool;
+        if (tool.FreeHammer || tool.Template is null && model.Held is null) return false;
+        model.Tool = PropTurn.By(tool, 0, quarters * 90);
+        return true;
+    }
 
-    /// <summary>The hint row for <paramref name="model"/>'s state (the tool's and the tab's; tests read it).</summary>
-    public static IReadOnlyList<ShaperHint>? Hint(PropsClientModel model, Func<PropHandKey, string?>? keyName = null)
+    /// <summary>prop-hands: the hint row, for the clicks and the hands-on keys together. Null: nothing but the clicks, which Shaper says.</summary>
+    public IReadOnlyList<ShaperHint>? Hints => Hint(model, keyName, Shown is not { } it ? HandAim.None : AimedAt(it) ? HandAim.OnPreview : HandAim.Elsewhere);
+
+    /// <summary>The hint row for <paramref name="model"/>'s state. <paramref name="aim"/>: with a preview set down, whether the crosshair is
+    /// on it; <see cref="HandAim.None"/> with nothing set down.</summary>
+    public static IReadOnlyList<ShaperHint>? Hint(PropsClientModel model, Func<PropHandKey, string?>? keyName = null, HandAim aim = HandAim.None)
     {
         keyName ??= DefaultKey;
-        if (model.Held is { } held)
-        {
-            var holding = new List<ShaperHint> { ShaperHint.Left(held.Copy ? ShaperLocale.Get("props.hints.copy_here", held.Name) : ShaperLocale.Get("props.hints.put_here", held.Name)) };
-            if (held.Copy) holding.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.keep_copying"), "Shift"));
-            if (held.Staged && !ShaperShortcuts.Display["confirm"].IsNone)
-                holding.Add(ShaperHint.Press(ShaperLocale.Key("confirm"), held.Copy ? ShaperLocale.Get("props.hints.place_it") : ShaperLocale.Get("props.hints.put_down")));
-            return holding;
-        }
+        var (snapshot, tool, held) = model.ReadPreviewState();
         var hints = new List<ShaperHint>();
-        if (model.Tool.Template is not null || model.Tool.FreeHammer) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.place")));
-        if (model.Snapshot.Look is { } look)
+        if (held is not null || tool.Template is not null)
         {
-            string name = look.Name; // whole: the hint row gets smaller when it needs more room
-            if (keyName(PropHandKey.PickUp) is { } pick)
-                hints.Add(ShaperHint.Press(pick, look.CanMove ? ShaperLocale.Get("props.hints.pick_up", name)
-                    : look.MoveBrief is { } why ? ShaperLocale.Get("props.hints.cant_pick_up_why", name, why) : ShaperLocale.Get("props.hints.cant_pick_up", name)));
-            if (look.CanCopy && keyName(PropHandKey.Copy) is { } copy) hints.Add(ShaperHint.Press(copy, ShaperLocale.Get("props.hints.copy")));
-            if (look.CanPlace && keyName(PropHandKey.PlaceMore) is { } more) hints.Add(ShaperHint.Press(more, ShaperLocale.Get("props.hints.place_more")));
+            hints.Add(ShaperHint.Left(aim switch
+            {
+                HandAim.None => ShaperLocale.Get("props.hints.preview_here"),
+                HandAim.OnPreview => ShaperLocale.Get("props.hints.place_it"),
+                _ => ShaperLocale.Get("props.hints.move_preview"),
+            }));
+            if (held?.Copy == true) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.keep_copying"), "Shift"));
+            if (aim != HandAim.None) hints.Add(ShaperHint.Right(ShaperLocale.Get("props.hints.pick_up_again")));
         }
+        else if (tool.FreeHammer) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.place")));
+        if (held is not null) return held.Copy ? hints : null;
+        if (snapshot.Look is not { } look) return null;
+        string name = look.Name; // whole: the hint row gets smaller when it needs more room
+        if (keyName(PropHandKey.PickUp) is { } pick)
+            hints.Add(ShaperHint.Press(pick, look.CanMove ? ShaperLocale.Get("props.hints.pick_up", name)
+                : look.MoveBrief is { } why ? ShaperLocale.Get("props.hints.cant_pick_up_why", name, why) : ShaperLocale.Get("props.hints.cant_pick_up", name)));
+        if (look.CanCopy && keyName(PropHandKey.Copy) is { } copy) hints.Add(ShaperHint.Press(copy, ShaperLocale.Get("props.hints.copy")));
+        if (look.CanPlace && keyName(PropHandKey.PlaceMore) is { } more) hints.Add(ShaperHint.Press(more, ShaperLocale.Get("props.hints.place_more")));
         return hints.Count == 0 ? null : hints;
     }
 }

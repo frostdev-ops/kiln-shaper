@@ -1144,7 +1144,12 @@ public sealed partial class ShaperPanel
                 () => actions!.DrawGallery(new PanelTabContainer(ui, k, k.ContentArea, Stage, Drop)));
             return;
         }
-        if (blueprints.PageItems.Count == 0) CardRows.Note(ui, k, NoBlueprints());
+        if (blueprints.PageItems.Count == 0)
+        {
+            CardRows.Note(ui, k, NoBlueprints());
+            // none at all: the card is as tall as its words. While a search or a list is on its way it keeps the pictures' room.
+            if (!libraryReading && !galleryLoading && !lookupLoading && !BlueprintsFiltered) return;
+        }
         else
         {
             DrawBlueprintGrid(ui, k, layout.Browser);
@@ -1173,7 +1178,8 @@ public sealed partial class ShaperPanel
         if (rows == BlueprintRows.Code) DrawBlueprintCode(ui, k, actions);
     }
 
-    /// <summary>The widest the search box gets, in units: "More by …" of the chosen blueprint then has room in the same row.</summary>
+    /// <summary>The widest the search box gets, in units, unless its hint needs more: "More by …" of the chosen blueprint then has
+    /// room in the same row.</summary>
     private const float SearchMost = 320;
 
     /// <summary>Search, tags, the builder and the pages in one row: the search box takes what the others leave.</summary>
@@ -1189,9 +1195,10 @@ public sealed partial class ShaperPanel
         if (page.Length > 0) others += CardRows.WordUnits(k, page) + gap;
         if (previous) others += CardRows.ButtonUnits(k, back) + gap;
         if (nextLocal || more) others += CardRows.ButtonUnits(k, on) + gap;
-        float room = CardRows.Room(ui, k), least = 200 * Client.ShaperTextScale.Grow(k), search = room - others - 2 >= least ? Math.Min(SearchMost, room - others - 2) : Math.Min(room, SearchMost);
-        // Kiln's search field has 41 units before its words and 14 after them
-        var hint = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.search"), k.U(56), k.U(search), GameTextStyle.UiControl);
+        float room = CardRows.Room(ui, k), least = 200 * Client.ShaperTextScale.Grow(k), left = room - others - 2 >= least ? room - others - 2 : room;
+        // Kiln's search field has 41 units before its words and 14 after them; its hint is in larger letters than the text
+        var hint = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.search"), k.U(56), k.U(left));
+        float search = Math.Min(left, Math.Max(SearchMost, MathF.Ceiling(hint.Width / k.Scale)));
         if (ui.SearchField("##blueprints.search", ref blueprintSearch, hint.Text, new() { Width = search })) QueueBlueprintSearch(blueprintSearch);
         int tag = blueprints.TagFilter is null ? 0 : Array.IndexOf(ShareGalleryClient.AllowedTags, blueprints.TagFilter) + 1;
         PanelLayout.Beside(ui, k, tagWidth);

@@ -13,6 +13,11 @@ public sealed class PropsPanelTab : IShaperPanelTab
     private static readonly string[] turnStepWords = ["1°", "5°", "15°", "45°", "90°"];
 
     /// <summary>Where a prop goes, in the order of the buttons: on a surface first, as a new hand starts.</summary>
+    /// <summary>The rows of pictures on the Choose page, and where its next page begins (-1: none): after the pictures shown, which
+    /// can be fewer than the server sent.</summary>
+    internal const int PictureRows = 2;
+    internal static int NextPage(int offset, int next, int sent, int page) => sent > page ? offset + page : next;
+
     internal static readonly PropSnap[] Snaps = [PropSnap.Surface, PropSnap.Grid, PropSnap.Free];
 
     /// <summary>The hammer's materials on one page: three rows of eight at Text size 100 %.</summary>
@@ -69,27 +74,30 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 CardRows.Note(ui, kit, state.Status == ShaperLocale.Get("props.panel.loading") ? ShaperLocale.Get("props.panel.pictures_loading")
                     : state.Categories.Length > 1 ? ShaperLocale.Get("props.panel.no_match") : state.Shown);
             tiles.Begin(ui, kit);
-            foreach (var choice in state.Choices)
+            // two rows of pictures: bigger letters make fewer in a row, and the pages follow
+            int page = Math.Min(PropChoiceWire.PageSize, tiles.In(PictureRows)), next = NextPage(state.Offset, state.Next, state.Choices.Length, page);
+            foreach (var choice in state.Choices.AsSpan(0, Math.Min(page, state.Choices.Length)))
             {
                 if (!tiles.Tile("##props." + choice.Id.ToString("N"), choice.ItemId, choice.DisplayName, tool.Template?.Id == choice.Id)) continue;
                 tool = tool with { Template = choice, Refund = false, Scale = 1 };
                 if (PropCatalogue.IsWall(choice.Name)) Stage("prop-place", choice);
             }
             tiles.End(ui);
-            bool pages = state.Offset > 0 || state.Next >= 0;
+            bool pages = state.Offset > 0 || next >= 0;
             if (pages)
             {
                 if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.previous") + "##props.previous", disabled: state.Offset == 0))
-                    model.Load(search, category, Math.Max(0, state.Offset - PropChoiceWire.PageSize));
-                if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.more") + "##props.more", disabled: state.Next < 0, beside: true)) model.Load(search, category, state.Next);
+                    model.Load(search, category, Math.Max(0, state.Offset - page));
+                if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.more") + "##props.more", disabled: next < 0, beside: true)) model.Load(search, category, next);
             }
             if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.refresh") + "##props.refresh", beside: pages)) model.Load(search, category, state.Offset);
+            bool always = tool.AlwaysShowWalls;
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.show_walls") + "##props.walls", ref always, beside: true)) tool = tool with { AlwaysShowWalls = always };
+            bool onWalls = ui.LastItem.Hovered;
             InHand();
             if (model.Held is null && tool.Template is null) CardRows.Note(ui, kit, HandsOn());
-            bool always = tool.AlwaysShowWalls;
-            if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.show_walls") + "##props.walls", ref always)) tool = tool with { AlwaysShowWalls = always };
             string kept = ShaperLocale.Get("props.panel.kept_note"), outlines = ShaperLocale.Get("props.panel.walls_note");
-            CardRows.Explain(ui, kit, ui.LastItem.Hovered ? outlines : kept, [kept, outlines]);
+            CardRows.Explain(ui, kit, onWalls ? outlines : kept, [kept, outlines]);
         }
 
         void Position()

@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using KilnShaper.Selections;
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Ops;
@@ -184,6 +185,10 @@ public interface IPlanActionSink
     bool PanelOpen { get; }
     bool HasPendingEscapeLayer { get; }
     bool DrivesOwnHeldRepeat => false;
+    /// <summary>The pointer is on the preview, so a click makes it.</summary>
+    bool OnPreview => false;
+    /// <summary>The side of the marked area the wheel moves; null when it moves none.</summary>
+    ShaperFace? WheelSide => null;
     IShaperTool? ArmedTool { get; }
     string ModeKeyLabel { get; }
 

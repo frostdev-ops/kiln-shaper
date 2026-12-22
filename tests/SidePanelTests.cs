@@ -361,15 +361,25 @@ public sealed class SidePanelTests : IDisposable
         Assert.Equal((false, "Limestone", "Sand"), Shown());
         Assert.Equal(("9", "20"), (From(), Into()));
         panel.SidePickMaterial(15); panel.TickSidePanel(); // the next tile is "Into"
-        Assert.Equal((false, "Limestone", "Clay"), Shown());
+        Assert.Equal((true, "Limestone", "Clay"), Shown()); // and it begins with "Change" again, as the middle click does
         Assert.Equal(("9", "15"), (From(), Into()));
 
-        panel.SideLightSlot(change: true);
+        panel.SideLightSlot(change: false);
         panel.SideNumber("size", 6); // another setting leaves the slot lit
         panel.TickSidePanel();
-        Assert.True(Shown().FillsChange);
+        Assert.False(Shown().FillsChange);
         panel.SidePickMaterial(20); panel.TickSidePanel();
-        Assert.Equal((false, "Sand", "Clay"), Shown());
+        Assert.Equal((true, "Limestone", "Sand"), Shown());
+
+        // the middle click fills the slot that is lit here, and lights the other one
+        TerrainSampleMatch Sampled(byte id, string name) => new(id, name, "Ground", new(99), default);
+        Assert.True(panel.ApplyTerrainSample(Sampled(15, "Clay")).Applied); panel.TickSidePanel();
+        Assert.Equal((false, "Clay", "Sand"), Shown());
+        panel.SidePickMaterial(9); panel.TickSidePanel();
+        Assert.Equal((true, "Clay", "Limestone"), Shown());
+        panel.SideLightSlot(change: false);
+        Assert.True(panel.ApplyTerrainSample(Sampled(20, "Sand")).Applied); panel.TickSidePanel();
+        Assert.Equal((true, "Clay", "Sand"), Shown());
 
         panel.SideLightSlot(change: true);
         panel.SideMoreMaterials(); // the full picker fills the same slot
@@ -396,6 +406,7 @@ public sealed class SidePanelTests : IDisposable
         panel.SetMaterial(11);
         panel.TickSidePanel();
         Assert.Empty(panel.SideMaterialState.Mix);
+        panel.SideLightSlot(change: false);
         panel.PickMaterial(200, addToMix: true); panel.PickMaterial(200, addToMix: true);
         panel.TickSidePanel();
         Assert.Equal(["m11 ×1", "Oak ×2"], panel.SideMaterialState.Mix); // Oak was not among the panel's tiles

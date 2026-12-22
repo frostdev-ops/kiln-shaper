@@ -23,6 +23,7 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
         var buttons = jobs.Select(j => new PanelButton(j.Title + "##nav." + j.Id, Selected: j.Id == current)).ToArray();
         if (!vertical)
         {
+            using var small = CardRows.Begin(ui, kit); // one row on a small screen with big text too
             int picked = PanelButtonRow.Draw(ui, kit, buttons);
             return picked >= 0 ? jobs[picked].Id : null;
         }

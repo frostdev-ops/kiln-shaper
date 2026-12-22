@@ -51,8 +51,9 @@ public sealed class ModeToolPickingTests
         public bool CanSend => true;
         public List<ShaperRequest> Sent { get; } = [];
         public void Hello(ShaperHello hello) { }
+        public List<uint> Canceled { get; } = [];
         public void Request(ShaperRequest request) => Sent.Add(request);
-        public void Cancel(uint id) { }
+        public void Cancel(uint id) => Canceled.Add(id);
     }
 
     internal sealed class Rig : IDisposable
@@ -65,6 +66,10 @@ public sealed class ModeToolPickingTests
         public ShaperClient Client { get; }
         public ShaperPanel Panel { get; }
         public long Now = 1000;
+        /// <summary>Shaper's own short toasts.</summary>
+        public List<string?> Said { get; } = [];
+        /// <summary>Shaper's warnings; a test that expects none leaves this null.</summary>
+        public List<string>? Warned;
         public bool MenuOpen;
         /// <summary>The controller's buttons go here while Shaper listens to them; true: kept from the game.</summary>
         public Func<KeyPress, bool>? Pads;
@@ -88,7 +93,7 @@ public sealed class ModeToolPickingTests
                 },
                 EvadeHoldAvailable = () => true,
                 ListenPads = press => { Pads = press; return new PadLease(this, press); },
-                Post = a => a(), Hints = Hints, Say = _ => { }, Alert = Assert.Fail,
+                Post = a => a(), Hints = Hints, Say = t => Said.Add(t), Alert = t => { if (Warned is { } heard) heard.Add(t); else Assert.Fail(t); },
                 TestFeatures = Features,
             };
             Client.OnWelcome(new(ShaperProtocol.Version,
@@ -824,7 +829,7 @@ public sealed class ModeToolPickingTests
         Assert.Null(r.Panel.ArmedTool);              // Raise is not left armed underneath
         Assert.Same(props.ArmedTool, ShaperClickRouter.Armed(r.Panel, r.Features, null));
         Assert.Equal("Shaper mode · Copying Wooden chair", r.Badge);
-        Assert.Contains(r.Hints.Top!.Hints, h => h.Label == "Copy Wooden chair here");
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Label == "Preview here");
         Assert.Equal("Copying Wooden chair", r.Panel.StripText().Title);
         r.Click();
         Assert.DoesNotContain(r.Transport.Sent.Skip(sent), q => q.Op == "brush"); // a left click raises no ground
@@ -883,8 +888,7 @@ public sealed class ModeToolPickingTests
         Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
         r.Click();
         r.Ready(r.Transport.Sent[0]);
-        r.Input.Press(ShaperInput.V, KeyMods.Ctrl);
-        r.Input.Release(ShaperInput.V);
+        Assert.True(r.Panel.Stage(new("paste"))); // typed, or a feature's; Ctrl+V takes the copy in hand instead
         r.Ready(r.Transport.Sent[1]);
         r.Click();
         Assert.Equal("sphere", r.Transport.Sent[^1].Op);

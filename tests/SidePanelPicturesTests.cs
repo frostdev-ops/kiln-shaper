@@ -215,7 +215,7 @@ public sealed class SidePanelPicturesTests : IDisposable
             var r = At(slot.Box);
             Box(svg, r.X, r.Y, r.Width, r.Height, PanelDark, 1, slot == l.Slots[0] ? Gold : Edge, 0);
         }
-        Lines(svg, l.SlotArrow, l.TextSize, Sub, ox, oy);
+        if (l.Slots.Count > 0) Stroke(svg, ox + l.SlotArrow.X, oy + l.SlotArrow.Y + l.SlotArrow.Height / 2, ox + l.SlotArrow.Right, oy + l.SlotArrow.Y + l.SlotArrow.Height / 2, 2 * u, Sub);
         Lines(svg, l.MaterialHeading, l.TextSize, Sub, ox, oy);
         string[] swatches = ["#7a5a3a", "#8e8a80", "#5f7d3a", "#b9a27a", "#4f4f55", "#a0643a", "#c9c2b0", "#3e5a6e"];
         for (int i = 0; i < l.MaterialTiles.Count; i++)

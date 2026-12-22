@@ -164,7 +164,7 @@ public sealed class PropHandsClientTests
         Assert.Equal(new[] { ShaperHint.Press("F", "Pick up Wooden chair"), ShaperHint.Press("C", "Copy"), ShaperHint.Press("E", "Place more") },
             PropsPlacementTool.Hint(model));
         model.Tool = new(Template: PropsCatalogueTests.Chair);
-        Assert.Equal(ShaperHint.Left("Place"), PropsPlacementTool.Hint(model)![0]);
+        Assert.Equal(ShaperHint.Left("Preview here"), PropsPlacementTool.Hint(model)![0]);
         // A key the player unbound on Kiln's Keys page isn't offered; a rebound one shows its new key.
         var hints = PropsPlacementTool.Hint(model, k => k == PropHandKey.PickUp ? null : k == PropHandKey.Copy ? "G" : "E")!;
         Assert.DoesNotContain(hints, h => h.Label.StartsWith("Pick up", StringComparison.Ordinal));
@@ -192,14 +192,15 @@ public sealed class PropHandsClientTests
         using var lease = model;
         model.PickUp(copy: false);
         var tool = new PropsPlacementTool(model, session, _ => true);
-        Assert.Equal(new[] { ShaperHint.Left("Put Wooden chair here") }, tool.Hints);
+        Assert.Null(tool.Hints); // the clicks are the same as for every other tool: Shaper's own row says them
         Assert.Equal("Moving Wooden chair", tool.Name);
-        model.Target(new(7, 2, 3), Vector3.UnitY);
-        tool.Primary(new(new(2, 4, 6), true, 0, false));
-        Assert.Contains(ShaperHint.Press("Enter", "Put it down"), tool.Hints!);
+        Assert.Equal((HandKind.HeldObject, "Moving Wooden chair"), (tool.InHand!.Value.Kind, tool.InHand.Value.Name));
         model.PutBack();
         model.PickUp(copy: true);
-        Assert.Equal(new[] { ShaperHint.Left("Copy Wooden chair here"), ShaperHint.Left("Keep copying", "Shift") }, tool.Hints);
+        Assert.Equal(new[] { ShaperHint.Left("Preview here"), ShaperHint.Left("Keep copying", "Shift") }, tool.Hints);
+        Assert.Equal(new[] { ShaperHint.Left("Place it"), ShaperHint.Left("Keep copying", "Shift"), ShaperHint.Right("Pick it up") },
+            PropsPlacementTool.Hint(model, aim: HandAim.OnPreview));
+        Assert.Equal(ShaperHint.Left("Move preview here"), PropsPlacementTool.Hint(model, aim: HandAim.Elsewhere)![0]);
     }
 
     [Fact]
@@ -261,7 +262,7 @@ public sealed class PropHandsClientTests
     public void The_panel_merge_carries_every_setting()
     {
         var was = new PropsToolSettings();
-        var edited = new PropsToolSettings(PropsCatalogueTests.Chair, 7, 1, 15, 30, 45, true, PropSnap.Surface, true, true, true, 3, 2, true);
+        var edited = new PropsToolSettings(PropsCatalogueTests.Chair, 7, 1, 15, 30, 45, true, PropSnap.Free, true, true, true, 3, 2, true);
         var now = new PropsToolSettings(Chest, 8, 2, 16, 31, 46, false, PropSnap.Grid, false, false, false, 4, 3, false);
         Assert.Equal(edited, PropsClientModel.Merge(now, was, edited));
         Assert.Equal(now, PropsClientModel.Merge(now, was, was));

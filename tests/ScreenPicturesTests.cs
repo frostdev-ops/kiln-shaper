@@ -91,7 +91,7 @@ public sealed class ScreenPicturesTests
             ("23-zones", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("zones"); }),
             ("23b-zones-world", true, s => { s.ModeOn(); s.Calm(); s.Open("zones"); s.Run(300); s.SetTab(ShaperTabs.Zones, "page", 1); }),
             ("24-tuning", true, s => { s.ModeOn(); s.Calm(); s.Open("tuning"); }),
-            ("25-save-blueprint", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); s.Set("blueprintSaveOpen", true); }),
+            ("25-save-blueprint", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); s.Run(600); s.Do(p => p.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save)); }),
             ("26-side-swap", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.SetFromMaterial(10); p.SetMaterial(7); }); }),
             ("26b-side-mix", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.SetFromMaterial(10); p.SetMaterial(3); p.PickMaterial(14, true); p.PickMaterial(14, true); p.PickMaterial(130, true); }); }),
             // the card at the size a player gave theirs, to compare text and button widths with their screenshot; last, because Shaper keeps the size
@@ -364,7 +364,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     /// <summary>The same on an admin card's own tab.</summary>
     public void SetTab(ShaperTabs tab, string field, object value) => On(() =>
     {
-        var card = ShaperPanelTabs.All.First(t => t.Tab == tab);
+        var card = ShaperPanel.HostedTab(ShaperPanelTabs.All, tab)!;
         card.GetType().GetField(field, ScreenLibrary.Any)!.SetValue(card, value);
     });
 

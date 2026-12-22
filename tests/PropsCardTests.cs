@@ -58,6 +58,30 @@ public sealed class PropsCardTests
         Assert.Equal(Enum.GetValues<PropSnap>().Order(), PropsPanelTab.Snaps.Order());
     }
 
+    /// <summary>A prop in hand stands on what the player aims at from the start; with nothing under the pointer it hangs there.</summary>
+    [Fact]
+    public void A_prop_starts_on_a_surface_and_hangs_where_there_is_none()
+    {
+        var tool = new PropsToolSettings();
+        Assert.Equal(PropSnap.Surface, tool.Snap);
+        var at = new WorldPosition(3.25, 51.125, 8.75);
+        Assert.Equal(at, PropsClientRuntime.Pointed(tool, default, .5, at, inAir: false));
+        Assert.Equal(at, PropsClientRuntime.Pointed(tool, default, .5, at, inAir: true));
+    }
+
+    /// <summary>Big letters make fewer pictures in a row: the card shows two rows and its next page begins after them.</summary>
+    [Fact]
+    public void The_next_page_of_props_begins_after_the_pictures_shown()
+    {
+        Assert.Equal(16, PropsPanelTab.NextPage(0, next: 16, sent: 16, page: 16));
+        Assert.Equal(12, PropsPanelTab.NextPage(0, next: 16, sent: 16, page: 12));
+        Assert.Equal(24, PropsPanelTab.NextPage(12, next: 28, sent: 16, page: 12));
+        Assert.Equal(36, PropsPanelTab.NextPage(24, next: -1, sent: 14, page: 12)); // two are left
+        Assert.Equal(-1, PropsPanelTab.NextPage(24, next: -1, sent: 8, page: 12));
+        var grid = CardTileGrid.Of(ShaperJobs.ById("props")!.Width - 68, 1.4f);
+        Assert.InRange(grid.Height(PropsPanelTab.PictureRows * grid.Columns), 150, 250);
+    }
+
     /// <summary>The hammer's materials came as one list, however long: a page of them fits the card now.</summary>
     [Fact]
     public void A_page_of_hammer_materials_fits_a_card()

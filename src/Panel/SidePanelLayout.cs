@@ -140,7 +140,7 @@ internal sealed class SidePanelLayout
     /// <summary>Swap material's two slots, "Change" and "Into": each a square with its word over it. Empty for every other tool.</summary>
     public IReadOnlyList<SideBox> Slots { get; init; } = [];
     /// <summary>The arrow between them.</summary>
-    public IReadOnlyList<SideLine> SlotArrow { get; init; } = [];
+    public ShaperRect SlotArrow { get; init; }
     public IReadOnlyList<ShaperRect> MaterialTiles { get; init; } = [];
     public SideBox? MoreMaterials { get; init; }
     public SideBox? Eyedropper { get; init; }
@@ -594,7 +594,8 @@ internal sealed class SidePanelLayout
     private sealed class BodyParts
     {
         public IReadOnlyList<SideBox> Switch = [], Tools = [], BlueprintTiles = [], Slots = [];
-        public IReadOnlyList<SideLine> OtherNote = [], AreaNote = [], MaterialHeading = [], Empty = [], Hints = [], SlotArrow = [];
+        public IReadOnlyList<SideLine> OtherNote = [], AreaNote = [], MaterialHeading = [], Empty = [], Hints = [];
+        public ShaperRect SlotArrow;
         public readonly List<SideNumber> Numbers = [];
         public IReadOnlyList<ShaperRect> Materials = [];
         public SideBox? More, Eyedropper, BlueprintsButton;
@@ -612,7 +613,7 @@ internal sealed class SidePanelLayout
         float body = Body.Width - (Scrolls ? Scrollbar : 0);
         foreach (var l in OtherNote.Concat(AreaNote).Concat(MaterialHeading).Concat(BlueprintsEmpty).Concat(BodyHints)) yield return (l, body);
         foreach (var n in Numbers) foreach (var l in n.Label) yield return (l, body);
-        foreach (var l in Slots.SelectMany(s => s.Lines).Concat(SlotArrow)) yield return (l, body);
+        foreach (var l in Slots.SelectMany(s => s.Lines)) yield return (l, body);
         foreach (var l in Hints.Concat(KeyLine)) yield return (l, Window.Width - 2 * Pad * Unit);
     }
 
@@ -665,10 +666,11 @@ internal sealed class SidePanelLayout
         return lines;
     }
 
-    private const string Arrow = "→";
+    /// <summary>The arrow's width in units. It is drawn, not written: not every font has one.</summary>
+    private const float ArrowUnits = 16;
     /// <summary>The width the two slots take: each as wide as its word or its square, and the arrow between them.</summary>
     private static float SlotsWidth(string change, string into, float text, float u, Measure measure) =>
-        Math.Max(measure(change, text).Width, MaterialUnits * u) + measure(Arrow, text).Width + 2 * Space * u + Math.Max(measure(into, text).Width, MaterialUnits * u);
+        Math.Max(measure(change, text).Width, MaterialUnits * u) + (ArrowUnits + 2 * Space) * u + Math.Max(measure(into, text).Width, MaterialUnits * u);
 
     /// <summary>Stacks the body's parts from its top, in body pixels.</summary>
     private sealed class BodyBuilder(float width, float u, float space, float text, float small, Measure measure, float labelColumn)
@@ -754,15 +756,15 @@ internal sealed class SidePanelLayout
         }
 
         /// <summary>"Change" and "Into", each word over its slot, with the arrow between the slots.</summary>
-        public (IReadOnlyList<SideBox> Slots, IReadOnlyList<SideLine> Arrow) Slots(string change, string into)
+        public (IReadOnlyList<SideBox> Slots, ShaperRect Arrow) Slots(string change, string into)
         {
             float side = MaterialUnits * u, y = Next, lh = Line(text, measure), top = y + lh + 2 * u;
-            var (arrow, _) = measure(SidePanelLayout.Arrow, text);
+            float arrow = ArrowUnits * u;
             float arrowAt = Math.Max(measure(change, text).Width, side) + space, second = arrowAt + arrow + space;
             Height = top + side;
             return ([new(new(0, top, side, side), Lines([change], 0, y, text, measure), "##side.slot.change"),
                 new(new(second, top, side, side), Lines([into], second, y, text, measure), "##side.slot.into")],
-                Lines([SidePanelLayout.Arrow], arrowAt, top + (side - lh) / 2, text, measure));
+                new(arrowAt, top + (side - arrow) / 2, arrow, arrow));
         }
 
         public IReadOnlyList<ShaperRect> Materials(int count, float most)

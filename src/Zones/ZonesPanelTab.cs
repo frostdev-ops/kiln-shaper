@@ -196,17 +196,17 @@ public sealed class ZonesPanelTab : IShaperPanelTab
             ? CardRows.Choice(ui, kit, "zones.source.edit", "", [ShaperLocale.Get("zones.panel.keep_area"), marked, altar], model.Source == "existing" ? 0 : model.Source == "selection" ? 1 : 2)
             : CardRows.Choice(ui, kit, "zones.source", "", [marked, altar], model.Source == "selection" ? 0 : 1);
         if (source >= 0) { model.Source = source < first ? "existing" : source == first ? "selection" : "altar"; c.Drop(); }
-        if (model.Source == "selection") CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.shapes_note"));
+        // a box is always one: the shapes are explained to who marked another
+        if (model.Source == "selection" && session.Selection.Selection is { Shape: not Selections.SelectionShape.Cuboid }) CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.shapes_note"));
         CardRows.Heading(ui, kit, ShaperLocale.Get("zones.panel.pages.rules"));
         bool missing = false;
-        float half = CardRows.Room(ui, kit) / 2;
         for (int i = 0; i < Rules.Length; i++)
         {
             var (bit, key) = Rules[i];
             bool value = model.Rules.HasFlag(bit), there = (model.AvailableRules & bit) != 0;
             missing |= !there;
             // Existing rules remain switchable off even while their mechanism is unavailable.
-            if (CardRows.Switch(ui, kit, ShaperLocale.Get(key) + "##zones.rule." + bit, ref value, disabled: !value && !there, beside: i % 2 == 1, column: half)) // text-keys: zones.panel.rules.*
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get(key) + "##zones.rule." + bit, ref value, disabled: !value && !there, beside: i > 0)) // text-keys: zones.panel.rules.*
             { model.Rules = value ? model.Rules | bit : model.Rules & ~bit; c.Drop(); }
         }
         if (missing) CardRows.Note(ui, kit, model.Loading || !model.HasCatalogue ? ShaperLocale.Get("zones.panel.checking_rules") : ShaperLocale.Get("zones.panel.some_unavailable"));

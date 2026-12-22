@@ -40,6 +40,9 @@ internal sealed class CardTiles
     private float left, top, right, text;
     private int count;
 
+    /// <summary>How many pictures fill <paramref name="rows"/> rows of the grid begun last.</summary>
+    public int In(int rows) => rows * grid.Columns;
+
     public void Begin(UiDraw ui, UiKit k, int most = CardTileGrid.Most)
     {
         var c = ui.Cursor;
