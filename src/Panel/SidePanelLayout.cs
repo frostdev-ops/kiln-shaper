@@ -782,7 +782,7 @@ internal sealed class SidePanelLayout
                 for (int i = first; i < last; i++)
                 {
                     var box = new ShaperRect((i - first) * (w + space), y, w, h);
-                    boxes[i] = new(box, Lines(lines[i], box.X + w / 2, y + 4 * u + picture + 3 * u, small, measure, centre: true), "##side.blueprint." + i);
+                    boxes[i] = new(box, Lines(lines[i], box.X + w / 2, y + 4 * u + picture + 3 * u, small, measure, centre: true), ""); // (its id is its blueprint's: ShaperPanel)
                 }
                 y += h + space;
             }

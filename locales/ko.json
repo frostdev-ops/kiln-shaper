@@ -602,6 +602,7 @@
       "page": "{1}페이지 중 {0}페이지",
       "looking": "Crucible에서 찾는 중…",
       "reading": "설계도를 읽는 중…",
+      "file_changed": "이 PC에서 {0} 파일이 바뀌었습니다. 목록을 다시 읽으니 확인한 뒤 다시 시도하세요.",
       "tag_names": {
         "house": "집",
         "castle": "성",

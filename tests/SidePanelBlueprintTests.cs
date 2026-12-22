@@ -186,6 +186,49 @@ public sealed class SidePanelBlueprintTests : IDisposable
         Assert.Contains(ShaperLocale.Get("panel.blueprints.why.no_place"), said);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_replaced_or_deleted_since_the_panel_read_it_is_not_placed_under_its_old_name(bool replaced)
+    {
+        Save("a", "Mill"); Save("b", "Barn");
+        var said = new List<string>(); var bridge = new Bridge();
+        using var panel = Panel(new PanelSessionTests.Session(), bridge, said);
+        panel.SetSideTab(SideTab.Blueprints);
+        await StepUntil(panel, () => Names(panel).Length == 2);
+        int mill = Array.IndexOf(Names(panel), "Mill");
+        if (replaced) Save("a", "A whole castle"); else File.Delete(Path.Combine(root, "a.kschem"));
+
+        Assert.False(panel.SidePlace(mill));
+        Assert.Empty(bridge.Loaded);
+        Assert.Equal([ShaperLocale.Get("panel.blueprints.file_changed", "Mill")], said);
+        await StepUntil(panel, () => !Names(panel).Contains("Mill")); // the folder was read again by itself
+        Assert.Equal(replaced ? ["A whole castle", "Barn"] : ["Barn"], Names(panel).Order());
+        Assert.True(panel.SidePlace(0));
+        Assert.Equal([Names(panel)[0]], bridge.Loaded);
+    }
+
+    /// <summary>A click begins on a tile and ends on it: with the place in its id, one that began on Barn ended on Mill when a new
+    /// blueprint moved them on in between.</summary>
+    [Fact]
+    public async Task A_tile_s_id_goes_with_its_blueprint_when_the_tiles_move()
+    {
+        Save("a", "Mill"); Save("b", "Barn");
+        using var panel = Panel(new PanelSessionTests.Session(), new Bridge());
+        panel.SetSideTab(SideTab.Blueprints);
+        await StepUntil(panel, () => Names(panel).Length == 2);
+        Dictionary<string, string> Ids() => Names(panel).Zip(Field<string[]>(panel, "sideBlueprintIds")).ToDictionary(x => x.First, x => x.Second);
+        var before = Ids();
+        Save("c", "Tower"); File.SetLastWriteTimeUtc(Path.Combine(root, "c.kschem"), DateTime.UtcNow.AddHours(1));
+        panel.OpenJob("blueprints"); panel.Close();
+        await StepUntil(panel, () => Names(panel).Length == 3);
+        Assert.Equal("Tower", Names(panel)[0]);
+        var after = Ids();
+        Assert.Equal(before["Mill"], after["Mill"]);
+        Assert.Equal(before["Barn"], after["Barn"]);
+        Assert.Equal(3, after.Values.Distinct().Count());
+    }
+
     private static void ServerCopies(PanelSessionTests.Session session, string name)
     {
         var ask = session.Sent.Last(s => s.Op == "share.transfer" && s.Args.GetString("phase") == "list");

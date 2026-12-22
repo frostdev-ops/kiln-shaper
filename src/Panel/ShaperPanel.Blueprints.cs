@@ -1196,7 +1196,7 @@ public sealed partial class ShaperPanel
         {
             var action = list[i]; var b = layout.Action(i);
             string? why = BlueprintActionUnavailable(action, card, actions);
-            var tile = FeelDraw.Tile(k, "##blueprint.action." + i, b.X, b.Y, b.Right, b.Bottom, false, why is not null, Clock());
+            var tile = FeelDraw.Tile(k, "##blueprint.action." + action + card.Key, b.X, b.Y, b.Right, b.Bottom, false, why is not null, Clock());
             var item = tile.Item;
             bool cream = tile.Cream, clicked = tile.Clicked;
             // the first action is the one to take: a gold bar on its left, not the selected look
@@ -1303,6 +1303,14 @@ public sealed partial class ShaperPanel
         if (BlueprintActionUnavailable(action, card, actions) is { } why) { blueprintStatus = why; return; }
         blueprintStatus = "";
         blueprintConflict = null;
+        // the file goes out as it is now: never under the name and picture of the one it replaced
+        if (action is BlueprintAction.Place or BlueprintAction.Share or BlueprintAction.DataPack && card.Local is { } file && ChangedSinceRead(file))
+        {
+            ReadLibrary();
+            string changed = ShaperLocale.Get("panel.blueprints.file_changed", card.Name);
+            if (action == BlueprintAction.Place) PlaceFailed(changed); else blueprintStatus = changed;
+            return;
+        }
         var share = actions as SharePanelActions;
         switch (action)
         {
@@ -1393,6 +1401,14 @@ public sealed partial class ShaperPanel
                 blueprintStatus = ShaperLocale.Get("panel.blueprints.copied", copied);
                 break;
         }
+    }
+
+    /// <summary>A file of this PC that was replaced, edited or deleted since the library was read. No file is opened.</summary>
+    private static bool ChangedSinceRead(SchematicLibraryEntry entry)
+    {
+        var file = new FileInfo(entry.Path);
+        return file.Exists ? file.Length != entry.FileLength || file.LastWriteTimeUtc != entry.ModifiedUtc
+            : Path.GetDirectoryName(entry.Path) is { Length: > 0 } folder && Directory.Exists(folder);
     }
 
     /// <summary>This PC's copy of a Crucible blueprint, from what the last read of the library found. No file is hashed here (a

@@ -56,6 +56,8 @@ public sealed partial class ShaperPanel
     private int sideRecentSeen = -1;
     private BlueprintCard[] sideBlueprints = [];
     private string[] sideBlueprintNames = [];
+    /// <summary>Each tile's id is its blueprint's, not its place's: a click that began on one never ends on another that moved there.</summary>
+    private string[] sideBlueprintIds = [];
     private UiImage?[] sideBlueprintPictures = [];
     // why the brushes or the area tools are greyed out (their tip), and the mix the brush paints with: read on the tick
     private string? sideBrushWhy, sideAreaWhy;
@@ -370,6 +372,7 @@ public sealed partial class ShaperPanel
             RefreshOwnBlueprints();
         }
         sideBlueprints = blueprints.Mine.Take(SideBlueprintsMax).ToArray(); // again every second: a picture may have come
+        sideBlueprintIds = sideBlueprints.Select(c => "##side.blueprint." + c.Key).ToArray();
         bool same = sideBlueprints.Length == sideBlueprintNames.Length;
         for (int i = 0; same && i < sideBlueprints.Length; i++) same = sideBlueprints[i].Name == sideBlueprintNames[i];
         if (!same)
@@ -751,7 +754,7 @@ public sealed partial class ShaperPanel
         for (int i = 0; i < l.BlueprintTiles.Count && i < sideBlueprints.Length; i++)
         {
             var b = l.BlueprintTiles[i];
-            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now, unit: l.Unit);
+            var tile = FeelDraw.Tile(k, sideBlueprintIds[i], ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now, unit: l.Unit);
             float picture = b.Box.Width - 8 * l.Unit;
             if (i < sideBlueprintPictures.Length && sideBlueprintPictures[i] is { } image)
                 PanelLayout.Picture(k.Draw, k, image, ox + b.Box.X + 4 * l.Unit, oy + b.Box.Y + 4 * l.Unit, picture);
@@ -828,7 +831,7 @@ public sealed partial class ShaperPanel
         sideFocus = false;
         sideState = default;
         sideWasShown = false; // back in a world, it slides in again
-        sideBlueprints = []; sideBlueprintNames = []; sideBlueprintPictures = [];
+        sideBlueprints = []; sideBlueprintNames = []; sideBlueprintIds = []; sideBlueprintPictures = [];
         sideBlueprintsAsked = false; sideBlueprintsAt = SideNever;
         sideMaterialsFrom = null; sideBrushIcons = new UiImage?[6]; sideAreaIcons = new UiImage?[4]; sideTabIcon = null;
         sideLayout = null;
