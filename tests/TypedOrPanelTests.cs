@@ -1,4 +1,5 @@
 using Kiln;
+using KilnShaper.Adapters;
 using KilnShaper.CommandLine;
 using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
@@ -73,6 +74,7 @@ public sealed class TypedOrPanelTests
     [InlineData(false, "Right click moves the nearest point.")]
     public async Task Picking_a_curve(bool typed, string ends)
     {
+        CoreSelection.Register();
         var p = ShaperCommandLine.Parse(["curve"], "sel", false, out _)!;
         var r = await f.Pipe.Submit(new(ClipboardFixture.Player, "builder", FromCommand: typed), new(++id, p.Op, null, p.Args, p.Flags, 77));
         Assert.True(r.Ok, r.Text);
