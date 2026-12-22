@@ -126,6 +126,23 @@ public sealed class UploadTests
     public void The_server_asks_Kiln_which_areas_it_keeps() => With("shaper.admin", (server, _, _) =>
         Assert.True(server.Services.Kept.AsksKiln));
 
+    [Fact]
+    public void A_group_line_without_a_real_tier_is_in_the_log_once()
+    {
+        var settings = new ShaperServerSettings { Groups = ["vip=trusted", "guests=limted"] };
+        With("shaper.admin", (server, _, kiln) =>
+        {
+            IEnumerable<string> Lines() => kiln.DumpLogs().Split('\n').Where(l => l.Contains("under groups in", StringComparison.Ordinal));
+            server.SettingsChanged();
+            string line = Assert.Single(Lines());
+            Assert.Contains("guests=limted", line);
+            Assert.Contains("admin, trusted, builder or limited", line);
+            settings.Groups[1] = "guests";
+            server.SettingsChanged();
+            Assert.Equal(2, Lines().Count());
+        }, settings);
+    }
+
     private sealed class OtherShape
     {
         public string Chunks { get; set; } = "from a newer version";

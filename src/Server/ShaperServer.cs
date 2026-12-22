@@ -25,6 +25,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private readonly Dictionary<uint, ChunkJoiner> uploads = [];
     private readonly HashSet<uint> uploadsReported = [];
     private readonly Dictionary<uint, long> uploadedMs = []; // when a player's last part came
+    private string groupsReported = "";
     private readonly Dictionary<uint, long> owedNextMs = []; // when to look again for items owed to a player
     private readonly HashSet<string> commandNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CommandRegistration> commands = [];
@@ -120,6 +121,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         features = ShaperFeatures.StartServer(context, Services, (t, e) => context.Log.Warn($"Kiln Shaper: {t.Name} failed to start: {e.Message}"));
         context.Log.Info($"Kiln Shaper server: {found} actions, " + (stubs > 0 ? $"{stubs} still to come, " : "") + $"{features.Count} features.");
         bool chatAvailable = IsChatAvailable();
+        ReportGroups();
         int commandCount = (shRegistered ? 1 : 0) + doubledCount;
         bool doubledAvailable = chatAvailable && IsDoubledPrefixAvailable() && !doublePrefixUnavailable;
         context.Log.Info(FormatCommandLog(commandCount, doubledCount, chatAvailable, doubledAvailable, shRegistered));
@@ -533,9 +535,23 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     /// is. Every check reads the settings itself.</summary>
     public void SettingsChanged()
     {
+        ReportGroups();
         foreach (var player in Players.Available ? Players.All.Select(p => p.Entity).ToArray() : [])
             if (Pipeline.TryGetState(player, out var s) && s.Protocol != 0 && s.Welcomed != WelcomeNow(player, s.Protocol))
                 SendTo(player, Welcome(player, s.Protocol));
+    }
+
+    /// <summary>Tells the log which lines of the settings' <c>groups</c> name no tier, once per change: the owner would not
+    /// notice otherwise that a group got other limits than they wrote.</summary>
+    private void ReportGroups()
+    {
+        var unreadable = settings().UnreadableGroups();
+        string all = string.Join('\n', unreadable);
+        if (all == groupsReported) return;
+        groupsReported = all;
+        foreach (string line in unreadable)
+            context.Log.Warn($"Kiln Shaper: can't read \"{line}\" under groups in kiln-shaper-server.json. Write <group>=<tier>, " +
+                "with admin, trusted, builder or limited as the tier. Until then that group gets limited.");
     }
 
     /// <summary>The world is about to be saved: the kept-area list goes with it. Kiln stores mod data with the world file, so

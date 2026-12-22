@@ -327,4 +327,25 @@ public sealed class PipelineGateTests
         guard.Zones.Add(("The zone \"Spawn\"", new CellBox(40, 0, 0, 50, 50, 50)));
         Assert.Equal("The zone \"Spawn\" is protected: move the selection.", (await Send(Ada, "testfill")).Text);
     }
+
+    // ---- tiers ----
+
+    [Theory]
+    [InlineData("guests=limted", "limited")]
+    [InlineData("guests=", "limited")]
+    [InlineData("guests", "limited")]
+    [InlineData("guests limited", "limited")]
+    [InlineData("guests: trusted", "limited")]
+    [InlineData("Guests = Trusted", "trusted")]
+    [InlineData("guestsoft=limted", "builder")]
+    [InlineData("=limited", "builder")]
+    [InlineData("", "builder")]
+    public void A_group_line_that_cannot_be_read_gives_the_smallest_tier(string line, string tier)
+    {
+        settings.Groups = [line];
+        perms.Groups[Ada.Value] = ["guests"];
+        Assert.Equal(tier, pipe.Policy.GroupFor(Ada).Name);
+        string[] unreadable = line.Length > 0 && line != "Guests = Trusted" ? [line] : [];
+        Assert.Equal(unreadable, settings.UnreadableGroups());
+    }
 }
