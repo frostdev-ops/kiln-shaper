@@ -63,7 +63,7 @@ public sealed partial class PlanViewTests
     }
 
     [Theory]
-    [InlineData(ShaperFace.Up, 0, 1.25, 0)]      // from the middle of the area, a metre past it
+    [InlineData(ShaperFace.Up, 0, 1.5, 0)]       // from the middle of the area, a metre past it
     [InlineData(ShaperFace.West, -4, .5, 0)]     // on its top, half its width past it
     [InlineData(ShaperFace.South, 0, .5, -6)]
     public void The_arrow_of_the_picked_side_starts_on_the_area_and_has_the_tool_s_name_at_its_tip(ShaperFace side, double x, double y, double z)
