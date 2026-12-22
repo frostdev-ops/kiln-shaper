@@ -317,6 +317,28 @@ public sealed class SitePreviewWorkTests
     }
 
     [Fact]
+    public async Task Enter_says_that_a_place_is_still_loading_as_its_preview_does()
+    {
+        const string Kilns = "a prop's parts could not be followed", Wait = "Wait a moment or go closer", Never = "can't check every object";
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        Ground(f, 50, 50);
+        f.World.CoverageReason = Kilns;
+        foreach (var (search, said) in new[] { (Kilns + "; it may be not loaded yet", Wait), (Kilns, Never) })
+        {
+            f.Props.Unfinished = search;
+            foreach (bool offTick in new[] { true, false }) // a preview Kiln.Build plans, too
+            {
+                f.World.OffTickPlans = offTick;
+                Assert.Contains(said, (await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50))).Data!.GetString(SiteArgs.ResultRefusal));
+            }
+            var enter = await f.Run("paste", At(50, 30, 50));
+            Assert.False(enter.Ok);
+            Assert.Contains(said, enter.Text);
+        }
+    }
+
+    [Fact]
     public async Task A_building_too_big_for_one_step_with_its_supports_says_so()
     {
         // 160 x 96 x 260 cells grew to 160 x 101 x 260: "The server refused it here. Its log says why." (lab, 12-22)

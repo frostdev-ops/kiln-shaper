@@ -39,6 +39,8 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
     public bool SitePlacementAvailable { get; set; } = true;
     public bool CanRetainHistory { get; set; } = true;
     public bool IncompletePropCoverage { get; set; }
+    /// <summary>What Kiln's own site check says about that, when it isn't what the preview's search says.</summary>
+    public string? CoverageReason { get; set; }
     public CellBox? DeniedZone { get; set; }
     public List<CellBox> ProtectedBaseBoxes { get; } = [];
     public Action? BeforeApply { get; set; }
@@ -250,7 +252,7 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
         }
         if (IncompletePropCoverage || !overlap.Complete)
         {
-            extra.Add(new("Coverage", $"Prop coverage is incomplete. {overlap.Reason}"));
+            extra.Add(new("Coverage", $"Prop coverage is incomplete. {CoverageReason ?? overlap.Reason}"));
             return;
         }
         foreach (var prop in Props.Live.Values)

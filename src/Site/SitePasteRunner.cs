@@ -162,7 +162,8 @@ internal static class SitePasteRunner
 
         var authDiagnostics = new AuthDiagnostics();
         // A preview measures the objects round the site once, for everything it checks. Applying looks again each time.
-        var bodies = ctx.PreviewOnly && props is ISitePropBoundsProvider measures ? new SiteBodies(ctx.World, measures) : null;
+        var measured = props is ISitePropBoundsProvider measures ? new SiteBodies(ctx.World, measures) : null;
+        var bodies = ctx.PreviewOnly ? measured : null;
         bool paymentCharged = false;
         var options = new SchematicSiteOptions
         {
@@ -192,7 +193,7 @@ internal static class SitePasteRunner
         ctx.Cancel.ThrowIfCancellationRequested();
         evaluated ??= await siteWorld.PlanSiteAsync(schematic, at, options, ctx.Cancel);
         ctx.Cancel.ThrowIfCancellationRequested();
-        evaluated = InPlayersWords(ctx, evaluated, props, effectiveSite.MaxDepth, prepared.Unmeasured);
+        evaluated = InPlayersWords(ctx, evaluated, props, effectiveSite.MaxDepth, prepared.Unmeasured, measured);
 
         var materialCounts = MaterialCountsOf(evaluated.Plan);
         var costEval = MaterialCostGate.Evaluate(ctx, materialCounts, evaluated.Plan.Footprint);
@@ -297,7 +298,7 @@ internal static class SitePasteRunner
             if (applied.Applied.Count > 0 || applied.Unverified.Count > 0)
                 RecordKeptArea(ctx, evaluated.Plan);
             var code = RefusalCodeFor(applied.Conflict?.Code, authDiagnostics);
-            string reason = FormatApplyFailure(ctx, applied, applied.Conflict is { } why ? Words(ctx, evaluated.Plan, why, props, effectiveSite.MaxDepth, prepared.Unmeasured) : null) + refundNote;
+            string reason = FormatApplyFailure(ctx, applied, applied.Conflict is { } why ? Words(ctx, evaluated.Plan, why, props, effectiveSite.MaxDepth, prepared.Unmeasured, measured) : null) + refundNote;
             ShaperArgs? partialData = applied.JournalId != 0 || applied.Applied.Count > 0 || applied.Props.Count > 0 || applied.Unverified.Count > 0
                 ? new ShaperArgs()
                     .Set(SiteArgs.ResultMode, 1)
@@ -437,12 +438,15 @@ internal static class SitePasteRunner
     }
 
     /// <summary>The plan with every conflict said to the player: Kiln.Build's reasons are English notes for developers.</summary>
-    private static ShaperSitePlan InPlayersWords(OperationContext ctx, ShaperSitePlan evaluated, IPropWorld props, int maxDepth, string? unmeasured) =>
+    private static ShaperSitePlan InPlayersWords(OperationContext ctx, ShaperSitePlan evaluated, IPropWorld props, int maxDepth, string? unmeasured,
+        SiteBodies? measured) =>
         evaluated.AllConflicts.Count == 0 ? evaluated
-            : evaluated with { Said = evaluated.AllConflicts.Select(c => c with { Reason = Words(ctx, evaluated.Plan, c, props, maxDepth, unmeasured) }).ToArray() };
+            : evaluated with { Said = evaluated.AllConflicts.Select(c => c with { Reason = Words(ctx, evaluated.Plan, c, props, maxDepth, unmeasured, measured) }).ToArray() };
 
-    private static string Words(OperationContext ctx, SchematicSitePlan plan, SiteConflict conflict, IPropWorld props, int maxDepth, string? unmeasured)
+    private static string Words(OperationContext ctx, SchematicSitePlan plan, SiteConflict conflict, IPropWorld props, int maxDepth, string? unmeasured,
+        SiteBodies? measured)
     {
+        static bool Unloaded(string? reason) => reason?.Contains("not loaded", StringComparison.Ordinal) == true;
         string Say(string key, params object?[] values) => ShaperLocale.In(ctx.Language, "site.conflict." + key, values); // text-keys: site.conflict.*
         var at = conflict.Cell ?? plan.Box.Min;
         switch (conflict.Code)
@@ -459,8 +463,10 @@ internal static class SitePasteRunner
                 return ShaperLocale.In(ctx.Language, "errors.too_many_cells", plan.Writes.Count, ctx.Grant.MaxCells);
             case "PropBounds" when !string.IsNullOrEmpty(unmeasured): return Say("object_size", unmeasured) + AreaObjects.LeaveOutLine(ctx);
             case "PropBounds": return Say("coverage") + AreaObjects.LeaveOutLine(ctx);
-            // Kiln names "a streaming cell of the box" that "is not loaded"; else an object standing there has no size it can read.
-            case "Coverage": return Say(conflict.Reason.Contains("not loaded", StringComparison.Ordinal) ? "unloaded" : "unchecked");
+            // Kiln names "a streaming cell of the box" that "is not loaded"; else an object standing there has no size it can read. Only
+            // the preview's search knows that it may just be loading, so what Kiln.Build refuses is looked up there too.
+            case "Coverage":
+                return Say(Unloaded(conflict.Reason) || !plan.Footprint.IsEmpty && Unloaded(measured?.Round(plan).Reason) ? "unloaded" : "unchecked");
             case "Outside": return Say("outside");
             case "Unloaded": return Say("unloaded");
             case "Protected": return Say("protected");
