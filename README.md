@@ -312,7 +312,8 @@ the wall** empties the space under it, so an arch set into a wall makes a doorwa
 
 ### Brushes and materials
 
-Pick **Ground → Brushes** on the ring, choose a brush, and hold left click on the ground. (With its card open, press
+Pick **Ground → Brushes** on the ring, choose a brush, and hold left click on the ground. The circle lies on the slope or
+wall you aim at, and the brush reaches what is inside it. (With its card open, press
 <kbd>G</kbd> first.) One held stroke is one undo step. `//brush`, or **Get it as a Shaper Brush** on the card, gives you a
 **Shaper Brush**, which paints outside Shaper mode too.
 

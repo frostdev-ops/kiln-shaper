@@ -147,7 +147,7 @@ public sealed class HeldBrushTests : IDisposable
     [Theory]
     [InlineData("add")]
     [InlineData("dig")]
-    [InlineData("smooth")]
+    [InlineData("paint")]
     public async Task A_brush_preview_on_a_wall_says_it_faces_sideways(string kind)
     {
         var (pipe, world, _) = Server();
@@ -156,8 +156,8 @@ public sealed class HeldBrushTests : IDisposable
         for (int x = 4; x <= 14; x++)
         for (int y = -11; y <= 11; y++)
         for (int z = -11; z <= 11; z++)
-            world.Cells[new(x, y, z)] = Voxel.Of(5, (byte)(kind == "smooth" && x == 4 && (y + z & 1) == 0 ? 200 : 255));
-        var args = new BrushPreset(kind, 5, 1, "none", Pattern: "5").Write(new ShaperArgs())
+            world.Cells[new(x, y, z)] = Voxel.Of(5, 255);
+        var args = new BrushPreset(kind, 5, 1, "none", Pattern: "7").Write(new ShaperArgs())
             .Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(-1, .25, .25), Vector3.UnitX)).Set(BrushAim.StrokeKey, 3);
         var r = await pipe.Submit(new ShaperCaller(new EntityId(5), "p"), new ShaperRequest(1, "brush", null, args, RequestFlags.Preview, 7));
         Assert.True(r.Ok, r.Text);

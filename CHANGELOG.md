@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.1 — Brushes lie on slopes and walls
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- A brush's circle lies on what you aim at: tilted on a slope, upright on a wall, upside down on a ceiling. What is inside it is what the brush reaches. Before, it always stayed level.
+- A big brush follows the ground around it and doesn't tip over every bump. Far away, the circle turns as soon as your aim rests.
+- In Plan View the circle stays level, as you look from above.
+
 ## 1.8.0 — Easier tools, safer bases
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
