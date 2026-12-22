@@ -94,10 +94,13 @@ internal sealed class KilnGuardSource : IGuardSource
     public IReadOnlyList<PropGeometry> Overlapping(CellBox box)
     {
         if (!Build.Available) throw Off();
-        // The far corner a hair inside the box, so a body that only touches the box's outer face doesn't count.
         var far = Build.CornerOf(box.End);
-        return Build.PropsOverlapping(Build.CornerOf(box.Min), new(far.X - 1e-3, far.Y - 1e-3, far.Z - 1e-3), PropExtent.Collider, PropFilter.All).Matches;
+        return Build.PropsOverlapping(Build.CornerOf(box.Min), new(far.X - Hair, far.Y - Hair, far.Z - Hair), PropExtent.Collider, PropFilter.All).Matches;
     }
+
+    /// <summary>The far corner sits this far inside the box, in metres, so a body that only touches the box's outer face doesn't
+    /// count.</summary>
+    internal const double Hair = 1e-3;
 
     public bool MeasuresBodies => Capabilities.Is("build.prop_collider_bounds");
 

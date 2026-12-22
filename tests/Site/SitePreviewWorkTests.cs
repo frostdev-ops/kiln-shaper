@@ -84,6 +84,60 @@ public sealed class SitePreviewWorkTests
         Assert.False(blocked.Data.Has("preview.token"));
     }
 
+    /// <summary>The guard as on a server: it and the site look at the same objects, and each question to Kiln counts.</summary>
+    private sealed class SameWorld(SitePropsBackendFake props) : IGuardSource
+    {
+        public bool Available => true;
+        public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player) => [];
+        public IEnumerable<EntityId> Altars => [];
+        public IReadOnlyList<PlacedProp> Props(CellBox box) => props.Query(box);
+        public bool FindsBodies => true;
+        public IReadOnlyList<PropGeometry> Overlapping(CellBox box) => props.OverlapsCollider(CornerOf(box.Min), CornerOf(box.End)).Matches;
+        public bool MeasuresBodies => true;
+        public WorldAabb? Body(EntityId entity) => props.MeasureCollider(entity);
+        public InventoryContents? Contents(EntityId entity) => null;
+        public Func<Guid, string>? FamilyOf => null;
+        public WorldPosition CornerOf(CellPos c) => new(c.X * .5, c.Y * .5, c.Z * .5);
+        public IReadOnlyList<ProtectionZone> Zones => [];
+        public ProtectionZone? DeniedAt(EntityId player, WorldPosition at) => null;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_check_for_protected_objects_uses_the_same_answer(bool offTick)
+    {
+        var f = new SiteFixture(guard: props => new KilnWorldGuard(new SameWorld(props)));
+        await f.CopyCottageWithYardApron();
+        Ground(f, 50, 50);
+        f.World.OffTickPlans = offTick;
+        // Kiln.Build's own planner asks once itself.
+        int planner = offTick ? 0 : 1, before = f.Props.OverlapCalls;
+        var clear = await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50));
+        Assert.Equal(1, clear.Data!.GetInt(SiteArgs.ResultOk));
+        Assert.Equal(before + 1 + planner, f.Props.OverlapCalls);
+
+        // An altar that stands beside the site and reaches into it.
+        var id = new EntityId(78);
+        f.Props.Live[id] = SitePropsBackendFake.MakeProp(id, SitePropsBackendFake.ChairGuid, "Prop_FlameAltar", new(29, 15, 26.25));
+        f.Props.Colliders[id] = new WorldAabb(new(26, 15, 26), new(30, 15.5, 26.5));
+        before = f.Props.OverlapCalls;
+        var blocked = await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50));
+        Assert.Contains("Flame Altar", blocked.Data!.GetString(SiteArgs.ResultRefusal));
+        Assert.Equal(1, blocked.Data.GetInt(SiteArgs.ResultBlocked));
+        Assert.InRange(f.Props.OverlapCalls - before, 1, 1 + planner);
+        Assert.Equal(0, f.Props.MeasureCalls);
+
+        // Applying looks at the world as it is then, whatever the preview saw.
+        f.Props.Live.Remove(id); f.Props.Colliders.Remove(id, out var body);
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50));
+        f.Props.Live[id] = SitePropsBackendFake.MakeProp(id, SitePropsBackendFake.ChairGuid, "Prop_FlameAltar", new(29, 15, 26.25));
+        f.Props.Colliders[id] = body!;
+        var applied = await f.Run("paste", [.. At(50, 30, 50), $"preview.token={preview.Data!.GetString("preview.token")}"]);
+        Assert.False(applied.Ok);
+        Assert.Contains("Flame Altar", applied.Text);
+    }
+
     [Fact]
     public async Task A_preview_near_a_protected_place_or_with_direct_reads_off_is_still_answered_by_Kiln()
     {

@@ -39,11 +39,11 @@ public sealed class SitePlacementTests
         public RequestPipeline Pipe { get; }
         private uint reqId;
 
-        public SiteFixture(IMaterialBank? bank = null)
+        public SiteFixture(IMaterialBank? bank = null, Func<SitePropsBackendFake, IWorldGuard>? guard = null)
         {
             World = new FakeSiteWorld(Props);
             var registry = new OperationRegistry();
-            Services = new ShaperServices(World, Guard, Locator, () => Settings, registry)
+            Services = new ShaperServices(World, guard?.Invoke(Props) ?? Guard, Locator, () => Settings, registry)
             {
                 Materials = bank ?? UnavailableMaterialBank.Instance,
             };

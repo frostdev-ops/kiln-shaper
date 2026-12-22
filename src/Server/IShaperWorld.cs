@@ -328,6 +328,11 @@ public interface IWorldGuard
     /// reach test then takes a usual size around the object's position. Defaults to the full check.</summary>
     IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language) => ProtectedIn(box, language);
 
+    /// <summary><see cref="ProtectedIn(CellBox, string?)"/> for a caller that has the bodies already: <paramref name="bodies"/>
+    /// are the objects whose body meets a box that holds this one, measured in the same request, so they aren't measured again
+    /// (a site preview asks up to three times a second). Null: not known. Defaults to the full check.</summary>
+    IReadOnlyList<GuardedObject> ProtectedIn(CellBox box, string? language, IReadOnlyList<PropGeometry>? bodies) => ProtectedIn(box, language);
+
     /// <summary>The protected zone (Shaper's Zones card, or any mod's <c>Gameplay.Protect</c>) that stops
     /// <paramref name="player"/> from building or changing ground somewhere in <paramref name="box"/>, as its name for players
     /// in <paramref name="language"/>, or null. <paramref name="reach"/>: the cells a shaped edit really reaches. Cheap with no

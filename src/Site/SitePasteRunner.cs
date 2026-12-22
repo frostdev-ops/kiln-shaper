@@ -161,6 +161,8 @@ internal static class SitePasteRunner
         };
 
         var authDiagnostics = new AuthDiagnostics();
+        // A preview measures the objects round the site once, for everything it checks. Applying looks again each time.
+        var bodies = ctx.PreviewOnly && props is ISitePropBoundsProvider measures ? new SiteBodies(ctx.World, measures) : null;
         bool paymentCharged = false;
         var options = new SchematicSiteOptions
         {
@@ -179,14 +181,14 @@ internal static class SitePasteRunner
             InBases = ctx.Services is not null && (ctx.Grant.Admin || ctx.Grant.Bases),
             Actor = ctx.Caller.Player,
             PolicyId = PolicyId,
-            Authorize = plan => AuthorizePlan(ctx, plan, props, authDiagnostics, checkStock: !paymentCharged),
+            Authorize = plan => AuthorizePlan(ctx, plan, props, bodies, authDiagnostics, checkStock: !paymentCharged),
         };
 
         // A preview is planned off the tick, up to three times a second while the player aims. Applying, and a preview that
         // plan can't answer for sure, asks Kiln.Build.
         ShaperSitePlan? evaluated = null;
         InTheWay? inTheWay = null;
-        if (ctx.PreviewOnly) (evaluated, inTheWay) = await PlanPreviewAsync(ctx, siteWorld, schematic, at, options, props);
+        if (ctx.PreviewOnly) (evaluated, inTheWay) = await PlanPreviewAsync(ctx, siteWorld, schematic, at, options, props, bodies);
         ctx.Cancel.ThrowIfCancellationRequested();
         evaluated ??= await siteWorld.PlanSiteAsync(schematic, at, options, ctx.Cancel);
         ctx.Cancel.ThrowIfCancellationRequested();
@@ -197,7 +199,7 @@ internal static class SitePasteRunner
 
         if (ctx.PreviewOnly)
         {
-            inTheWay ??= await FindInTheWayAsync(ctx, evaluated.Plan, props);
+            inTheWay ??= await FindInTheWayAsync(ctx, evaluated.Plan, props, bodies);
             return await BuildPreviewOutcomeAsync(ctx, opId, evaluated, effectiveSite.MaxDepth, materialCounts, costEval, props, inTheWay, authDiagnostics, sourceRevision, propNote);
         }
 
@@ -389,9 +391,9 @@ internal static class SitePasteRunner
     /// only <see cref="IShaperSiteWorld.PlanSiteAsync"/> can answer (part of the area isn't loaded, a zone or a protected place
     /// may be in reach, an object's body isn't known). Applying always asks Kiln.Build again.</summary>
     private static async Task<(ShaperSitePlan? Plan, InTheWay? InTheWay)> PlanPreviewAsync(OperationContext ctx, IShaperSiteWorld siteWorld,
-        Schematic schematic, CellPos at, SchematicSiteOptions options, IPropWorld props)
+        Schematic schematic, CellPos at, SchematicSiteOptions options, IPropWorld props, SiteBodies? bodies)
     {
-        if (props is not ISitePropBoundsProvider || siteWorld.SiteGrid is not { } grid ||
+        if (bodies is null || siteWorld.SiteGrid is not { } grid ||
             siteWorld.SiteReach(schematic, at, options) is not { IsEmpty: false } reach) return default;
         Voxel[] cells;
         try { cells = await CellIo.ReadAsync(ctx, reach); }
@@ -404,7 +406,7 @@ internal static class SitePasteRunner
         if (!plan.Ok) return plan.Conflicts.Any(c => c.Code is "Unloaded" or "Grid") ? default : (new(plan, [], ServerBound: false), null);
         if (options.Authorize?.Invoke(plan) is { } denied) return (new(plan, [new("Denied", denied)], ServerBound: false), null);
         if (!siteWorld.SiteLooksClear(plan) || ctx.Services is { Settings.HistoryCells: var kept } && kept < plan.Bounds.Count) return default;
-        var inTheWay = await FindInTheWayAsync(ctx, plan, props);
+        var inTheWay = await FindInTheWayAsync(ctx, plan, props, bodies);
         if (!inTheWay.Certain) return (null, inTheWay);
         return inTheWay.Objects.Count == 0
             ? (new(plan, [], ServerBound: true), inTheWay)
@@ -453,19 +455,36 @@ internal static class SitePasteRunner
     private static string ObjectAt(OperationContext ctx, IPropWorld props, PlacedProp prop, CellPos cell) =>
         ShaperLocale.In(ctx.Language, "site.preview.prop_at_cell", props.NameOf(prop), cell.X, cell.Y, cell.Z);
 
+    /// <summary>The objects whose body reaches a site or the room its objects take, asked once for one preview: Kiln reads the
+    /// shapes of every loaded object for each question. Tick thread.</summary>
+    private sealed class SiteBodies(IShaperWorld world, ISitePropBoundsProvider provider)
+    {
+        private (WorldPosition Min, WorldPosition Max, PropOverlap Found)? asked;
+
+        public PropOverlap Round(SchematicSitePlan plan)
+        {
+            var min = world.CornerOf(plan.Footprint.Min);
+            var max = world.CornerOf(plan.Footprint.End);
+            foreach (var p in plan.Props)
+            {
+                min = new(Math.Min(min.X, p.Bounds.Min.X), Math.Min(min.Y, p.Bounds.Min.Y), Math.Min(min.Z, p.Bounds.Min.Z));
+                max = new(Math.Max(max.X, p.Bounds.Max.X), Math.Max(max.Y, p.Bounds.Max.Y), Math.Max(max.Z, p.Bounds.Max.Z));
+            }
+            if (asked is not { } known || known.Min != min || known.Max != max) asked = known = (min, max, provider.OverlapsCollider(min, max));
+            return known.Found;
+        }
+
+        /// <summary>The same for the check for protected objects, or null when Kiln couldn't look (it then measures on its own).</summary>
+        public IReadOnlyList<Kiln.PropGeometry>? Known(SchematicSitePlan plan) =>
+            Round(plan) is { } found && (found.Complete || found.Scanned > 0) ? found.Matches : null;
+    }
+
     /// <summary>The objects whose bodies reach the cells or objects of <paramref name="plan"/>: one question to the world, the
     /// comparing off the tick.</summary>
-    private static async Task<InTheWay> FindInTheWayAsync(OperationContext ctx, SchematicSitePlan plan, IPropWorld props)
+    private static async Task<InTheWay> FindInTheWayAsync(OperationContext ctx, SchematicSitePlan plan, IPropWorld props, SiteBodies? measured)
     {
-        if (props is not ISitePropBoundsProvider provider || plan.Footprint.IsEmpty) return new([], Certain: false);
-        var min = ctx.World.CornerOf(plan.Footprint.Min);
-        var max = ctx.World.CornerOf(plan.Footprint.End);
-        foreach (var p in plan.Props)
-        {
-            min = new(Math.Min(min.X, p.Bounds.Min.X), Math.Min(min.Y, p.Bounds.Min.Y), Math.Min(min.Z, p.Bounds.Min.Z));
-            max = new(Math.Max(max.X, p.Bounds.Max.X), Math.Max(max.Y, p.Bounds.Max.Y), Math.Max(max.Z, p.Bounds.Max.Z));
-        }
-        var overlap = provider.OverlapsCollider(min, max);
+        if (measured is null || plan.Footprint.IsEmpty) return new([], Certain: false);
+        var overlap = measured.Round(plan);
         bool certain = overlap.Complete;
         var seen = new HashSet<uint>();
         var bodies = new List<(PlacedProp Prop, WorldAabb Body)>();
@@ -716,7 +735,7 @@ internal static class SitePasteRunner
         return new(origin.X + lo.X, origin.Y + lo.Y, origin.Z + lo.Z, origin.X + hi.X, origin.Y + hi.Y, origin.Z + hi.Z);
     }
 
-    private static string? AuthorizePlan(OperationContext ctx, SchematicSitePlan plan, IPropWorld props, AuthDiagnostics diag, bool checkStock)
+    private static string? AuthorizePlan(OperationContext ctx, SchematicSitePlan plan, IPropWorld props, SiteBodies? bodies, AuthDiagnostics diag, bool checkStock)
     {
         if (ctx.Grant.MaxCells > 0 && plan.Writes.Count > ctx.Grant.MaxCells)
         {
@@ -762,7 +781,7 @@ internal static class SitePasteRunner
                     diag.Code = RefusalCode.Protected;
                     return ShaperLocale.In(ctx.Language, ctx.Grant.Admin ? "errors.protected.in_the_way_admin" : "errors.protected.in_the_way", zone); // text-keys: errors.protected.in_the_way*
                 }
-                var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language);
+                var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language, bodies?.Known(plan));
                 if (guarded.Count > 0)
                 {
                     diag.GuardedObjects.AddRange(guarded);
