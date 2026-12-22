@@ -10,11 +10,14 @@ kiln=$1 out=$2 scenes=${3:-}
 lib=$(bash "$here/build-shim.sh" "$kiln" "${SHAPER_SCREEN_BUILD:-$out/build}" | tail -1)
 cd "$root"
 dotnet build tests/KilnShaper.Tests.csproj -c Release -v quiet -nologo -clp:ErrorsOnly
-rc=0
+rc=0 drawing=()
+# the two screens beside each other: each is a process with its own files
 for screen in "1920x1080 100" "1280x720 140"; do
   read -r size text <<<"$screen"
   SHAPER_SCREEN_PICTURES=$out SHAPER_SCREEN_LIB=$lib SHAPER_SCREEN_SIZE=$size SHAPER_SCREEN_TEXT=$text SHAPER_SCREEN_SCENES=$scenes \
-    dotnet test tests/KilnShaper.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~ScreenPicturesTests" || rc=$?
+    dotnet test tests/KilnShaper.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~ScreenPicturesTests" &
+  drawing+=($!)
 done
+for one in "${drawing[@]}"; do wait "$one" || rc=$?; done
 python3 -I "$here/captions.py" "$out"
 exit $rc

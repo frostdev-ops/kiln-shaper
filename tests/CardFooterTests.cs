@@ -675,23 +675,6 @@ public sealed class CardFooterTests : IDisposable
     }
 
     [Fact]
-    public void The_footer_is_laid_out_again_when_the_Text_size_or_Kiln_s_look_changes()
-    {
-        var session = new PanelSessionTests.Session();
-        var said = new List<string>();
-        using var p = Panel(session, said);
-        Assert.True(p.OpenJob("fill"));
-        var font = new Font();
-        var first = p.FooterLayout(440, 1, 1, font, tokens: 1);
-        Assert.Same(first, p.FooterLayout(440, 1, 1, font, tokens: 1));
-        var bigger = p.FooterLayout(440, 1, 1.4f, font, tokens: 1);
-        Assert.NotSame(first, bigger);
-        Assert.True(bigger.Height > first.Height);
-        // another look or theme: its words may be wider
-        Assert.NotSame(bigger, p.FooterLayout(440, 1, 1.4f, font, tokens: 2));
-    }
-
-    [Fact]
     public void An_option_that_goes_with_the_next_change_is_named_on_every_card_it_applies_to()
     {
         var session = new PanelSessionTests.Session();
@@ -736,6 +719,23 @@ public sealed class CardFooterTests : IDisposable
         Assert.False(body.Bar);
         body.Drawn(332, 336);
         Assert.False(body.Bar);
+    }
+
+    [Fact]
+    public void The_footer_is_laid_out_again_when_the_Text_size_or_Kiln_s_look_changes()
+    {
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        using var p = Panel(session, said);
+        Assert.True(p.OpenJob("fill"));
+        var font = new Font();
+        var first = p.FooterLayout(440, 1, 1, font, tokens: 1);
+        Assert.Same(first, p.FooterLayout(440, 1, 1, font, tokens: 1));
+        var bigger = p.FooterLayout(440, 1, 1.4f, font, tokens: 1);
+        Assert.NotSame(first, bigger);
+        Assert.True(bigger.Height > first.Height);
+        // another look or theme: its words may be wider
+        Assert.NotSame(bigger, p.FooterLayout(440, 1, 1.4f, font, tokens: 2));
     }
 
     [Fact]

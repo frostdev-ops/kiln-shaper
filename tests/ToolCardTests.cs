@@ -467,6 +467,26 @@ public sealed class ToolCardTests
     }
 
     [Fact]
+    public void An_undo_brings_back_the_preview_it_put_aside()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.Choose("fill", "fill.walls"));
+        var preview = r.Rest();
+        r.Session.Answer(preview.Id, data: new ShaperArgs().Set("cells", 16)); r.Session.Surface(preview.Id, 1); r.Panel.Tick();
+        Assert.True(r.Panel.StepHistory("undo"));
+        Assert.False(r.Panel.HasPreview); // it showed the world as it was before
+        r.Session.AnswerAs(r.Session.Sent[^1].Id, "undo", 0, "Undone: Fill."); r.Panel.Tick();
+        var again = r.Rest();
+        Assert.Equal("walls", again.Op);
+        Assert.True(again.Flags.HasFlag(RequestFlags.Preview));
+        // without one on screen nothing is previewed
+        r.Panel.Back(); r.Panel.Tick();
+        Assert.True(r.Panel.StepHistory("undo"));
+        r.Session.AnswerAs(r.Session.Sent[^1].Id, "undo", 0, "Undone: Fill."); r.Panel.Tick();
+        Assert.NotEqual("walls", r.Rest().Op);
+    }
+
+    [Fact]
     public void Enter_and_a_click_say_that_the_last_change_still_runs()
     {
         using var r = new Rig();
@@ -554,26 +574,6 @@ public sealed class ToolCardTests
         Assert.InRange(most, 100, 10_000);
         r.Session.Grant = r.Session.Grant with { MaxCells = 20_000 };
         Assert.True(r.Panel.PathLimit(null) > 1.9 * most);
-    }
-
-    [Fact]
-    public void An_undo_brings_back_the_preview_it_put_aside()
-    {
-        using var r = new Rig();
-        Assert.True(r.Panel.Choose("fill", "fill.walls"));
-        var preview = r.Rest();
-        r.Session.Answer(preview.Id, data: new ShaperArgs().Set("cells", 16)); r.Session.Surface(preview.Id, 1); r.Panel.Tick();
-        Assert.True(r.Panel.StepHistory("undo"));
-        Assert.False(r.Panel.HasPreview); // it showed the world as it was before
-        r.Session.AnswerAs(r.Session.Sent[^1].Id, "undo", 0, "Undone: Fill."); r.Panel.Tick();
-        var again = r.Rest();
-        Assert.Equal("walls", again.Op);
-        Assert.True(again.Flags.HasFlag(RequestFlags.Preview));
-        // without one on screen nothing is previewed
-        r.Panel.Back(); r.Panel.Tick();
-        Assert.True(r.Panel.StepHistory("undo"));
-        r.Session.AnswerAs(r.Session.Sent[^1].Id, "undo", 0, "Undone: Fill."); r.Panel.Tick();
-        Assert.NotEqual("walls", r.Rest().Op);
     }
 
     [Fact]
