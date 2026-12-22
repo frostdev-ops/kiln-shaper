@@ -25,7 +25,8 @@ internal readonly record struct AimFrame(long Now, ShaperGrid Grid, ShaperTarget
 
 /// <summary>Draws what the player is aiming with in the world (brush footprint, corner ghost, aimed ghost, aim dot,
 /// eyedropper) and the crosshair ring, with time-based motion. Render thread only: all its state is its own.</summary>
-internal sealed class AimDrawer
+/// <param name="ground">Lays the brush's rings on the ground itself, where the game can; its owner ends its frames. Null: circles.</param>
+internal sealed class AimDrawer(GroundRings? ground = null)
 {
     private readonly EasedNumber ringRadius = new(), crossRadius = new(), sphereRadius = new();
     private readonly EasedBox brushCentre = new(), aimedGhost = new(), cornerGhost = new();
@@ -97,19 +98,28 @@ internal sealed class AimDrawer
         share = Math.Min(1, share + .25f * dab);
         var colour = TargetLook.Fade(b.Colour, share);
         float thick = (f.Stroke ? TargetLook.BrushRingStroke : TargetLook.BrushRing) + 1.2f * dab;
-        int segments = BrushFootprint.Segments(r);
-        if (onSurface) w.Circle(c, facing, r, colour, thick, segments);
-        else Dashed(w, c, r, colour, thick);
+        Span<GroundRing> rings = stackalloc GroundRing[3];
+        int count = 0;
+        rings[count++] = new(r, colour, thick);
         double core = r * b.Core;
         if (core >= g.CellSize / 4)
         {
             float inner = TargetLook.InnerAlphaMin + (TargetLook.InnerAlphaMax - TargetLook.InnerAlphaMin) * (float)b.Strength;
-            w.Circle(c, facing, core, TargetLook.Fade(colour, inner), TargetLook.BrushInner, segments);
+            rings[count++] = new(core, TargetLook.Fade(colour, inner), TargetLook.BrushInner);
         }
         float ripple = ShaperUiMotion.Since(now, f.DabAt, TargetLook.DabPulseMs);
         if (f.DabAt > 0 && ripple < 1)
-            w.Circle(c, facing, r * (TargetLook.DabPulseFrom + (TargetLook.DabPulseTo - TargetLook.DabPulseFrom) * ripple),
-                TargetLook.Fade(colour, 1 - ripple), 1.5f, segments);
+            rings[count++] = new(r * (TargetLook.DabPulseFrom + (TargetLook.DabPulseTo - TargetLook.DabPulseFrom) * ripple),
+                TargetLook.Fade(colour, 1 - ripple), 1.5f);
+        rings = rings[..count];
+        // A lifted brush floats, so its ring does too; without ground in reach there is nothing to lie on.
+        bool laid = onSurface && b.Lift == 0 && ground?.Show(c, rings) == true;
+        if (!laid)
+        {
+            int segments = BrushFootprint.Segments(r);
+            if (!onSurface) Dashed(w, c, r, colour, thick);
+            foreach (var ring in onSurface ? rings : rings[1..]) w.Circle(c, facing, ring.Radius, ring.Colour, ring.Width, segments);
+        }
         w.Marker(c, colour, TargetLook.BrushDot + 2 * dab, MarkerShape.Diamond);
         if (b.Lift != 0 && onSurface)
         {

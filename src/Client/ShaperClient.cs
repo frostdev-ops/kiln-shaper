@@ -77,7 +77,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private volatile bool aimSampling, aimStroke;
     private long lastDabAt, lastPressAt, lastClickRefusedAt, aimedRefusedAt, reasonAt;
     private volatile string? reasonText;
-    private readonly KilnShaper.Preview.AimDrawer aimDrawer = new();
+    private readonly KilnShaper.Preview.GroundRings groundRings;
+    private readonly KilnShaper.Preview.AimDrawer aimDrawer;
     private KilnShaper.Preview.BrushHologram? hologram;
     /// <summary>Optional target source override (plan view #35 or tests). When active, it owns targeting instead of the crosshair.</summary>
     internal IShaperTargetSource? TargetSource { get; set; }
@@ -184,6 +185,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         this.transport = transport;
         this.settings = settings;
         airDistance = airDistanceSetting = settings.Value.AirDistance;
+        groundRings = new(new KilnShaper.Preview.KilnRingBackend(), warn: Warn);
+        aimDrawer = new(groundRings);
         textSizeSource = () => this.settings.Value.TextSize;
         ShaperTextScale.Use(textSizeSource); // Shaper's own Text size (Settings card), read each time Shaper draws text
         clicks = new ShaperClickRouter(ArmedTool, Corner, Toast);
@@ -1478,6 +1481,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// clicks, however it was armed.</summary>
     public void OnFrame(RenderFrameEvent e)
     {
+        try { DrawFrame(e); }
+        finally { groundRings.EndFrame(); } // also when nothing was drawn: Kiln would keep the last rings on screen
+    }
+
+    private void DrawFrame(RenderFrameEvent e)
+    {
         playHudShown = e.PlayHudShown;
         if (e.PlayHudShown) Volatile.Write(ref playHudSeenAt, Environment.TickCount64);
         // Shaper's hint row (wand, mode, items): the play HUD only, and only while the player shows Shaper's line.
@@ -1697,6 +1706,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         try { panel?.Dispose(); }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to close", e); }
         panel = null;
+        groundRings.Dispose();
         Shortcuts.Dispose();
         modeKey?.Dispose();
         modeKey = null;
