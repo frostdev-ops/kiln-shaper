@@ -677,10 +677,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private ShaperFace? tallerFrom; // the way the player looked when they marked an area one cell high
     private bool cornerSent;        // the next area comes from a corner click, not from the wheel
 
-    private void NoteFlatArea(ShaperSelectionState s)
+    private volatile System.Runtime.CompilerServices.StrongBox<int>? markedRow;
+    public int? MarkedRow => markedRow?.Value;
+
+    private void NoteArea(ShaperSelectionState s)
     {
         bool corner = cornerSent;
         cornerSent = false;
+        int? row = MarkedRows.After(MarkedRow, selection, s, corner);
+        if (row != MarkedRow) markedRow = row is { } at ? new(at) : null;
         if (s.Selection is not { } now) tallerFrom = null;
         else if (corner || selection.Selection is not { } was || was.Polygon.Count != now.Polygon.Count)
             tallerFrom = now.Bounds.SizeY == 1 ? MainDirection(PlayLook()) : null;
@@ -737,6 +742,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         grant = ShaperGrant.None;
         selection = Empty;
         tallerFrom = null;
+        markedRow = null;
         copy = null;
         temporarySet = false;
         previews.Clear();
@@ -803,7 +809,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (s.Revision < selection.Revision && selection.Revision - s.Revision < 1_000_000) return;
         // A new selection drops a staged hotkey preview (it was for the old area).
         if (s.Revision != selection.Revision) staged.Drop();
-        NoteFlatArea(s);
+        NoteArea(s);
         selection = s;
         SelectionChanged?.Invoke(s);
     }
@@ -1687,6 +1693,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             client.NextEscape(out _) is EscapeStep.CancelSample or EscapeStep.StopChange or EscapeStep.BackToTool or EscapeStep.Disarm or EscapeStep.DropPreview or EscapeStep.ClosePanel;
 
         public bool DrivesOwnHeldRepeat => true;
+
+        public bool OnPreview => client.hand is { Aim: HandAim.OnPreview };
+
+        public ShaperFace? WheelSide => client.hand?.WheelSide;
 
         public IShaperTool? ArmedTool => client.ArmedTool();
 

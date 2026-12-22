@@ -47,7 +47,7 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
     private const double NativeReach = 65536;
 
     // One colour's faces and their batch. The render thread alone uses what isn't readonly.
-    private sealed class Layer(PreviewKind kind, WorldFace[] faces, ulong mark, WorldPosition origin, WorldPosition grid, double cellSize,
+    private sealed class Layer(PreviewKind kind, WorldFace[] faces, IReadOnlyList<BuildSurfaceFace> cells, ulong mark, WorldPosition origin, WorldPosition grid, double cellSize,
         IPreviewFaceBatch? batch, bool hidden)
     {
         private bool hidden = hidden, ended = batch is null;
@@ -56,6 +56,8 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
 
         public PreviewKind Kind => kind;
         public WorldFace[] Faces => faces;
+        /// <summary>The cell and the side of each face.</summary>
+        public IReadOnlyList<BuildSurfaceFace> Cells => cells;
         /// <summary>What it shows, as one number (<see cref="Shows"/>).</summary>
         public ulong Mark => mark;
         public WorldPosition Origin => origin;
@@ -151,7 +153,7 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
             batch = backend.Create(faces, options with { Origin = origin, Hidden = hide, Priority = options.Priority + (int)preview.Kind });
             if (!batch.Live) { batch.Dispose(); batch = null; }
         }
-        Layer[] next = [.. now.Where(l => l.Kind != preview.Kind), new Layer(preview.Kind, faces, MarkOf(given), origin, grid, size, batch, hide)];
+        Layer[] next = [.. now.Where(l => l.Kind != preview.Kind), new Layer(preview.Kind, faces, given, MarkOf(given), origin, grid, size, batch, hide)];
         layers = [.. next.OrderBy(l => l.Kind)];
         foreach (var layer in now)
             if (layer.Kind == preview.Kind) layer.Release();
@@ -191,21 +193,21 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
     private static bool Valid(double v) => double.IsFinite(v) && Math.Abs(v) <= 1e9;
 
     /// <summary>Shows or hides the batches and hands the faces no batch draws to <paramref name="draw"/>, evenly thinned to
-    /// <see cref="FallbackBudget"/>. <paramref name="batchesFit"/>: the picture is the one the batches are drawn for.</summary>
-    internal int DrawFallback<T>(T state, Action<T, WorldFace, WorldPosition> draw, bool hudShown = true, bool batchesFit = true)
+    /// <see cref="FallbackBudget"/>.</summary>
+    internal int DrawFallback<T>(T state, Action<T, WorldFace, WorldPosition> draw, bool hudShown = true)
     {
         var shown = layers;
-        bool hide = hidden = !hudShown || !batchesFit;
+        bool hide = hidden = !hudShown;
         if (shown.Length == 0) return 0;
         long now = clock();
         int total = 0;
         foreach (var layer in shown)
-            if (layer.NeedsDrawing(hide, now) || !batchesFit) total += layer.Faces.Length;
+            if (layer.NeedsDrawing(hide, now)) total += layer.Faces.Length;
         if (!hudShown || total == 0) return 0;
         int n = Math.Min(Math.Clamp(FallbackBudget, 0, SurfacePreview.FaceLimit), total), drawn = 0, before = 0;
         foreach (var layer in shown)
         {
-            if (!layer.NeedsDrawing(hide, now) && batchesFit) continue;
+            if (!layer.NeedsDrawing(hide, now)) continue;
             for (; drawn < n && (int)((long)drawn * total / n) - before is var i && i < layer.Faces.Length; drawn++)
                 draw(state, layer.Faces[i], layer.Origin);
             before += layer.Faces.Length;
@@ -219,8 +221,110 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
     internal void Draw(WorldCanvas world, bool hudShown)
     {
         if (box is { } b && hudShown) world.Box(b.Min, b.Max, b.Colour);
-        // Kiln's batches look through the player's own camera: over Plan View's picture the faces are drawn by hand.
-        DrawFallback(world, static (canvas, face, origin) => canvas.Fill(face, origin), hudShown, batchesFit: !world.Overhead);
+        if (world.Overhead) DrawOverhead(world, hudShown);
+        else DrawFallback(world, static (canvas, face, origin) => canvas.Fill(face, origin), hudShown);
+    }
+
+    // ---- over Plan View's picture ----
+
+    private const int NoRow = int.MinValue;
+    private volatile int groundRow = NoRow;
+    /// <summary>The row of cells the player aimed at or marked. Over Plan View's picture, where the ground hides nothing, what lies below
+    /// it is drawn faintly. Null: nothing is.</summary>
+    public int? GroundRow { get => groundRow is var row && row == NoRow ? null : row; set => groundRow = value ?? NoRow; }
+
+    // The faces that look at the camera, the farthest first, in their shades. Made again for another preview and when the camera has
+    // clearly moved. The render thread alone uses it.
+    private (WorldFace Face, WorldPosition Origin)[] ordered = [];
+    private double[] depths = [];
+    private int orderedCount, orderedRow, orderedBudget;
+    private Layer[]? orderedOf;
+    private WorldPosition orderedFrom;
+    private double orderedReach; // how far the camera may move until then
+    /// <summary>How often the faces were put in order (tests).</summary>
+    internal int Orderings { get; private set; }
+
+    /// <summary>Kiln's batches look through the player's own camera, so here the faces are drawn by hand: from far to near, so what is on
+    /// top covers what is below it, and the sides darker than the tops.</summary>
+    private void DrawOverhead(WorldCanvas world, bool hudShown)
+    {
+        var shown = layers;
+        hidden = true;
+        long now = clock();
+        foreach (var layer in shown) layer.NeedsDrawing(hide: true, now);
+        if (shown.Length == 0) { orderedOf = null; orderedCount = 0; }
+        if (!hudShown || shown.Length == 0 || !world.Eye(out var eye)) return;
+        int row = groundRow, budget = Math.Clamp(FallbackBudget, 0, SurfacePreview.FaceLimit);
+        if (!ReferenceEquals(orderedOf, shown) || row != orderedRow || budget != orderedBudget || Apart(eye, orderedFrom) > orderedReach * orderedReach)
+            Order(shown, eye, row, budget);
+        for (int i = 0; i < orderedCount; i++) world.Fill(ordered[i].Face, ordered[i].Origin);
+    }
+
+    private void Order(Layer[] shown, WorldPosition eye, int row, int budget)
+    {
+        (orderedOf, orderedFrom, orderedRow, orderedBudget) = (shown, eye, row, budget);
+        Orderings++;
+        int total = 0;
+        foreach (var layer in shown)
+            for (int i = 0; i < layer.Faces.Length; i++)
+                if (LooksAt(layer, i, eye, out _)) total++;
+        int n = Math.Min(budget, total), seen = 0;
+        if (ordered.Length < n) { ordered = new (WorldFace, WorldPosition)[n]; depths = new double[n]; }
+        orderedCount = 0;
+        double nearest = double.PositiveInfinity;
+        for (int l = 0; l < shown.Length; l++)
+        {
+            var layer = shown[l];
+            for (int i = 0; i < layer.Faces.Length; i++)
+            {
+                if (!LooksAt(layer, i, eye, out double away)) continue;
+                // Evenly thinned to the budget.
+                bool take = (long)seen * n / total != (long)(seen + 1) * n / total;
+                seen++;
+                if (!take) continue;
+                nearest = Math.Min(nearest, away);
+                // Where two colours lie on one side, the later kind is on top.
+                depths[orderedCount] = l * 1e-7 - away;
+                var f = layer.Faces[i];
+                ordered[orderedCount++] = (new(f.Corner, f.EdgeU, f.EdgeV, Shade(f.Color, layer.Cells[i], row)), layer.Origin);
+            }
+        }
+        Array.Sort(depths, ordered, 0, orderedCount);
+        orderedReach = orderedCount == 0 ? 0 : Math.Sqrt(nearest) * TargetLook.PlanCameraShare;
+    }
+
+    /// <summary>The face's front is toward the camera; <paramref name="away"/>: how far off its middle is, squared.</summary>
+    private static bool LooksAt(Layer layer, int i, WorldPosition eye, out double away)
+    {
+        var f = layer.Faces[i];
+        var middle = f.Corner + (f.EdgeU + f.EdgeV) / 2;
+        double x = eye.X - layer.Origin.X - middle.X, y = eye.Y - layer.Origin.Y - middle.Y, z = eye.Z - layer.Origin.Z - middle.Z;
+        away = x * x + y * y + z * z;
+        return layer.Cells[i].Direction switch
+        {
+            BuildFaceDirection.NegativeX => x < 0, BuildFaceDirection.PositiveX => x > 0,
+            BuildFaceDirection.NegativeY => y < 0, BuildFaceDirection.PositiveY => y > 0,
+            BuildFaceDirection.NegativeZ => z < 0, _ => z > 0,
+        };
+    }
+
+    internal static Color Shade(Color colour, in BuildSurfaceFace face, int row)
+    {
+        float light = face.Direction switch
+        {
+            BuildFaceDirection.PositiveY => 1,
+            BuildFaceDirection.NegativeX or BuildFaceDirection.PositiveX => TargetLook.PlanSideX,
+            BuildFaceDirection.NegativeZ or BuildFaceDirection.PositiveZ => TargetLook.PlanSideZ,
+            _ => TargetLook.PlanUnder,
+        };
+        float strength = face.Cell.Y < row ? TargetLook.PlanStrength * TargetLook.PlanBelow : TargetLook.PlanStrength;
+        return new((byte)(colour.R * light), (byte)(colour.G * light), (byte)(colour.B * light), (byte)Math.Clamp(colour.A * strength, 0, 255));
+    }
+
+    private static double Apart(WorldPosition a, WorldPosition b)
+    {
+        double x = a.X - b.X, y = a.Y - b.Y, z = a.Z - b.Z;
+        return x * x + y * y + z * z;
     }
 
     public void Clear()

@@ -64,7 +64,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private Func<float, float, PlanViewport>? viewportOverride;
 
     // What the tool in use shows at the aim: worked out on the tick, drawn on the render thread.
-    private sealed record ToolShown(AimToolState State, IReadOnlyList<CellPos>? Sweep);
+    private sealed record ToolShown(AimToolState State, IReadOnlyList<CellPos>? Sweep, ShaperFace? WheelSide = null);
     private static readonly ToolShown NoTool = new(default, null);
     private volatile ToolShown tool = NoTool;
     private readonly AimDrawer aimDrawer = new();
@@ -417,6 +417,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         lastWorldSession = env.ClientWorldSession;
         lastTickMs = clock();
 
+        aimDrawer.Moments.Forget(); // corners set before are no news
         planOn = true;
         if (!suspended && !leaseController.Acquire(rig))
         {
@@ -582,12 +583,15 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
     private void ShowTool()
     {
-        var armed = ResolveSink().ArmedTool;
+        var hand = ResolveSink();
+        var armed = hand.ArmedTool;
         var look = armed is null ? new AimToolState(AimToolKind.Corners) : AimRules.LookOf(armed);
         if (look.Kind is AimToolKind.Corners or AimToolKind.Outline && session.Area is var area)
             look = look with { Area = area.Chosen, Points = area.Points };
+        if (look.Down is not null) look = look with { OnPreview = hand.OnPreview };
         var sweep = (armed as CurveTool)?.Pending;
-        if (tool is var last && (last.State != look || !ReferenceEquals(last.Sweep, sweep))) tool = new ToolShown(look, sweep);
+        var side = hand.WheelSide;
+        if (tool is var last && (last.State != look || !ReferenceEquals(last.Sweep, sweep) || last.WheelSide != side)) tool = new ToolShown(look, sweep, side);
     }
 
     private void SuspendNow()
@@ -675,12 +679,34 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         var target = picker.Current;
         if (world.Ready)
         {
-            PlanViewRenderer.DrawSelection(world, sink, grid, session.Selection, CurvePath(session.Selection), u);
+            DrawArea(world, sink, session.Selection, u);
             if (!pausedForPanel) DrawAim(world, sink, target, u);
         }
-        if (!pausedForPanel) PlanViewRenderer.DrawPointer(sink, viewport, target, lastPointer, airDistance, pill, u, ShaperTextScale.Current);
+        if (!pausedForPanel)
+            PlanViewRenderer.DrawPointer(sink, viewport, target, lastPointer, airDistance, pill, u, ShaperTextScale.Current,
+                onlyWhyNot: tool.State is { Kind: AimToolKind.Brush } or { OnPreview: true });
 
         if (showHud) PlanViewRenderer.DrawTopBar(sink, lastTopBar, lastPointer, EdgePanEnabled);
+    }
+
+    // The marked area with its size, the pulse where a corner was just set and the side the wheel moves, as in the normal view.
+    private void DrawArea(WorldCanvas world, IPlanDrawSink sink, ShaperSelectionState selection, float u)
+    {
+        long now = clock();
+        var moments = aimDrawer.Moments;
+        moments.Observe(selection, now);
+        var path = CurvePath(selection);
+        PlanViewRenderer.DrawSelection(world, sink, grid, selection, path, u, aimDrawer.CornerPop(moments.Pos1At, now), aimDrawer.CornerPop(moments.Pos2At, now));
+        if (pausedForPanel) return;
+        if (path is not null) world.Label(path.Top, path.Label);
+        else if (selection.Selection is { } area)
+        {
+            var (min, max) = grid.Corners(area.Bounds);
+            var top = new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2);
+            if (tool.WheelSide is { } side && aimDrawer.WheelSide(world, min, max, side) is var tip && side == ShaperFace.Up) top = tip;
+            world.Label(top, aimDrawer.AreaLabel(area.Bounds));
+        }
+        aimDrawer.DrawMoments(world, grid, selection, now);
     }
 
     // The tool's own ghost (the brush's ring, an aimed shape, the next corner's area), as the normal view draws it, and the
@@ -694,7 +720,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         bool ghost = marker is AimMarker.BrushFootprint or AimMarker.AimedGhost or AimMarker.CornerGhost or AimMarker.OutlineGhost;
         aimDrawer.DrawWorld(world, new AimFrame(clock(), grid, aimed, shown.State, selection, Sampling: false, OwnMarker: !ghost,
             Stroke: IsPrimaryWorldHeld, DabAt: 0, RefusedAt: 0, Reason: null, ReasonAt: 0, Hologram: null));
-        if (marker != AimMarker.BrushFootprint) PlanViewRenderer.DrawTargetCell(world, sink, grid, target, u);
+        if (marker != AimMarker.BrushFootprint && !shown.State.OnPreview) PlanViewRenderer.DrawTargetCell(world, sink, grid, target, u);
         if (shown.Sweep is { Count: > 1 } sweep) PlanViewRenderer.DrawSweep(world, grid, sweep, u);
     }
 

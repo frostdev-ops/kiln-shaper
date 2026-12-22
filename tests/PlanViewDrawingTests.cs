@@ -124,7 +124,7 @@ public sealed partial class PlanViewTests
         var sink = new RecordingDrawSink();
         preview.Draw(CanvasOf(sink, view), hudShown: true);
         Assert.Equal(2, sink.Polygons.Count);   // Kiln draws its batch for the character's camera: by hand here
-        Assert.All(sink.Polygons, p => Assert.Equal(SurfacePreview.Colour(PreviewColour.Added), p.Color));
+        Assert.All(faces, f => Assert.Contains(sink.Polygons, p => p.Color == PreviewRenderer.Shade(SurfacePreview.Colour(PreviewColour.Added), f, int.MinValue)));
         Vector2 At(double x, double y, double z) => view.Project(new(x, y, z), Vector2.Zero, Hd).Pixel!.Value;
         foreach (var corner in new[] { At(2, .5, 3), At(2.5, .5, 3), At(2.5, .5, 3.5), At(2, .5, 3.5) })
             Assert.Contains(sink.Polygons[0].Points, p => Vector2.Distance(p, corner) < .1f);

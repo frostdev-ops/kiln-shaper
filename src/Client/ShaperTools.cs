@@ -168,6 +168,22 @@ public static class ShaperEscape
     };
 }
 
+/// <summary>The row of cells an area was marked at. The ground is there, so what a preview shows below it is in the ground.</summary>
+internal static class MarkedRows
+{
+    /// <summary><paramref name="corner"/>: a corner click made <paramref name="now"/>, so it is the lower corner. The wheel or a card button
+    /// that makes the area taller or deeper keeps the row, and a move takes it along.</summary>
+    public static int? After(int? row, ShaperSelectionState was, ShaperSelectionState now, bool corner)
+    {
+        if (now.Selection is not { } area) return null;
+        var b = area.Bounds;
+        if (corner && now.Pos1 is { } p1 && now.Pos2 is { } p2) return Math.Min(p1.Y, p2.Y);
+        if (corner || row is not { } at || was.Selection is not { } old || old.Polygon.Count != area.Polygon.Count) return b.Y;
+        if (old.Bounds.SizeY == b.SizeY) at += b.Y - old.Bounds.Y;
+        return Math.Clamp(at, b.Y, b.Y + b.SizeY - 1);
+    }
+}
+
 /// <summary>One stray click must not throw away an outline or a curve somebody drew point by point: the first click that would says
 /// so and does nothing, a second one does it. Client main thread.</summary>
 internal sealed class ReplaceDrawnArea(Func<long> clock, Action<string> say)

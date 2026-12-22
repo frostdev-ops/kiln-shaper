@@ -92,6 +92,16 @@ internal static class TargetLook
     public static readonly Color WheelSideFill = new(255, 214, 120, 62);
     public const float WheelSideLine = 2.2f, WheelArrowLine = 3f, WheelArrowShare = .5f, WheelArrowMin = .6f, WheelArrowMax = 1.6f;
 
+    // ---- a preview over Plan View's picture ----
+
+    /// <summary>How strong its faces are there, as a share of a preview's usual alpha (the ground behind them is far away and flat), and what
+    /// is below the height that was aimed at or marked, as a share of that.</summary>
+    public const float PlanStrength = 1.5f, PlanBelow = .4f;
+    /// <summary>How light its sides are, tops being 1: east and west, north and south, undersides.</summary>
+    public const float PlanSideX = .72f, PlanSideZ = .55f, PlanUnder = .4f;
+    /// <summary>The faces are put in order again once the camera has moved this share of its distance to the nearest one (3 degrees).</summary>
+    public const double PlanCameraShare = .05;
+
     // ---- aimed tools ----
 
     /// <summary>The ghost footprint's thickness, alpha share in the air (no surface), and how fast it follows the aim.</summary>

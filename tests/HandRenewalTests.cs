@@ -74,6 +74,18 @@ public sealed class HandRenewalTests
     });
 
     [Fact]
+    public void Plan_View_takes_the_height_the_player_clicked_at_for_the_ground() => Run(r =>
+    {
+        Assert.Equal(6, r.Panel.GroundRow);
+        Assert.IsAssignableFrom<IShaperTool>(r.Panel.ArmedTool).Primary(new(new(20, 9, 60), false, KeyMods.None, false));
+        r.Panel.Tick();
+        Assert.Equal(9, r.Panel.GroundRow);
+        r.Panel.Drop();
+        r.Panel.Tick();
+        Assert.Null(r.Panel.GroundRow);
+    });
+
+    [Fact]
     public void Enter_while_it_is_asked_for_again_makes_the_same_picture_when_it_is_there() => Run(r =>
     {
         r.Pass(ShaperPanel.RenewAfterMs + 500);

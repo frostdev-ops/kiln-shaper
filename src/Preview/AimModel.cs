@@ -562,6 +562,9 @@ internal sealed class SelectionMoments
     public long Pos2At { get; private set; }
     public long SweepAt { get; private set; }
 
+    /// <summary>What is there at the next look is the baseline again.</summary>
+    public void Forget() { seen = false; Pos1At = Pos2At = SweepAt = 0; }
+
     public void Observe(ShaperSelectionState s, long now)
     {
         var b = s.Selection?.Bounds;

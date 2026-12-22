@@ -87,6 +87,29 @@ public sealed class HandMarkingTests
         Assert.Equal(was, r.Client.Hand.AirMetres);
     });
 
+    [Fact]
+    public void The_height_an_area_was_marked_at_stays_when_it_gets_deeper_and_goes_along_when_it_moves() => Run((r, _) =>
+    {
+        Assert.Null(r.Client.MarkedRow);
+        r.Click();
+        Area(r, 1, new(8, 6, 4, 6, 1, 6));
+        Assert.Equal(6, r.Client.MarkedRow);
+        Wheel(r);
+        Area(r, 2, new(8, 3, 4, 6, 4, 6));   // three deeper
+        Assert.Equal(6, r.Client.MarkedRow);
+        Area(r, 3, new(8, 3, 4, 6, 9, 6));   // five higher
+        Assert.Equal(6, r.Client.MarkedRow);
+        Area(r, 4, new(8, 10, 4, 6, 9, 6));  // moved up by seven
+        Assert.Equal(13, r.Client.MarkedRow);
+        Area(r, 5, new(8, 10, 4, 6, 2, 6));  // cut off above it: never outside the area
+        Assert.Equal(11, r.Client.MarkedRow);
+        r.Click();
+        Area(r, 6, new(8, 2, 4, 6, 5, 6));   // a new corner is a new area
+        Assert.Equal(2, r.Client.MarkedRow);
+        r.Client.OnSelection(new(7, null, null, null, 0));
+        Assert.Null(r.Client.MarkedRow);
+    });
+
     private static readonly (int X, int Z)[] Corners = [(0, 0), (9, 0), (9, 9), (0, 9)];
 
     [Fact]

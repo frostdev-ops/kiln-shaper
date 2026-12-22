@@ -52,6 +52,10 @@ public interface IShaperSession
     /// <summary>The size of the player's copy, as a box at 0,0,0. Null: no copy, or a server that doesn't say. Any thread.</summary>
     Kiln.CellBox? Copy => null;
 
+    /// <summary>The row of cells the player marked the area at: it stays when the wheel makes the area reach deeper. Null: no area. Any
+    /// thread.</summary>
+    int? MarkedRow => null;
+
     /// <summary>The server's cell grid. Any thread.</summary>
     ShaperGrid Grid => ShaperGrid.Default;
 

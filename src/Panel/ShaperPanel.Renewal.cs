@@ -26,9 +26,13 @@ public sealed partial class ShaperPanel
     private long planAt, renewAt;
     private uint enterFor;         // Enter came while this preview was being asked for again
 
+    /// <summary>The row Plan View takes for the ground (tests).</summary>
+    internal int? GroundRow => renderer.GroundRow;
+
     /// <summary>Each tick, panel lock held.</summary>
     private void TickRenewal()
     {
+        renderer.GroundRow = armedTool is PanelTool { OwnPreviewShown: true, SetDownAt: { } down } ? down.Y : frozenSelection is null ? null : session.MarkedRow;
         if (State.Phase != PreviewPhase.Ready || !previewBindings.TryGetValue(ShaperPreviewKeys.Token, out var token))
         {
             renewal = null; plan = null; enterFor = 0;
