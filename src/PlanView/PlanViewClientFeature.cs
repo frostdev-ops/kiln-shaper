@@ -2,7 +2,9 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Client;
+using KilnShaper.Preview;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 
 namespace KilnShaper.PlanView;
 
@@ -20,7 +22,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private readonly IPlanCameraBackend cameraBackend;
     private readonly IPlanEnvironment environment;
     private readonly Func<PlanViewSettings> readSettings;
-    private readonly Func<ShaperClientSettings?> readClientSettings;
+    private readonly Action<bool> saveEdgePan;
     private readonly PlanViewBindings bindings;
     private readonly PlanCameraRig rig;
     private readonly PlanCameraLeaseController leaseController;
@@ -35,7 +37,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private readonly IPlanActionSink fallbackSink;
     private readonly TickGuard? tickGuard;
     private readonly IDisposable? renderSub;
-    private readonly KeyListener? keyListener;
+    private readonly KeyListener? keyListener, heldKeyListener;
     private readonly bool liveMode;
 
     private UiWindow? inputWindow;
@@ -43,7 +45,6 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private volatile bool planOn;
     private volatile bool suspended;
     private volatile bool pausedForPanel;
-    private volatile bool windowFocused = true;
     private volatile bool disposed;
 
     private long lastTickMs;
@@ -54,12 +55,56 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private double airDistance = 8.0;
     private bool snapToFace;
     private Vector2? lastPointer;
+    private volatile bool edgeWaits;       // edge pan does nothing until the pointer moves
     private PlanViewport lastViewport;
     private float lastSurfaceWidth = 1920f;
     private float lastSurfaceHeight = 1080f;
     private float lastUiScale = 1f;
     private PlanTopBarLayout lastTopBar;
     private Func<float, float, PlanViewport>? viewportOverride;
+
+    // What the tool in use shows at the aim: worked out on the tick, drawn on the render thread.
+    private sealed record ToolShown(AimToolState State, IReadOnlyList<CellPos>? Sweep);
+    private static readonly ToolShown NoTool = new(default, null);
+    private volatile ToolShown tool = NoTool;
+    private readonly AimDrawer aimDrawer = new();
+    private readonly PlanPill pill = new();
+    private (SelectionWire Wire, ShaperGrid Grid, CurveDisplay? Path)? curveShown;
+
+    // The bar's and the hint row's words, put together again when something in them changed (and now and then: the language).
+    private readonly record struct Words(PlanViewBindingMap Keys, int Height, bool EdgePan, float Width, float Unit, float TextScale, long Second);
+    private Words barFor, hintsFor;
+    private ShaperHintRow? hintRow;
+
+    // Clicks that wait for the pick of the pixel they were made on (client thread), and what Read shows meanwhile: corners
+    // take the session's target, so the clicked cell has to be that before the click is acted on.
+    private readonly Queue<PlanPress> presses = [];
+    private volatile PlanTargetSnapshot? clicked;
+    private volatile PlanTargetSnapshot? lastRead;
+    private bool wheelIsTheTools;          // client thread: a notch on its way to the armed tool
+    private KeyMods heldMods;              // the modifiers of the last pointer sample
+    private volatile IReadOnlyList<PlanRect>? extraBlocked;
+    private volatile Blocked blocked = new(default, null, []);
+
+    /// <summary>A click older than this without its answer counts as "nothing there".</summary>
+    private const long PressLimitMs = 3000;
+
+    // Where Shaper itself draws over the picture, and what the list was made from.
+    private sealed record Blocked(PlanRect Bar, IReadOnlyList<PlanRect>? Extra, PlanRect[] Rects);
+
+    private enum PlanHand { Primary, Secondary, Sample }
+
+    private sealed class PlanPress(PlanHand hand, KeyMods mods, PlanPickSample sample, long at)
+    {
+        public PlanHand Hand => hand;
+        public KeyMods Mods => mods;
+        public PlanPickSample Sample => sample;
+        public long At => at;
+        /// <summary>The button came up before the answer did.</summary>
+        public bool Released { get; set; }
+        /// <summary>Read showed it a whole tick ago.</summary>
+        public bool Shown { get; set; }
+    }
 
     /// <summary>Auto-discovered by <see cref="ShaperFeatures.StartClient"/>.</summary>
     public PlanViewClientFeature(ModContext context, IShaperSession session, Func<bool> modeActive)
@@ -88,11 +133,18 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         {
             context.Log.Debug($"Kiln Shaper Plan View: using default settings ({e.Message})");
         }
-        readSettings = () => planConfig?.Value ?? new PlanViewSettings();
-        readClientSettings = () => Config.Find("kiln-shaper-client") as ModConfig<ShaperClientSettings> is { } cfg ? cfg.Value : null;
+        var unsaved = new PlanViewSettings();
+        readSettings = () => planConfig?.Value ?? unsaved;
+        // TrySet is for Kiln's tick thread only (see ShaperClient.SaveBrush).
+        saveEdgePan = on => context.Scheduler.Post(() =>
+        {
+            if (planConfig is null) unsaved.EdgePanEnabled = on;
+            else if (!planConfig.TrySet(PlanViewSettings.EdgePanKey, on, out string? error))
+                context.Log.Debug($"Kiln Shaper Plan View: the edge pan setting wasn't saved: {error}");
+        });
 
         cameraBackend = new KilnPlanCameraBackend();
-        environment = new KilnPlanEnvironment(() => windowFocused, () => ResolveSink().PanelOpen);
+        environment = new KilnPlanEnvironment(() => ResolveSink().PanelOpen);
         bindings = new PlanViewBindings();
         if (Ui.Available) bindings.Register();
 
@@ -102,7 +154,8 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             cameraBackend,
             session,
             () => Kiln.Client.ClientWorldSession,
-            () => Kiln.Client.IsHosting ? Kiln.Client.ServerWorldSession : 0);
+            () => Kiln.Client.IsHosting ? Kiln.Client.ServerWorldSession : 0,
+            clock);
         fallbackSink = new SessionFallbackPlanActionSink(session, toast: warn);
 
         session.Result += OnSessionResult;
@@ -113,11 +166,18 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         renderSub = Events.On<RenderFrameEvent>(OnRenderFrame);
         if (Ui.Available)
         {
-            var listener = KeyInput.Listen(OnKeyInput, KeyListenFlags.Mouse);
-            if (listener.Ok) keyListener = listener;
-            else listener.Dispose();
+            keyListener = Listening(KeyInput.Listen(OnKeyInput, KeyListenFlags.Mouse));
+            heldKeyListener = Listening(KeyInput.Listen(OnHeldKey, KeyListenFlags.Mouse | KeyListenFlags.Own));
         }
         Register();
+        WorldCanvas.Follow(this);
+    }
+
+    private static KeyListener? Listening(KeyListener listener)
+    {
+        if (listener.Ok) return listener;
+        listener.Dispose();
+        return null;
     }
 
     // ui-feel: the card's way in (Settings → Display): the running Plan View of a session.
@@ -133,14 +193,13 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         IPlanEnvironment environment,
         Func<PlanViewSettings>? readSettings = null,
         PlanViewBindings? bindings = null,
-        IPlanRayQuerier? directQuerier = null,
         IPlanActionSink? actionSink = null,
         ShaperHintBoard? hints = null,
         Action<string>? toast = null,
         Action<string>? warn = null,
         Func<long>? clock = null,
         Action<Action>? postToClient = null,
-        Func<ShaperClientSettings?>? readClientSettings = null,
+        Action<bool>? saveEdgePan = null,
         Func<float, float, PlanViewport>? viewportOverride = null)
     {
         liveMode = false;
@@ -149,7 +208,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         this.cameraBackend = cameraBackend;
         this.environment = environment;
         this.readSettings = readSettings ?? (() => new PlanViewSettings());
-        this.readClientSettings = readClientSettings ?? (() => null);
+        this.saveEdgePan = saveEdgePan ?? (_ => { });
         this.bindings = bindings ?? new PlanViewBindings();
         this.hints = hints ?? new ShaperHintBoard();
         this.toast = toast ?? (_ => { });
@@ -165,7 +224,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             session,
             () => environment.Read().ClientWorldSession,
             () => environment.Read().ServerWorldSession,
-            directQuerier);
+            this.clock);
         fallbackSink = actionSink ?? new SessionFallbackPlanActionSink(session, toast: this.warn);
 
         session.Result += OnSessionResult;
@@ -186,17 +245,18 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
     /// <summary>Whether Plan View currently holds an active local camera lease.</summary>
     public bool HasCameraLease => leaseController.HasLease;
+    internal CameraLease? CameraLease => leaseController.CurrentLease;
 
     /// <summary>Underlying overhead camera rig.</summary>
     public PlanCameraRig Rig => rig;
 
-    /// <summary>Latest resolved Plan View cursor target snapshot.</summary>
+    /// <summary>The newest answer about the cursor (it trails a moving pointer by a round trip).</summary>
     public PlanTargetSnapshot CurrentPlanTarget => picker.Current;
 
     /// <summary>Count of stale samples/replies discarded (for tests and diagnostics).</summary>
     public int StaleFrameDiscards => picker.StaleDiscards;
 
-    /// <summary>Whether edge pan is currently toggled on (mirrors settings; toggleable from top bar).</summary>
+    /// <summary>Whether edge pan is on (the bar's button switches it and the settings file keeps it).</summary>
     public bool EdgePanEnabled { get; private set; }
 
     /// <summary>Optional test/runtime viewport override (e.g. shifted or letterboxed viewport).</summary>
@@ -204,6 +264,30 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     {
         get => viewportOverride;
         set => viewportOverride = value;
+    }
+
+    /// <summary>The picture on screen is the overhead one (or about to be, or just was: <see cref="Canvas"/> takes the camera
+    /// that is really drawn either way).</summary>
+    internal bool ShowsPicture => planOn && !suspended && !disposed;
+
+    /// <summary>Which way the player looks at the world while <paramref name="session"/>'s Plan View shows its picture, null
+    /// otherwise: Kiln's <c>Render.Camera</c> stays the character's own view. Any thread.</summary>
+    internal static Vector3? Looking(IShaperSession session)
+    {
+        if (For(session) is not { ShowsPicture: true } plan || plan.cameraBackend.GetVisual() is not { Ok: true, Snapshot: { } view }) return null;
+        return Vector3.Transform(Vector3.UnitZ, Quaternion.Normalize(view.Pose.Rotation));
+    }
+
+    /// <summary>True while <paramref name="session"/>'s Plan View shows its picture: its pointer aims then, not the character's
+    /// crosshair. <paramref name="at"/> is the point under it (a click's own point while that click is acted on), the way the
+    /// surface there faces and whether it is a point in the air; null when there is none. Any thread.</summary>
+    internal static bool TryPointed(IShaperSession session, out (WorldPosition Point, Vector3 Normal, bool InAir)? at)
+    {
+        at = null;
+        if (For(session) is not { ShowsPicture: true } plan) return false;
+        var target = plan.clicked ?? plan.picker.Current;
+        if (!plan.pausedForPanel && target is { HasWorldTarget: true, HitPoint: { } point }) at = (point, target.Normal, target.Kind == PlanTargetKind.Air);
+        return true;
     }
 
     internal PlanTopBarLayout LastTopBar => lastTopBar;
@@ -231,20 +315,20 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
         if (!planOn) return null;
         if (suspended || pausedForPanel || !frame.PlayHudShown || frame.MenuOpen)
-            return ShaperTarget.Unavailable(drawsOwnMarker: true);
+        {
+            lastRead = null;
+            return NothingAimed;
+        }
 
         var viewport = ResolveViewport(frame.ViewportWidth, frame.ViewportHeight);
         lastViewport = viewport;
-        var exclusions = CollectBlockedRects(environment.Read());
-        var snap = picker.SampleFrame(
-            canPick: true,
-            cursorPixel: lastPointer,
-            viewport: viewport,
-            airDistance: airDistance,
-            snapToFace: snapToFace,
-            uiExclusions: exclusions);
-        return snap.ToShaperTarget();
+        picker.SampleFrame(lastPointer, viewport, airDistance, snapToFace, overUi: lastPointer is { } p && AnyContains(BlockedRects(), p));
+        var read = clicked ?? picker.Current;
+        lastRead = read;
+        return read.ToShaperTarget();
     }
+
+    private static readonly ShaperTarget NothingAimed = ShaperTarget.Unavailable(drawsOwnMarker: true);
 
     // ---- IShaperClientFeature ----
 
@@ -252,13 +336,16 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     public bool TryWheel(int steps, bool vertical)
     {
         if (!planOn || suspended || pausedForPanel || vertical || steps == 0) return false;
-        if (!bindings.Current.UsesWheelZoom) return false;
-        if (rig.Zoom(steps))
-        {
-            picker.Invalidate(PlanBlockReason.None);
-            leaseController.Sync(rig);
-        }
-        return true;
+        // A notch this feature just gave to the armed tool, or one with Shift or Alt, is the tool's: the client asks its
+        // features first and doesn't say which keys are down.
+        int zoom = wheelIsTheTools ? 0 : bindings.Current.MatchWheelZoom(steps, horizontal: false, heldMods);
+        if (zoom != 0) Zoom(zoom);
+        return zoom != 0;
+    }
+
+    private void Zoom(int steps)
+    {
+        if (rig.Zoom(steps)) leaseController.Sync(rig);
     }
 
     /// <inheritdoc/>
@@ -304,8 +391,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         }
 
         var env = environment.Read();
-        if (env.ShouldTeardown || env.ShouldSuspend)
-            return false;
+        if (env.ShouldTeardown) return false;
 
         if (!leaseController.IsSupported(out _))
         {
@@ -321,13 +407,14 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         // Block any currently-held mouse buttons so entering Plan View never triggers an accidental world click.
         buttonGuard.BlockAllUntilRelease();
         heldNav.Clear();
-        suspended = false;
+        // Asked for from the chat or a menu (/sh plan on): it starts when that closes.
+        suspended = env.ShouldSuspend;
         pausedForPanel = env.ShaperPanelOpen;
         lastWorldSession = env.ClientWorldSession;
         lastTickMs = clock();
 
         planOn = true;
-        if (!leaseController.Acquire(rig))
+        if (!suspended && !leaseController.Acquire(rig))
         {
             planOn = false;
             warn(PlanViewText.ToastCameraUnavailable());
@@ -348,9 +435,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         planOn = false;
         suspended = false;
         pausedForPanel = false;
-        heldNav.Clear();
-        buttonGuard.BlockAllUntilRelease();
-        ResolveSink().PrimaryRelease();
+        DropHands();
         ResolveSink().SampleKeyUp();
         picker.Invalidate(PlanBlockReason.NoCameraFrame);
         CloseInputWindow();
@@ -369,26 +454,16 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         if (!planOn) return;
         var env = environment.Read();
         rig.FocusOnSelectionOrPlayer(session.Selection, grid, env.PlayerPosition, env.PlayCamera, adoptHeading: false);
-        picker.Invalidate(PlanBlockReason.None);
+        picker.Invalidate(PlanBlockReason.None); // a jump: what lay under the pointer may be far away now
         if (!suspended) leaseController.Sync(rig);
         toast(PlanViewText.ToastCentered());
     }
 
-    /// <summary>Toggles optional edge panning at runtime.</summary>
+    /// <summary>Switches edge panning on or off; the settings file keeps the choice.</summary>
     public void ToggleEdgePan()
     {
         EdgePanEnabled = !EdgePanEnabled;
-        var cfg = readSettings().Normalized();
-        cfg.EdgePanEnabled = EdgePanEnabled;
-        rig.ApplySettings(cfg);
-    }
-
-    /// <summary>Notifies Plan View of an OS window focus change (also triggered automatically by <see cref="KeyOwnEnd.Focus"/>).</summary>
-    public void SetWindowFocus(bool focused)
-    {
-        windowFocused = focused;
-        if (!focused && planOn)
-            SuspendNow();
+        saveEdgePan(EdgePanEnabled);
     }
 
     // ---- client tick (main thread) ----
@@ -416,6 +491,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         }
 
         var env = environment.Read();
+        extraBlocked = env.ExtraBlockedRects;
 
         // Hard teardown conditions: mode exited, disconnected, world changed, player died, or permissions revoked.
         if (!modeActive() || !session.Connected || !session.Grant.CanUse || env.ShouldTeardown ||
@@ -425,7 +501,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             return;
         }
 
-        // Suspend on game menus, chat, popups, Kiln menu/screens, text input, or OS focus loss.
+        // Suspend on game menus, chat, popups, Kiln menu/screens or text input.
         if (env.ShouldSuspend)
         {
             SuspendNow();
@@ -452,10 +528,9 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         {
             if (!wasPaused)
             {
-                heldNav.Clear();
-                buttonGuard.BlockAllUntilRelease();
-                ResolveSink().PrimaryRelease();
+                DropHands();
                 picker.Invalidate(PlanBlockReason.OverUi);
+                hints.Hide(HintOwner);
             }
             CloseInputWindow();
             leaseController.Sync(rig);
@@ -466,7 +541,6 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             // Returning from Shaper panel: block held buttons until released so panel-close clicks never leak into edits!
             buttonGuard.BlockAllUntilRelease();
             heldNav.Clear();
-            picker.Invalidate(PlanBlockReason.None);
         }
 
         var cfg = readSettings().Normalized();
@@ -475,54 +549,66 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
         // Apply keyboard pan/turn and optional edge pan.
         var (keyFwd, keyRight, keyTurn) = heldNav.Axes();
-        bool moved = false;
         if (Math.Abs(keyFwd) > 1e-6 || Math.Abs(keyRight) > 1e-6)
-            moved |= rig.Pan(keyFwd, keyRight, dt, edgePan: false);
-        else if (EdgePanEnabled)
+            rig.Pan(keyFwd, keyRight, dt, edgePan: false);
+        else if (EdgePanEnabled && !edgeWaits)
         {
-            var blocked = CollectBlockedRects(env);
             var (edgeFwd, edgeRight) = PlanEdgePan.Sample(
                 enabled: true,
-                focused: env.WindowFocused,
                 pointer: lastPointer,
                 viewport: lastViewport,
                 uiScale: lastUiScale,
                 marginPixelsAtScaleOne: cfg.EdgePanMarginPixels,
-                blockedRects: blocked);
+                blockedRects: BlockedRects());
             if (Math.Abs(edgeFwd) > 1e-6 || Math.Abs(edgeRight) > 1e-6)
-                moved |= rig.Pan(edgeFwd, edgeRight, dt, edgePan: true);
+                rig.Pan(edgeFwd, edgeRight, dt, edgePan: true);
         }
 
         if (Math.Abs(keyTurn) > 1e-6)
-            moved |= rig.Turn(keyTurn, dt);
-
-        if (moved)
-            picker.Invalidate(PlanBlockReason.None);
+            rig.Turn(keyTurn, dt);
 
         leaseController.Sync(rig);
         SyncInputWindow();
-        picker.DispatchPending();
+        picker.DispatchPending(IsPrimaryWorldHeld);
+        ActOnPresses(now);
         TickHeldBrushRepeat(now);
         UpdateHints();
+        ShowTool();
+    }
+
+    private void ShowTool()
+    {
+        var armed = ResolveSink().ArmedTool;
+        var look = armed is null ? new AimToolState(AimToolKind.Corners) : AimRules.LookOf(armed);
+        if (look.Kind is AimToolKind.Corners or AimToolKind.Outline && session.Area is var area)
+            look = look with { Area = area.Chosen, Points = area.Points };
+        var sweep = (armed as CurveTool)?.Pending;
+        if (tool is var last && (last.State != look || !ReferenceEquals(last.Sweep, sweep))) tool = new ToolShown(look, sweep);
     }
 
     private void SuspendNow()
     {
-        heldNav.Clear();
-        buttonGuard.BlockAllUntilRelease();
-        ResolveSink().PrimaryRelease();
+        if (!planOn || suspended) return;
+        suspended = true;
+        DropHands();
         ResolveSink().SampleKeyUp();
         picker.Invalidate(PlanBlockReason.NoCameraFrame);
         CloseInputWindow();
         hints.Hide(HintOwner);
+        // Release the camera while a menu or the chat is open, so that menus aren't trapped behind an override and another
+        // owner can cleanly claim it while we are away.
+        leaseController.Release();
+    }
 
-        if (!suspended)
-        {
-            suspended = true;
-            // Release camera while in menu/chat/unfocused so menus aren't trapped behind an override
-            // and another owner can cleanly claim the camera while we are away.
-            leaseController.Release();
-        }
+    // Everything held or waiting ends here: keys, buttons, a running stroke and clicks still waiting for their pick.
+    private void DropHands()
+    {
+        heldNav.Clear();
+        buttonGuard.BlockAllUntilRelease();
+        presses.Clear();
+        clicked = null;
+        picker.DropPins();
+        ResolveSink().PrimaryRelease();
     }
 
     private void OnCameraLost(PlanCameraLossKind kind, string? reason)
@@ -550,26 +636,26 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
     private void OnRenderFrame(RenderFrameEvent frame)
     {
-        if (disposed || !planOn || suspended) return;
-        var clientCfg = readClientSettings();
-        if (clientCfg is not null)
-        {
-            airDistance = clientCfg.AirDistance;
-            snapToFace = clientCfg.SnapToFace;
-        }
-        RenderFrame(
-            new RenderDrawPlanSink(frame.PlayHud),
-            frame.Width,
-            frame.Height,
-            frame.Scale,
-            frame.PlayHudShown);
+        if (ShowsPicture)
+            Render(new RenderDrawPlanSink(frame.PlayHud), WorldCanvas.Of(frame), frame.Width, frame.Height, frame.Scale, frame.PlayHudShown);
+    }
+
+    /// <summary>World drawing over the picture that is on screen now.</summary>
+    internal WorldCanvas Canvas(IPlanDrawSink sink, float surfaceWidth, float surfaceHeight, float uiScale)
+    {
+        var visual = cameraBackend.GetVisual();
+        return new WorldCanvas(sink, ViewLens.Of(visual.Ok ? visual.Snapshot : null, ResolveViewport(surfaceWidth, surfaceHeight)), uiScale);
     }
 
     /// <summary>Testable render entrypoint drawing selection wireframes, distinct cursor target markers and top HUD bar.</summary>
     internal void RenderFrame(IPlanDrawSink sink, float surfaceWidth, float surfaceHeight, float uiScale, bool playHudShown)
     {
-        if (disposed || !planOn || suspended || !playHudShown) return;
+        if (ShowsPicture) Render(sink, Canvas(sink, surfaceWidth, surfaceHeight, uiScale), surfaceWidth, surfaceHeight, uiScale, playHudShown);
+    }
 
+    private void Render(IPlanDrawSink sink, WorldCanvas world, float surfaceWidth, float surfaceHeight, float uiScale, bool playHudShown)
+    {
+        if (!playHudShown) return;
         lastSurfaceWidth = surfaceWidth;
         lastSurfaceHeight = surfaceHeight;
         lastUiScale = float.IsFinite(uiScale) && uiScale > 0 ? uiScale : 1f;
@@ -578,53 +664,54 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         lastViewport = viewport;
 
         float u = ShaperHints.Scale(surfaceWidth, surfaceHeight);
-        var cfg = readSettings().Normalized();
-        if (cfg.ShowHud)
-        {
-            lastTopBar = PlanViewRenderer.LayTopBar(
-                surfaceWidth,
-                u,
-                bindings.Current.Label(PlanViewAction.Toggle),
-                bindings.Current.Label(PlanViewAction.Focus),
-                EdgePanEnabled,
-                (int)Math.Round(rig.Distance),
-                sink.MeasureTextWidth,
-                ShaperTextScale.Current);
-        }
-        else
-        {
-            lastTopBar = default;
-        }
+        bool showHud = readSettings().ShowHud;
+        if (!showHud) lastTopBar = default;
+        else LayBar(sink, surfaceWidth, u);
 
-        var exclusions = CollectBlockedRects(environment.Read());
-        var snap = picker.SampleFrame(
-            canPick: !pausedForPanel,
-            cursorPixel: lastPointer,
-            viewport: viewport,
-            airDistance: airDistance,
-            snapToFace: snapToFace,
-            uiExclusions: exclusions,
-            inactiveBlock: PlanBlockReason.OverUi);
-
-        var visualRes = cameraBackend.GetVisual();
-        if (visualRes.Ok && visualRes.Snapshot is { } visual && viewport.IsValid)
+        var target = picker.Current;
+        if (world.Ready)
         {
-            PlanViewRenderer.DrawSelection(sink, visual, viewport, grid, session.Selection, u);
-            if (!pausedForPanel)
-                PlanViewRenderer.DrawCursorTarget(sink, visual, viewport, grid, snap, airDistance, u);
+            PlanViewRenderer.DrawSelection(world, sink, grid, session.Selection, CurvePath(session.Selection), u);
+            if (!pausedForPanel) DrawAim(world, sink, target, u);
         }
+        if (!pausedForPanel) PlanViewRenderer.DrawPointer(sink, viewport, target, lastPointer, airDistance, pill, u, ShaperTextScale.Current);
 
-        if (cfg.ShowHud && lastTopBar.Bar.IsValid)
-        {
-            PlanViewRenderer.DrawTopBar(
-                sink,
-                lastTopBar,
-                lastPointer,
-                bindings.Current.Label(PlanViewAction.Toggle),
-                bindings.Current.Label(PlanViewAction.Focus),
-                EdgePanEnabled,
-                (int)Math.Round(rig.Distance));
-        }
+        if (showHud) PlanViewRenderer.DrawTopBar(sink, lastTopBar, lastPointer, EdgePanEnabled);
+    }
+
+    // The tool's own ghost (the brush's ring, an aimed shape, the next corner's area), as the normal view draws it, and the
+    // aimed cell.
+    private void DrawAim(WorldCanvas world, IPlanDrawSink sink, PlanTargetSnapshot target, float u)
+    {
+        var shown = tool;
+        var selection = session.Selection;
+        var aimed = target.IsBlocked ? null : target.ToShaperTarget();
+        var marker = AimRules.Marker(shown.State.Kind, aimed, AimRules.OneCorner(selection), sampling: false, ownMarker: false);
+        bool ghost = marker is AimMarker.BrushFootprint or AimMarker.AimedGhost or AimMarker.CornerGhost or AimMarker.OutlineGhost;
+        aimDrawer.DrawWorld(world, new AimFrame(clock(), grid, aimed, shown.State, selection, Sampling: false, OwnMarker: !ghost,
+            Stroke: IsPrimaryWorldHeld, DabAt: 0, RefusedAt: 0, Reason: null, ReasonAt: 0, Hologram: null));
+        if (marker != AimMarker.BrushFootprint) PlanViewRenderer.DrawTargetCell(world, sink, grid, target, u);
+        if (shown.Sweep is { Count: > 1 } sweep) PlanViewRenderer.DrawSweep(world, grid, sweep, u);
+    }
+
+    private CurveDisplay? CurvePath(ShaperSelectionState selection)
+    {
+        if (selection.Selection is not { Shape: SelectionShape.Curve } wire) return null;
+        if (curveShown is not { } made || !ReferenceEquals(made.Wire, wire) || made.Grid != grid)
+            curveShown = made = (wire, grid, CurveDisplay.Of(wire, selection.Cells, grid));
+        return made.Path;
+    }
+
+    private Words WordsNow(float width, float unit, float textScale) =>
+        new(bindings.Current, (int)Math.Round(rig.Distance), EdgePanEnabled, width, unit, textScale, clock() / 1000);
+
+    private void LayBar(IPlanDrawSink sink, float width, float u)
+    {
+        var now = WordsNow(width, u, ShaperTextScale.Current);
+        if (now == barFor && lastTopBar.Bar.IsValid) return;
+        barFor = now;
+        lastTopBar = PlanViewRenderer.LayTopBar(width, u, now.Keys.Label(PlanViewAction.Toggle), now.Keys.Label(PlanViewAction.Focus),
+            now.EdgePan, now.Height, sink.MeasureTextWidth, now.TextScale);
     }
 
     /// <summary>Processes a pointer & mouse button sample (called from Plan View's transparent interactive overlay
@@ -632,7 +719,12 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     internal void ProcessPointer(Vector2? pointer, bool leftDown, bool rightDown, bool middleDown, KeyMods mods,
         float surfaceWidth, float surfaceHeight, float uiScale)
     {
+        // When the window loses the focus Kiln has no pointer for one frame, and after it the one from before, wherever the
+        // hand is now (on another screen: the way there leads over the edge).
+        if (pointer is null) edgeWaits = true;
+        else if (lastPointer is { } before && before != pointer) edgeWaits = false;
         lastPointer = pointer;
+        heldMods = mods;
         lastSurfaceWidth = surfaceWidth;
         lastSurfaceHeight = surfaceHeight;
         lastUiScale = float.IsFinite(uiScale) && uiScale > 0 ? uiScale : 1f;
@@ -668,38 +760,120 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             return;
         }
 
-        var env = environment.Read();
-        var exclusions = CollectBlockedRects(env);
-        bool overBlocked = pointer is not { } p || !viewport.Rect.Contains(p) || AnyContains(exclusions, p);
+        bool overBlocked = pointer is not { } p || !viewport.Rect.Contains(p) || AnyContains(BlockedRects(), p);
 
         var leftEv = buttonGuard.Observe(PlanButtonGuard.Left, leftDown, overBlocked);
         var rightEv = buttonGuard.Observe(PlanButtonGuard.Right, rightDown, overBlocked);
         var midEv = buttonGuard.Observe(PlanButtonGuard.Middle, middleDown, overBlocked);
 
         if (leftEv == PlanButtonEvent.WorldPress)
-            postToClient(() => DispatchPrimaryPress(mods));
+            Press(PlanHand.Primary, mods, pointer);
         else if (leftEv == PlanButtonEvent.WorldRelease)
-            postToClient(() => ResolveSink().PrimaryRelease());
+            postToClient(() => Release(PlanHand.Primary));
 
         if (rightEv == PlanButtonEvent.WorldPress)
-            postToClient(() => DispatchSecondaryPress(mods));
+            Press(PlanHand.Secondary, mods, pointer);
 
         // Handle default MouseMiddle sample when bound to MouseMiddle (if rebound to a keyboard key, OnKey handles it).
         var sampleKey = ShaperShortcuts.Display["sample"];
         if (sampleKey.VirtualKey == ShaperInput.Middle)
         {
             if (midEv == PlanButtonEvent.WorldPress)
-                postToClient(() => ResolveSink().SampleKeyDown(repeat: false));
+                Press(PlanHand.Sample, mods, pointer);
             else if (midEv == PlanButtonEvent.WorldRelease)
-                postToClient(() => ResolveSink().SampleKeyUp());
+                postToClient(() => Release(PlanHand.Sample));
         }
     }
 
-    private void DispatchPrimaryPress(KeyMods mods)
+    // A press lands where it was made: it takes the pick of its own pixel along (any thread) and waits for the answer, while
+    // the pointer may already be somewhere else.
+    private void Press(PlanHand hand, KeyMods mods, Vector2? pointer)
     {
-        if (!planOn || suspended || pausedForPanel) return;
+        var sample = pointer is { } at && !AnyContains(BlockedRects(), at)
+            ? picker.Pin(at, ResolveViewport(lastSurfaceWidth, lastSurfaceHeight), airDistance, snapToFace)
+            : null;
+        postToClient(() =>
+        {
+            if (!planOn || suspended || pausedForPanel) return;
+            if (sample is null) Act(hand, mods, null);
+            // The pointer rested here and the client already aims at it: no wait.
+            else if (presses.Count == 0 && sample.Answer is { } known && Same(lastRead, known) && ClientAimsAt(known)) ActAt(hand, mods, known);
+            else presses.Enqueue(new PlanPress(hand, mods, sample, clock()));
+        });
+    }
+
+    private void Release(PlanHand hand)
+    {
+        PlanPress? waiting = null;
+        foreach (var press in presses)
+            if (press.Hand == hand && !press.Released) waiting = press;
+        if (waiting is not null) waiting.Released = true;
+        else LetGo(hand);
+    }
+
+    private void LetGo(PlanHand hand)
+    {
+        if (hand == PlanHand.Primary) ResolveSink().PrimaryRelease();
+        else if (hand == PlanHand.Sample) ResolveSink().SampleKeyUp();
+    }
+
+    // Client tick: a waiting click whose answer came is shown by the next Read, and acted on once the client aims at it.
+    private void ActOnPresses(long now)
+    {
+        while (presses.TryPeek(out var press))
+        {
+            if (now - press.At > PressLimitMs)
+                press.Sample.Answer ??= PlanTargetSnapshot.Unavailable(PlanBlockReason.TerrainUnavailable, PlanViewText.ReasonUnavailable());
+            if (press.Sample.Answer is not { } answer) return;
+            if (!ReferenceEquals(clicked, answer))
+            {
+                clicked = answer;
+                return;
+            }
+            if (!ReferenceEquals(lastRead, answer)) return;
+            if (!press.Shown && !ClientAimsAt(answer))
+            {
+                press.Shown = true;
+                return;
+            }
+            presses.Dequeue();
+            ActAt(press.Hand, press.Mods, answer, press.Released);
+        }
+    }
+
+    // Whoever asks where the pointer is while the click is acted on hears the click's own place.
+    private void ActAt(PlanHand hand, KeyMods mods, PlanTargetSnapshot at, bool released = false)
+    {
+        clicked = at;
+        try
+        {
+            Act(hand, mods, at);
+            if (released) LetGo(hand);
+        }
+        finally { clicked = null; }
+    }
+
+    private bool ClientAimsAt(PlanTargetSnapshot answer) =>
+        session.Target is { } aim && aim.IsAvailable == answer.HasWorldTarget &&
+        (aim.IsAvailable ? aim.Cell == answer.Cell : aim.UnavailableReason == answer.Reason);
+
+    private static bool Same(PlanTargetSnapshot? a, PlanTargetSnapshot b) =>
+        ReferenceEquals(a, b) || a is not null && a.Kind == b.Kind && a.Block == b.Block && a.Cell == b.Cell;
+
+    private void Act(PlanHand hand, KeyMods mods, PlanTargetSnapshot? at)
+    {
+        var click = at is { HasWorldTarget: true } ? at.ToShaperTarget().ToToolClick(mods) : null;
+        switch (hand)
+        {
+            case PlanHand.Primary: ActPrimary(click, mods); break;
+            case PlanHand.Secondary: ResolveSink().SecondaryPress(click, mods); break;
+            case PlanHand.Sample: ResolveSink().SampleKeyDown(repeat: false); break;
+        }
+    }
+
+    private void ActPrimary(ShaperToolClick? click, KeyMods mods)
+    {
         var sink = ResolveSink();
-        var click = BuildCurrentClick(mods);
         sink.PrimaryPress(click, mods, isBrushOverheadSafe: true);
         if (sink.ArmedTool is { RepeatPerSecond: > 0 } tool)
         {
@@ -713,12 +887,6 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         }
     }
 
-    private void DispatchSecondaryPress(KeyMods mods)
-    {
-        if (!planOn || suspended || pausedForPanel) return;
-        ResolveSink().SecondaryPress(BuildCurrentClick(mods), mods);
-    }
-
     private void TickHeldBrushRepeat(long now)
     {
         if (!buttonGuard.IsWorldHeld(PlanButtonGuard.Left)) return;
@@ -727,18 +895,27 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         if (sink.ArmedTool is not { RepeatPerSecond: > 0 } || repeatIntervalMs <= 0) return;
         if (now < nextRepeatMs) return;
         nextRepeatMs = Math.Max(nextRepeatMs + (long)Math.Ceiling(repeatIntervalMs), now + 1);
-        if (BuildCurrentClick(KeyMods.None) is { } click)
+        if (picker.Current is { HasWorldTarget: true } at && at.ToShaperTarget().ToToolClick() is { } click)
             sink.PrimaryRepeat(click with { Repeat = true });
     }
 
-    private ShaperToolClick? BuildCurrentClick(KeyMods mods)
-    {
-        var snap = picker.Current;
-        if (!snap.HasWorldTarget) return null;
-        return snap.ToShaperTarget().ToToolClick(mods);
-    }
-
     // ---- keyboard & wheel input ----
+
+    /// <summary>The keys that work for as long as they are held (pan, turn, height, a sample key). Plan View owns such a press
+    /// until it ends: only an owner hears that it ended because the window lost the focus (alt-tab), where the release goes to
+    /// another window. Every other press is for <see cref="OnKeyInput"/>.</summary>
+    internal bool OnHeldKey(KeyPress k)
+    {
+        if (k.Owned)
+        {
+            OnKeyInput(k);
+            return false;
+        }
+        if (!k.Down || k.Repeat || k.TextInput || !planOn || suspended || pausedForPanel) return false;
+        var shaper = ShaperShortcuts.Display;
+        bool held = !k.Chord.IsNone && (k.Chord == shaper["height"] || k.Chord == shaper["sample"] || bindings.Current.MatchHold(k.Chord) is not null);
+        return held && OnKeyInput(k);
+    }
 
     /// <summary>Handles keyboard, side-mouse and wheel input from <see cref="KeyInput.Listen"/> (or tests).
     /// Returns true when the input was consumed by Plan View.</summary>
@@ -748,10 +925,15 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
         if (k.Ended == KeyOwnEnd.Focus)
         {
-            windowFocused = false;
+            // Alt-tab with a key down: its release goes to another window. Kiln tells nobody when the focus comes back, so
+            // Plan View only lets go of what is held and goes on.
             heldNav.Clear();
             buttonGuard.BlockAllUntilRelease();
-            if (planOn) postToClient(SuspendNow);
+            postToClient(() =>
+            {
+                Release(PlanHand.Primary);
+                Release(PlanHand.Sample);
+            });
             return false;
         }
 
@@ -761,7 +943,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             var shaperKeys = ShaperShortcuts.Display;
             if (k.Code == shaperKeys["height"].VirtualKey) heldNav.SetHeightHeld(false);
             if (planOn && !suspended && !pausedForPanel && k.Code == shaperKeys["sample"].VirtualKey && shaperKeys["sample"].VirtualKey != ShaperInput.Middle)
-                postToClient(() => ResolveSink().SampleKeyUp());
+                postToClient(() => Release(PlanHand.Sample));
             return releasedNav && planOn && !suspended && !pausedForPanel;
         }
 
@@ -831,14 +1013,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         if (matchedPlan is PlanViewAction.ZoomIn or PlanViewAction.ZoomOut)
         {
             int dir = matchedPlan == PlanViewAction.ZoomIn ? 1 : -1;
-            postToClient(() =>
-            {
-                if (rig.Zoom(dir))
-                {
-                    picker.Invalidate(PlanBlockReason.None);
-                    leaseController.Sync(rig);
-                }
-            });
+            postToClient(() => Zoom(dir));
             return true;
         }
 
@@ -859,20 +1034,18 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         int zoomSteps = heightHeld ? 0 : planKeys.MatchWheelZoom(delta, horizontal, mods);
         if (zoomSteps != 0)
         {
-            postToClient(() =>
-            {
-                if (rig.Zoom(zoomSteps))
-                {
-                    picker.Invalidate(PlanBlockReason.None);
-                    leaseController.Sync(rig);
-                }
-            });
+            postToClient(() => Zoom(zoomSteps));
             return true;
         }
 
         if (!horizontal)
         {
-            postToClient(() => ResolveSink().HandleToolWheel(delta, cleanMods, heightHeld));
+            postToClient(() =>
+            {
+                wheelIsTheTools = true;
+                try { ResolveSink().HandleToolWheel(delta, cleanMods, heightHeld); }
+                finally { wheelIsTheTools = false; }
+            });
             return true;
         }
         return false;
@@ -896,29 +1069,29 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         // Terrain sample shortcut (respects #20 rebind when moved to a keyboard/side-mouse key).
         if (!shaper["sample"].IsNone && k.Chord == shaper["sample"])
         {
-            postToClient(() => sink.SampleKeyDown(k.Repeat));
+            Press(PlanHand.Sample, KeyMods.None, lastPointer);
             return true;
         }
 
         // Keyboard-rebound primary / secondary / shift-click shortcuts (#20).
         if (!shaper["primary"].IsNone && k.Chord == shaper["primary"])
         {
-            postToClient(() => DispatchPrimaryPress(KeyMods.None));
+            Press(PlanHand.Primary, KeyMods.None, lastPointer);
             return true;
         }
         if (!shaper["secondary"].IsNone && k.Chord == shaper["secondary"])
         {
-            postToClient(() => DispatchSecondaryPress(KeyMods.None));
+            Press(PlanHand.Secondary, KeyMods.None, lastPointer);
             return true;
         }
         if (!shaper["shift_primary"].IsNone && k.Chord == shaper["shift_primary"])
         {
-            postToClient(() => DispatchPrimaryPress(KeyMods.Shift));
+            Press(PlanHand.Primary, KeyMods.Shift, lastPointer);
             return true;
         }
         if (!shaper["shift_secondary"].IsNone && k.Chord == shaper["shift_secondary"])
         {
-            postToClient(() => DispatchSecondaryPress(KeyMods.Shift));
+            Press(PlanHand.Secondary, KeyMods.Shift, lastPointer);
             return true;
         }
 
@@ -1009,7 +1182,10 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
     // ---- session handlers & helpers ----
 
-    private void OnSessionResult(ShaperResult r) => picker.HandleResult(r);
+    private void OnSessionResult(ShaperResult r)
+    {
+        if (!picker.HandleResult(r) && r.CellsChanged > 0) picker.GroundChanged();
+    }
     private void OnSessionRefusal(ShaperRefusal r) => picker.HandleRefusal(r);
 
     private void OnGrantChanged(ShaperGrant grant)
@@ -1023,14 +1199,16 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private PlanViewport ResolveViewport(float surfaceWidth, float surfaceHeight) =>
         viewportOverride is not null ? viewportOverride(surfaceWidth, surfaceHeight) : PlanViewport.Full(surfaceWidth, surfaceHeight);
 
-    private IReadOnlyList<PlanRect> CollectBlockedRects(PlanEnvironmentSnapshot env)
+    // Shaper's own drawing on top of the picture: no world clicks, picks or edge pan there. Made anew only when it changed.
+    private IReadOnlyList<PlanRect> BlockedRects()
     {
-        var list = new List<PlanRect>(4);
-        if (lastTopBar.Bar.IsValid) list.Add(lastTopBar.Bar);
-        if (env.ExtraBlockedRects is { Count: > 0 } extra)
-            for (int i = 0; i < extra.Count; i++)
-                if (extra[i].IsValid) list.Add(extra[i]);
-        return list;
+        var bar = lastTopBar.Bar;
+        var extra = extraBlocked;
+        var made = blocked;
+        if (made.Bar == bar && ReferenceEquals(made.Extra, extra)) return made.Rects;
+        PlanRect[] rects = [bar, .. extra ?? []];
+        blocked = made = new Blocked(bar, extra, [.. rects.Where(r => r.IsValid)]);
+        return made.Rects;
     }
 
     private static bool AnyContains(IReadOnlyList<PlanRect> rects, Vector2 point)
@@ -1047,7 +1225,18 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             hints.Hide(HintOwner);
             return;
         }
-        var keys = bindings.Current;
+        var words = WordsNow(0, 0, 0);
+        if (hintRow is null || words != hintsFor)
+        {
+            hintsFor = words;
+            hintRow = MakeHints(words);
+        }
+        hints.Show(HintOwner, hintRow);
+    }
+
+    private static ShaperHintRow MakeHints(in Words words)
+    {
+        var keys = words.Keys;
         var row = new List<ShaperHint>();
         string pan = keys.PanLabel();
         if (pan.Length > 0) row.Add(ShaperHint.Press(pan, PlanViewText.HintPan()));
@@ -1058,8 +1247,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         if (focus.Length > 0) row.Add(ShaperHint.Press(focus, PlanViewText.HintCenter()));
         string exit = keys.Label(PlanViewAction.Toggle);
         if (exit.Length > 0) row.Add(ShaperHint.Press(exit, PlanViewText.HintExit()));
-        string status = $"{PlanViewText.BadgeTitle()} · {PlanViewText.BadgeHeight((int)Math.Round(rig.Distance))}";
-        hints.Show(HintOwner, new ShaperHintRow(row, status, HintPriority));
+        return new ShaperHintRow(row, $"{PlanViewText.BadgeTitle()} · {PlanViewText.BadgeHeight(words.Height)}", HintPriority);
     }
 
     /// <inheritdoc/>
@@ -1067,6 +1255,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     {
         if (disposed) return;
         disposed = true;
+        WorldCanvas.Forget(this);
         lock (Running) if (Running.TryGetValue(session, out var f) && ReferenceEquals(f, this)) Running.Remove(session);
         planOn = false;
         suspended = false;
@@ -1081,6 +1270,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         if (liveMode) Kiln.Client.Tick -= OnClientTick;
         renderSub?.Dispose();
         keyListener?.Dispose();
+        heldKeyListener?.Dispose();
         inputWindow?.Dispose();
         inputWindow = null;
         leaseController.Dispose();

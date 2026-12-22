@@ -49,9 +49,7 @@ public sealed record PreviewMarker(PreviewMarkerKind Kind, WorldPosition At, Vec
     { n = 0; return data.Has(key) && data.TryGetDouble(key, out n) && double.IsFinite(n); }
     private static bool Positive(ShaperArgs data, string key, out double n)
     { n = 0; return Number(data, key, out n) && n > 0 && n <= 4096; }
-    public void Draw(WorldDraw world) => Draw(world, null);
-
-    internal void Draw(WorldDraw world, PropModelBox? bounds)
+    internal void Draw(WorldCanvas world, PropModelBox? bounds)
     {
         var colour = SurfacePreview.Colour(PreviewColour.Added).WithAlpha(220);
         if (Kind == PreviewMarkerKind.Point) world.Marker(At, colour, 14, MarkerShape.Diamond);
@@ -69,8 +67,10 @@ public sealed record PreviewMarker(PreviewMarkerKind Kind, WorldPosition At, Vec
                 world.Line(P(a), P(b), colour);
             }
         }
-        else if (Kind == PreviewMarkerKind.Prop) PropPreviewLookup.Draw(world, At, Rotation, Size, bounds, colour);
-        else PropsClientRuntime.DrawOutline(world, At, Rotation, Size, colour);
+        else if (Kind == PreviewMarkerKind.Box) world.Outline(At, Rotation, Size, colour);
+        else if (bounds is { } box && box.TryPlace(At, Rotation, Size, out var center, out var size))
+            world.Outline(center, Quaternion.Normalize(Rotation), size, colour);
+        else world.Marker(At, colour, 14, MarkerShape.Diamond);
         if (Name.Length > 0) world.Label(At, Name, Color.White);
     }
 }

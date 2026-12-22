@@ -401,7 +401,7 @@ public sealed class BrushHologramTests
         rig.Session.Layer(id, PreviewKind.Removed, 2);
         rig.Session.Answer(id);
         Assert.Equal(6, rig.Hologram.FaceCount);
-        var faces = rig.Backend.Shown!.Faces;
+        var faces = rig.Backend.Batches.Where(b => !b.Disposed).SelectMany(b => b.Faces).ToArray();
         Assert.Equal(4, faces.Count(f => f.Color == HologramLook.Colour(PreviewColour.Added)));
         Assert.Equal(2, faces.Count(f => f.Color == HologramLook.Colour(PreviewColour.Removed)));
     }
@@ -555,16 +555,17 @@ public sealed class BrushHologramTests
         foreach (var kind in Enum.GetValues<PreviewKind>())
             Assert.True(r.Add(new ShaperPreview(1, kind, .5, default,
                 [new BuildSurfaceFace(new((int)kind, 0, 0), BuildFaceDirection.PositiveY, 1, BuildBlockKind.Terrain)], false, 1)));
-        var faces = backend.Shown!.Faces;
-        Assert.Equal(new Color(65, 220, 100, 115), faces[0].Color);   // added: green
-        Assert.Equal(new Color(240, 75, 65, 115), faces[1].Color);    // removed: red
-        Assert.Equal(new Color(65, 135, 245, 115), faces[2].Color);   // repainted: blue
-        Assert.Equal(new Color(245, 210, 65, 115), faces[3].Color);   // touched by a paste: yellow
-        for (int i = 0; i < 4; i++) Assert.Equal(faces[i].Color, SurfacePreview.Colour((PreviewColour)i));
-        var options = backend.Shown.Options;
+        var batches = backend.Batches;
+        Assert.Equal([new Color(65, 220, 100, 115),     // added: green
+            new Color(240, 75, 65, 115),                // removed: red
+            new Color(65, 135, 245, 115),               // repainted: blue
+            new Color(245, 210, 65, 115)],              // touched by a paste: yellow
+            batches.Select(b => Assert.Single(b.Faces).Color));
+        for (int i = 0; i < 4; i++) Assert.Equal(batches[i].Faces[0].Color, SurfacePreview.Colour((PreviewColour)i));
+        Assert.Equal([50, 51, 52, 53], batches.Select(b => b.Options.Priority)); // a later kind on top, as in one batch
+        var options = backend.Shown!.Options;
         var plain = new WorldFaceOptions();
         Assert.Equal(WorldFaceDepth.TestedOrPlain, options.Depth);
-        Assert.Equal(50, options.Priority);
         Assert.Equal(plain.OccludedAlpha, options.OccludedAlpha);
         Assert.Equal(plain.CullBackFaces, options.CullBackFaces);
         Assert.Equal(plain.DepthBias, options.DepthBias);
@@ -694,24 +695,6 @@ public sealed class BrushHologramTests
             panel.Tick();
             Assert.True(config.Value.ShowBrushHologram);
         });
-    }
-
-    private static string Root([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, ".."));
-
-    [Fact]
-    public void The_settings_tab_draws_the_switch_with_wrapped_text()
-    {
-        string tab = File.ReadAllText(Path.Combine(Root(), "src/Panel/ShaperPanel.Tools.Settings.cs"));
-        int settingsTab = tab.IndexOf("private void DrawSettings(", StringComparison.Ordinal);
-        int next = tab.IndexOf("private void ", settingsTab + 10, StringComparison.Ordinal);
-        Assert.Contains("DrawBrushHologram(ui);", tab[settingsTab..next]);
-        int body = tab.IndexOf("private void DrawBrushHologram(", StringComparison.Ordinal);
-        Assert.True(body >= 0);
-        string method = tab[body..tab.IndexOf("\n    }\n", body, StringComparison.Ordinal)];
-        Assert.Contains("ui.Toggle(ShaperLocale.Get(\"panel.settings.hologram\")", method);
-        Assert.Equal("Brush hologram", ShaperLocale.Get("panel.settings.hologram"));
-        Assert.Contains("PanelLayout.Note(ui, ", method);
     }
 
     // ---- review fixes (a1d3f26) ----

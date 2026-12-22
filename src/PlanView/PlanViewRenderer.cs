@@ -1,6 +1,7 @@
 using System.Numerics;
 using Kiln;
 using KilnShaper.Client;
+using KilnShaper.Preview;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 
@@ -48,11 +49,60 @@ public readonly record struct PlanTopBarLayout(
 {
     /// <summary>Kiln's Text size the bar was laid out for (its words' sizes are times this).</summary>
     public float TextScale { get; init; } = 1;
+
+    /// <summary>The words it was laid out for: drawn as measured, not put together again each frame.</summary>
+    internal string Title { get; init; } = "";
+    internal string Height { get; init; } = "";
+    internal string Center { get; init; } = "";
+    internal string EdgePan { get; init; } = "";
+    internal string Exit { get; init; } = "";
 }
 
-/// <summary>Projects Plan View's 3D cursor targets, selection wireframes and corners through
-/// <see cref="CameraVisualSnapshot.Project"/> (matching the overridden local visual camera rather than the player's
-/// play camera) and draws the Plan View HUD bar with distinct visual cues for Surface, OutsideFace, Air and blocked/unavailable states.</summary>
+/// <summary>The words beside the cursor, wrapped once and kept until the target, the text size or the room changes. Render
+/// thread.</summary>
+internal sealed class PlanPill
+{
+    /// <summary>The widest a line gets, in HUD units at 100 % text, before the words wrap.</summary>
+    public const float MaxLine = 360f;
+
+    private PlanTargetSnapshot? target;
+    private double air;
+    private string? text, laid;
+    private float size, room;
+
+    public IReadOnlyList<string> Lines { get; private set; } = [];
+    public float Width { get; private set; }
+
+    /// <summary>What the pill says about <paramref name="shown"/>; null for nothing.</summary>
+    public string? Say(PlanTargetSnapshot shown, double airDistance)
+    {
+        if (ReferenceEquals(target, shown) && air == airDistance) return text;
+        (target, air) = (shown, airDistance);
+        string? said = shown.IsBlocked && !string.IsNullOrWhiteSpace(shown.Reason)
+            ? shown.Reason
+            : shown.Kind switch
+            {
+                PlanTargetKind.Surface => PlanViewText.CursorSurface(),
+                PlanTargetKind.OutsideFace => PlanViewText.CursorOutsideFace(),
+                PlanTargetKind.Air => PlanViewText.CursorAir(airDistance),
+                _ => shown.Reason,
+            };
+        return text = string.IsNullOrWhiteSpace(said) ? null : said;
+    }
+
+    public void Lay(IPlanDrawSink sink, string words, float textSize, float widest)
+    {
+        if (words == laid && textSize == size && widest == room) return;
+        (laid, size, room) = (words, textSize, widest);
+        (float Width, float Height) Measure(string t, float s) => (sink.MeasureTextWidth(t, s), s * 1.2f);
+        var lines = Panel.SidePanelLayout.Wrap(words, textSize, widest, Measure);
+        Lines = lines;
+        Width = lines.Count == 0 ? 0 : lines.Max(l => sink.MeasureTextWidth(l, textSize));
+    }
+}
+
+/// <summary>Draws Plan View's cursor targets, selection wireframes and corners on a <see cref="WorldCanvas"/> (the overhead
+/// picture that is really drawn, not the player's play camera), and draws the Plan View HUD bar with distinct visual cues for Surface, OutsideFace, Air and blocked/unavailable states.</summary>
 public static class PlanViewRenderer
 {
     public static readonly Color SurfaceColor = new(255, 215, 90, 240);
@@ -77,13 +127,6 @@ public static class PlanViewRenderer
     private static readonly Color ExitHover = new(220, 88, 56, 245);
     private static readonly Color Ink = new(255, 248, 234, 255);
     private static readonly Color Sub = new(204, 212, 224, 245);
-
-    private static readonly int[] BoxEdges =
-    [
-        0, 1, 1, 3, 3, 2, 2, 0,
-        4, 5, 5, 7, 7, 6, 6, 4,
-        0, 4, 1, 5, 2, 6, 3, 7,
-    ];
 
     /// <summary>Computes the Plan View top bar layout in surface pixels.</summary>
     public static PlanTopBarLayout LayTopBar(
@@ -152,7 +195,7 @@ public static class PlanViewRenderer
             titleX,
             heightX,
             midY,
-            u) { TextScale = ts };
+            u) { TextScale = ts, Title = title, Height = height, Center = centerText, EdgePan = edgeText, Exit = exitText };
     }
 
     /// <summary>Draws the top Plan View bar with obvious Exit, Center, Edge-Pan and height readout.</summary>
@@ -160,10 +203,7 @@ public static class PlanViewRenderer
         IPlanDrawSink sink,
         PlanTopBarLayout layout,
         Vector2? pointer,
-        string exitKey,
-        string focusKey,
-        bool edgePanOn,
-        int heightMetres)
+        bool edgePanOn)
     {
         if (!layout.Bar.IsValid) return;
         float u = layout.Unit;
@@ -174,113 +214,109 @@ public static class PlanViewRenderer
         sink.Rect(layout.Bar.X, layout.Bar.Y, layout.Bar.Right, layout.Bar.Bottom, Gold, 1.5f * u, 5f * u);
         sink.FillRect(layout.Bar.X + 6f * u, layout.Bar.Bottom - 2.5f * u, layout.Bar.Right - 6f * u, layout.Bar.Bottom - 0.5f * u, Ember, u);
 
-        sink.Text(layout.TitleX, layout.MidY, PlanViewText.BadgeTitle(), Ink, textSize, TextAlign.Left, TextStyle.Shadow, middle: true);
-        sink.Text(layout.HeightX, layout.MidY, PlanViewText.BadgeHeight(heightMetres), Sub, btnSize, TextAlign.Left, TextStyle.Shadow, middle: true);
+        sink.Text(layout.TitleX, layout.MidY, layout.Title, Ink, textSize, TextAlign.Left, TextStyle.Shadow, middle: true);
+        sink.Text(layout.HeightX, layout.MidY, layout.Height, Sub, btnSize, TextAlign.Left, TextStyle.Shadow, middle: true);
 
-        DrawChip(sink, layout.CenterButton, PlanViewText.BadgeCenter(string.IsNullOrWhiteSpace(focusKey) ? "Home" : focusKey),
+        DrawChip(sink, layout.CenterButton, layout.Center,
             pointer is { } p1 && layout.CenterButton.Contains(p1) ? ChipHover : ChipBg, Gold, Ink, btnSize, u);
 
-        DrawChip(sink, layout.EdgePanButton, edgePanOn ? PlanViewText.BadgeEdgePanOn() : PlanViewText.BadgeEdgePanOff(),
+        DrawChip(sink, layout.EdgePanButton, layout.EdgePan,
             pointer is { } p2 && layout.EdgePanButton.Contains(p2) ? ChipHover : ChipBg, edgePanOn ? OutsideFaceColor : Sub, Ink, btnSize, u);
 
-        DrawChip(sink, layout.ExitButton, PlanViewText.BadgeExit(string.IsNullOrWhiteSpace(exitKey) ? "F6" : exitKey),
+        DrawChip(sink, layout.ExitButton, layout.Exit,
             pointer is { } p3 && layout.ExitButton.Contains(p3) ? ExitHover : ExitBg, Gold, Ink, btnSize, u);
     }
 
-    /// <summary>Draws the player's current selection wireframe and Pos1/Pos2 markers projected through the Plan View
-    /// visual camera snapshot.</summary>
-    public static void DrawSelection(
-        IPlanDrawSink sink,
-        CameraVisualSnapshot view,
-        PlanViewport viewport,
-        ShaperGrid grid,
-        ShaperSelectionState selection,
-        float u)
+    /// <summary>Draws the player's current selection, in its own shape, and its two corners. <paramref name="curve"/>: a curve
+    /// selection's path (<see cref="CurveDisplay.Of"/>, worked out once per selection).</summary>
+    internal static void DrawSelection(WorldCanvas world, IPlanDrawSink sink, ShaperGrid grid, ShaperSelectionState selection, CurveDisplay? curve, float u)
     {
-        if (!viewport.IsValid) return;
-
-        if (selection.Selection is { Shape: SelectionShape.Curve } cw && CurveDisplay.Of(cw, selection.Cells, grid) is { } curve)
+        if (curve is not null)
         {
             for (int i = 1; i < curve.Line.Count; i++)
-                DrawWorldLine(sink, view, viewport, curve.Line[i - 1], curve.Line[i], SelectionColor, 2f * u);
+                world.Line(curve.Line[i - 1], curve.Line[i], SelectionColor, 2f * u);
             foreach (var rail in curve.Rails)
                 for (int i = 1; i < rail.Count; i++)
-                    DrawWorldLine(sink, view, viewport, rail[i - 1], rail[i], ShapeBoundsColor, 1.4f * u);
+                    world.Line(rail[i - 1], rail[i], ShapeBoundsColor, 1.4f * u);
             for (int i = 0; i < curve.Points.Count; i++)
-                DrawWorldDiamond(sink, view, viewport, curve.Points[i], i == 0 ? Corner1Color : SelectionColor, 6f * u);
+                DrawDiamond(world, sink, curve.Points[i], i == 0 ? Corner1Color : SelectionColor, 6f * u);
         }
         else if (selection.Selection is { } sel)
         {
             var (min, max) = grid.Corners(sel.Bounds);
-            var color = sel.Shape == SelectionShape.Cuboid ? SelectionColor : ShapeBoundsColor;
-            DrawWorldBox(sink, view, viewport, min, max, color, MathF.Max(1.5f, 1.8f * u));
+            float line = MathF.Max(1.5f, 1.8f * u);
+            world.Box(min, max, sel.Shape == SelectionShape.Cuboid ? SelectionColor : ShapeBoundsColor, line);
+            // A sphere, cylinder or outline shows its own shape inside the box of the cells it spans, as in the normal view.
+            if (sel.Shape != SelectionShape.Cuboid) AimDrawer.DrawShape(world, grid, sel, SelectionColor, line);
         }
 
         if (selection.Pos1 is { } p1)
-            DrawWorldDiamond(sink, view, viewport, grid.CenterOf(p1), Corner1Color, 7f * u);
-        if (selection.Pos2 is { } p2)
-            DrawWorldSquare(sink, view, viewport, grid.CenterOf(p2), Corner2Color, 7f * u);
+            DrawDiamond(world, sink, grid.CenterOf(p1), Corner1Color, 7f * u);
+        if (selection.Pos2 is { } p2 && world.ToScreen(grid.CenterOf(p2), out var s))
+            sink.FillRect(s.X - 7f * u, s.Y - 7f * u, s.X + 7f * u, s.Y + 7f * u, Corner2Color);
     }
 
-    /// <summary>Draws distinct cursor target geometry and status pill for Surface, OutsideFace, Air, OutOfReach,
-    /// Protected and Unavailable targets.</summary>
-    public static void DrawCursorTarget(
-        IPlanDrawSink sink,
-        CameraVisualSnapshot view,
-        PlanViewport viewport,
-        ShaperGrid grid,
-        PlanTargetSnapshot target,
-        double airDistance,
-        float u)
+    /// <summary>The path a held curve sweep has recorded so far.</summary>
+    internal static void DrawSweep(WorldCanvas world, ShaperGrid grid, IReadOnlyList<CellPos> sweep, float u)
     {
-        if (!viewport.IsValid) return;
-        float line = MathF.Max(1.5f, 1.8f * u);
-
-        if (target.HasWorldTarget)
+        int stride = Math.Max(1, sweep.Count / CurveDisplay.MaxSegments);
+        var last = grid.CenterOf(sweep[0]);
+        for (int i = 1; i < sweep.Count; i = i == sweep.Count - 1 ? sweep.Count : Math.Min(i + stride, sweep.Count - 1))
         {
-            var min = grid.CornerOf(target.Cell);
-            var max = grid.CornerOf(new CellPos(target.Cell.X + 1, target.Cell.Y + 1, target.Cell.Z + 1));
-
-            if (target.IsBlocked)
-            {
-                DrawWorldBox(sink, view, viewport, min, max, BlockedColor, line * 1.2f);
-                DrawFaceQuad(sink, view, viewport, min, max, target.Normal, BlockedFill);
-            }
-            else
-            {
-                switch (target.Kind)
-                {
-                    case PlanTargetKind.Surface:
-                        DrawWorldBox(sink, view, viewport, min, max, SurfaceColor, line * 1.15f);
-                        DrawFaceQuad(sink, view, viewport, min, max, target.Normal, SurfaceFill);
-                        break;
-
-                    case PlanTargetKind.OutsideFace:
-                        // Distinct outside-face indicator: cyan placement cell + subtle anchor face on solid cell + normal arrow.
-                        DrawWorldBox(sink, view, viewport, min, max, OutsideFaceColor, line * 1.15f);
-                        if (target.SolidCell is { } solid)
-                        {
-                            var sMin = grid.CornerOf(solid);
-                            var sMax = grid.CornerOf(new CellPos(solid.X + 1, solid.Y + 1, solid.Z + 1));
-                            DrawFaceQuad(sink, view, viewport, sMin, sMax, target.Normal, OutsideAnchorColor);
-                            var faceCenter = FaceCenter(sMin, sMax, target.Normal);
-                            var outCenter = grid.CenterOf(target.Cell);
-                            DrawWorldLine(sink, view, viewport, faceCenter, outCenter, OutsideFaceColor, line * 1.2f);
-                        }
-                        break;
-
-                    case PlanTargetKind.Air:
-                        // Distinct air indicator: sky-blue box + inner center diamond marker.
-                        DrawWorldBox(sink, view, viewport, min, max, AirColor, line);
-                        DrawWorldDiamond(sink, view, viewport, grid.CenterOf(target.Cell), AirColor, 6f * u);
-                        break;
-                }
-            }
+            var next = grid.CenterOf(sweep[i]);
+            world.Line(last, next, TargetLook.Gold, 2f * u);
+            last = next;
         }
+    }
 
-        if (target.CursorPixel is not { } px || !viewport.Rect.Contains(px)) return;
+    /// <summary>Draws the aimed cell in the colour of what it is (surface, outside face, air, blocked). Not while a brush is in
+    /// hand: a brush shows its ring, never a box on the aimed cell.</summary>
+    internal static void DrawTargetCell(WorldCanvas world, IPlanDrawSink sink, ShaperGrid grid, PlanTargetSnapshot target, float u)
+    {
+        if (!target.HasWorldTarget) return;
+        float line = MathF.Max(1.5f, 1.8f * u);
+        var min = grid.CornerOf(target.Cell);
+        var max = grid.CornerOf(new CellPos(target.Cell.X + 1, target.Cell.Y + 1, target.Cell.Z + 1));
+        if (target.IsBlocked)
+        {
+            world.Box(min, max, BlockedColor, line * 1.2f);
+            DrawFaceQuad(world, sink, min, max, target.Normal, BlockedFill);
+            return;
+        }
+        switch (target.Kind)
+        {
+            case PlanTargetKind.Surface:
+                world.Box(min, max, SurfaceColor, line * 1.15f);
+                DrawFaceQuad(world, sink, min, max, target.Normal, SurfaceFill);
+                break;
 
-        // Cursor reticle ring + distinct badge/reason pill near the cursor.
+            case PlanTargetKind.OutsideFace:
+                // Distinct outside-face indicator: cyan placement cell + subtle anchor face on solid cell + normal arrow.
+                world.Box(min, max, OutsideFaceColor, line * 1.15f);
+                if (target.SolidCell is { } solid)
+                {
+                    var sMin = grid.CornerOf(solid);
+                    var sMax = grid.CornerOf(new CellPos(solid.X + 1, solid.Y + 1, solid.Z + 1));
+                    DrawFaceQuad(world, sink, sMin, sMax, target.Normal, OutsideAnchorColor);
+                    world.Line(FaceCenter(sMin, sMax, target.Normal), grid.CenterOf(target.Cell), OutsideFaceColor, line * 1.2f);
+                }
+                break;
+
+            case PlanTargetKind.Air:
+                // Distinct air indicator: sky-blue box + inner center diamond marker.
+                world.Box(min, max, AirColor, line);
+                DrawDiamond(world, sink, grid.CenterOf(target.Cell), AirColor, 6f * u);
+                break;
+        }
+    }
+
+    /// <summary>Draws the ring at the pointer and the pill that says what it points at, or why nothing can be done there.</summary>
+    internal static void DrawPointer(IPlanDrawSink sink, PlanViewport viewport, PlanTargetSnapshot target, Vector2? pointer, double airDistance,
+        PlanPill pill, float u, float textScale)
+    {
+        // The ring is the pointer: it never waits for the server.
+        if (pointer is not { } px || !viewport.Rect.Contains(px)) return;
+
         Color ringColor = target.IsBlocked
             ? (target.Block is PlanBlockReason.OutOfReach or PlanBlockReason.Protected ? BlockedColor : UnavailableColor)
             : target.Kind switch
@@ -295,42 +331,35 @@ public static class PlanViewRenderer
         sink.Circle(px.X, px.Y, radius, ringColor, MathF.Max(1.25f, 1.5f * u), 24);
         if (target.Block is PlanBlockReason.OutOfReach or PlanBlockReason.Protected)
         {
-            float d = 4.5f * u;
+            float d = 4.5f * u, line = MathF.Max(1.5f, 1.8f * u);
             sink.Line(new(px.X - d, px.Y - d), new(px.X + d, px.Y + d), BlockedColor, line);
             sink.Line(new(px.X - d, px.Y + d), new(px.X + d, px.Y - d), BlockedColor, line);
         }
-
-        string? pill = target.IsBlocked && !string.IsNullOrWhiteSpace(target.Reason)
-            ? target.Reason
-            : target.Kind switch
-            {
-                PlanTargetKind.Surface => PlanViewText.CursorSurface(),
-                PlanTargetKind.OutsideFace => PlanViewText.CursorOutsideFace(),
-                PlanTargetKind.Air => PlanViewText.CursorAir(airDistance),
-                _ => target.Reason,
-            };
-
-        if (!string.IsNullOrWhiteSpace(pill))
-            DrawCursorPill(sink, px, viewport, pill!, ringColor, u);
+        if (pill.Say(target, airDistance) is { } text) DrawCursorPill(sink, px, viewport, pill, text, ringColor, u, textScale);
     }
 
-    private static void DrawCursorPill(IPlanDrawSink sink, Vector2 cursor, PlanViewport viewport, string text, Color accent, float u)
+    // Long reasons wrap: the pill always fits on the picture whole.
+    private static void DrawCursorPill(IPlanDrawSink sink, Vector2 cursor, PlanViewport viewport, PlanPill pill, string text, Color accent, float u, float ts)
     {
-        float ts = ShaperTextScale.Current;
         float size = 13f * ts * u;
         float padX = 8f * u;
-        float h = 22f * ShaperTextScale.Grow(ts) * u;
-        float w = sink.MeasureTextWidth(text, size) + padX * 2f;
+        float edge = 4f * u;
+        pill.Lay(sink, text, size, MathF.Max(size, MathF.Min(PlanPill.MaxLine * ShaperTextScale.Grow(ts) * u, viewport.Rect.Width - 2 * (edge + padX))));
+        float lineH = size * 1.3f;
+        float h = 22f * ShaperTextScale.Grow(ts) * u + (pill.Lines.Count - 1) * lineH;
+        float w = pill.Width + padX * 2f;
         float x = cursor.X + 16f * u;
         float y = cursor.Y + 14f * u;
         if (x + w > viewport.Rect.Right - 6f * u) x = cursor.X - w - 14f * u;
         if (y + h > viewport.Rect.Bottom - 6f * u) y = cursor.Y - h - 14f * u;
-        x = Math.Clamp(x, viewport.Rect.X + 4f * u, MathF.Max(viewport.Rect.X + 4f * u, viewport.Rect.Right - w - 4f * u));
-        y = Math.Clamp(y, viewport.Rect.Y + 4f * u, MathF.Max(viewport.Rect.Y + 4f * u, viewport.Rect.Bottom - h - 4f * u));
+        x = Math.Clamp(x, viewport.Rect.X + edge, MathF.Max(viewport.Rect.X + edge, viewport.Rect.Right - w - edge));
+        y = Math.Clamp(y, viewport.Rect.Y + edge, MathF.Max(viewport.Rect.Y + edge, viewport.Rect.Bottom - h - edge));
 
         sink.FillRect(x, y, x + w, y + h, Slate, 3f * u);
         sink.FillRect(x, y, x + 3f * u, y + h, accent);
-        sink.Text(x + padX + 1.5f * u, y + h * 0.5f, text, Ink, size, TextAlign.Left, TextStyle.Shadow, middle: true);
+        float mid = y + h * 0.5f - (pill.Lines.Count - 1) * lineH * 0.5f;
+        for (int i = 0; i < pill.Lines.Count; i++)
+            sink.Text(x + padX + 1.5f * u, mid + i * lineH, pill.Lines[i], Ink, size, TextAlign.Left, TextStyle.Shadow, middle: true);
     }
 
     private static void DrawChip(IPlanDrawSink sink, PlanRect r, string label, Color bg, Color border, Color ink, float fontSize, float u)
@@ -340,21 +369,7 @@ public static class PlanViewRenderer
         sink.Text(r.X + r.Width * 0.5f, r.Y + r.Height * 0.5f, label, ink, fontSize, TextAlign.Center, TextStyle.Shadow, middle: true);
     }
 
-    internal static void DrawWorldBox(IPlanDrawSink sink, CameraVisualSnapshot view, PlanViewport viewport, WorldPosition min, WorldPosition max, Color color, float thickness)
-    {
-        Span<WorldPosition> corners = stackalloc WorldPosition[8];
-        for (int i = 0; i < 8; i++)
-        {
-            corners[i] = new WorldPosition(
-                (i & 1) != 0 ? max.X : min.X,
-                (i & 2) != 0 ? max.Y : min.Y,
-                (i & 4) != 0 ? max.Z : min.Z);
-        }
-        for (int e = 0; e < BoxEdges.Length; e += 2)
-            DrawWorldLine(sink, view, viewport, corners[BoxEdges[e]], corners[BoxEdges[e + 1]], color, thickness);
-    }
-
-    private static void DrawFaceQuad(IPlanDrawSink sink, CameraVisualSnapshot view, PlanViewport viewport, WorldPosition min, WorldPosition max, Vector3 normal, Color fill)
+    private static void DrawFaceQuad(WorldCanvas world, IPlanDrawSink sink, WorldPosition min, WorldPosition max, Vector3 normal, Color fill)
     {
         Span<WorldPosition> pts = stackalloc WorldPosition[4];
         if (MathF.Abs(normal.X) >= MathF.Abs(normal.Y) && MathF.Abs(normal.X) >= MathF.Abs(normal.Z))
@@ -385,7 +400,7 @@ public static class PlanViewRenderer
         Span<Vector2> screen = stackalloc Vector2[4];
         for (int i = 0; i < 4; i++)
         {
-            if (!TryProject(view, viewport, pts[i], out screen[i])) return;
+            if (!world.ToScreen(pts[i], out screen[i])) return;
         }
         sink.FillPolygon(screen, fill);
     }
@@ -400,39 +415,9 @@ public static class PlanViewRenderer
         return new(cx, normal.Y >= 0 ? max.Y : min.Y, cz);
     }
 
-    private static void DrawWorldLine(IPlanDrawSink sink, CameraVisualSnapshot view, PlanViewport viewport, WorldPosition a, WorldPosition b, Color color, float thickness)
+    private static void DrawDiamond(WorldCanvas world, IPlanDrawSink sink, WorldPosition p, Color color, float r)
     {
-        if (TryProject(view, viewport, a, out var sa) && TryProject(view, viewport, b, out var sb))
-            sink.Line(sa, sb, color, thickness);
-    }
-
-    private static void DrawWorldDiamond(IPlanDrawSink sink, CameraVisualSnapshot view, PlanViewport viewport, WorldPosition p, Color color, float r)
-    {
-        if (!TryProject(view, viewport, p, out var s)) return;
-        Span<Vector2> pts = [new(s.X, s.Y - r), new(s.X + r, s.Y), new(s.X, s.Y + r), new(s.X - r, s.Y)];
-        sink.FillPolygon(pts, color);
-    }
-
-    private static void DrawWorldSquare(IPlanDrawSink sink, CameraVisualSnapshot view, PlanViewport viewport, WorldPosition p, Color color, float r)
-    {
-        if (!TryProject(view, viewport, p, out var s)) return;
-        sink.FillRect(s.X - r, s.Y - r, s.X + r, s.Y + r, color);
-    }
-
-    internal static bool TryProject(CameraVisualSnapshot view, PlanViewport viewport, WorldPosition p, out Vector2 pixel)
-    {
-        pixel = default;
-        if (!viewport.IsValid) return false;
-        try
-        {
-            var proj = view.Project(p, viewport.Origin, viewport.Size);
-            if (!proj.WithinDepth || proj.Pixel is not { } px) return false;
-            pixel = px;
-            return true;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
+        if (world.ToScreen(p, out var s))
+            sink.FillPolygon([new(s.X, s.Y - r), new(s.X + r, s.Y), new(s.X, s.Y + r), new(s.X - r, s.Y)], color);
     }
 }

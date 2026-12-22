@@ -73,13 +73,14 @@ public sealed class FakeWorld : IShaperWorld
     public Func<CellPos, bool>? Solid { get; set; }
     /// <summary>False: the ray can't tell (Kiln.Queries off, the area not loaded).</summary>
     public bool RaysKnown { get; set; } = true;
+    public string RaysUnknownBecause { get; set; } = "not loaded";
     public List<(WorldPosition From, WorldPosition To)> Rays { get; } = [];
 
     /// <summary>An exact walk through the 0.5 m cells: the point where the segment enters the first solid cell.</summary>
     public ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to)
     {
         Rays.Add((from, to));
-        if (!RaysKnown) return ShaperRayAnswer.Unknown("not loaded");
+        if (!RaysKnown) return ShaperRayAnswer.Unknown(RaysUnknownBecause);
         bool IsSolid(CellPos c) => Solid?.Invoke(c) ?? (Cells.TryGetValue(c, out var v) && v.Fill > 0);
         double[] o = [from.X, from.Y, from.Z], d = [to.X - from.X, to.Y - from.Y, to.Z - from.Z];
         double length = Math.Sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
@@ -432,6 +433,10 @@ public sealed class FakeJob(long total, Task<JobOutcome> done) : IShaperJob
 
 public sealed class FakeGuard : IWorldGuard
 {
+    /// <summary>How often the bases around an area were looked up.</summary>
+    public int BaseCalls { get; set; }
+    private List<TouchedBase> LookedUp() { BaseCalls++; return Bases; }
+
     public List<TouchedBase> Bases { get; } = [];
     public List<(CellBox Box, GuardedObject Object)> Protected { get; } = [];
     public int ProtectedCalls { get; private set; }
@@ -445,7 +450,7 @@ public sealed class FakeGuard : IWorldGuard
     }
 
     public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box) =>
-        Bases.Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();
+        LookedUp().Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();
 
     public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box)
     {

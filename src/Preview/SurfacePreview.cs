@@ -1,4 +1,3 @@
-using System.Numerics;
 using Kiln;
 
 namespace KilnShaper.Preview;
@@ -18,7 +17,6 @@ public sealed class SurfacePreview
     public bool Complete { get; private set; }
     public bool Thinned { get; private set; }
     public WorldPosition Origin { get; private set; }
-    public IReadOnlyList<WorldFace> Faces { get; private set; } = [];
     public IReadOnlyList<BuildSurfaceFace> RawFaces { get; private set; } = [];
     public int TotalFaces { get; private set; }
     public double CellSize { get; private set; }
@@ -51,21 +49,11 @@ public sealed class SurfacePreview
             pages.Clear(); first = null; header = null;
             return false;
         }
-        var faces = new WorldFace[p.RetainedFaces];
         var raw = new BuildSurfaceFace[p.RetainedFaces];
-        foreach (var (page, kind) in pages.Values)
-        {
-            for (var i = 0; i < page.Faces.Count; i++)
-            {
-                var face = page.Faces[i];
-                raw[page.Offset + i] = face;
-                var min = new Vector3((float)(face.Cell.X * e.CellSize), (float)(face.Cell.Y * e.CellSize), (float)(face.Cell.Z * e.CellSize));
-                faces[page.Offset + i] = WorldFace.CellSide(min, (float)e.CellSize, (WorldCellSide)face.Direction, Colour(kind));
-            }
-        }
-        Faces = Array.AsReadOnly(faces); RawFaces = Array.AsReadOnly(raw); CellSize = e.CellSize;
+        foreach (var (page, _) in pages.Values)
+            for (var i = 0; i < page.Faces.Count; i++) raw[page.Offset + i] = page.Faces[i];
+        RawFaces = Array.AsReadOnly(raw); CellSize = e.CellSize;
         TotalFaces = p.TotalFaces; Thinned = p.Thinned; Complete = true;
-        // Release decoded pages as soon as the bounded render geometry exists.
         pages.Clear(); first = null; header = null;
         return true;
     }
@@ -73,7 +61,7 @@ public sealed class SurfacePreview
     public void Clear()
     {
         pages.Clear(); first = null; header = null; Id = 0; Complete = Thinned = false;
-        Faces = []; RawFaces = []; TotalFaces = 0; CellSize = 0; Origin = default;
+        RawFaces = []; TotalFaces = 0; CellSize = 0; Origin = default;
     }
     public static Color Colour(PreviewColour kind) => kind switch
     {
@@ -83,11 +71,4 @@ public sealed class SurfacePreview
         PreviewColour.Overlap => new(245, 210, 65, 115),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
-    /// <summary>Evenly thin on every frame, bounding projection work as well as polygon calls. Never accumulates across frames.</summary>
-    public int Fallback(int budget, Action<WorldFace> draw)
-    {
-        var n = Math.Min(Math.Clamp(budget, 0, FaceLimit), Faces.Count);
-        for (var i = 0; i < n; i++) draw(Faces[(int)((long)i * Faces.Count / n)]);
-        return n;
-    }
 }

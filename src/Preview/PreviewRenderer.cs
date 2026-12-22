@@ -7,7 +7,9 @@ namespace KilnShaper.Preview;
 /// <summary>Thin render seam: TestKit has no K4 fake, so host tests record these calls instead of claiming GPU coverage.</summary>
 public interface IPreviewFaceBatch : IDisposable
 {
+    /// <summary>It still draws. Costs a call into Kiln: not for every frame.</summary>
     bool Live { get; }
+    /// <summary>Costs a call into Kiln, and nothing at all once disposed.</summary>
     void Hide(bool hidden);
 }
 public interface IPreviewFaceBackend
@@ -18,99 +20,181 @@ public interface IPreviewFaceBackend
 public sealed class KilnFaceBackend : IPreviewFaceBackend
 {
     public bool Available => Render.FacesAvailable;
-    public IPreviewFaceBatch Create(IReadOnlyList<WorldFace> faces, WorldFaceOptions options) => new Batch(Render.CreateFaces(faces.ToArray(), options));
+    public IPreviewFaceBatch Create(IReadOnlyList<WorldFace> faces, WorldFaceOptions options) =>
+        new Batch(Render.CreateFaces(faces as WorldFace[] ?? faces.ToArray(), options));
     private sealed class Batch(WorldFaceBatch batch) : IPreviewFaceBatch
     {
         public bool Live => batch.State == WorldFaceBatchState.Live;
-        public void Hide(bool hidden) => batch.SetOptions(batch.Options with { Hidden = hidden });
+        public void Hide(bool hidden)
+        {
+            // The owner may have released it since this frame took its layers.
+            try { batch.SetOptions(batch.Options with { Hidden = hidden }); }
+            catch (ObjectDisposedException) { }
+        }
         public void Dispose() => batch.Dispose();
     }
 }
 
-/// <summary>One preview, up to four colours and 50k faces altogether. Replacement and Esc always release the old GPU batch.</summary>
-public sealed class PreviewRenderer(IPreviewFaceBackend backend) : IDisposable
+/// <summary>One preview, up to four colours and 50k faces altogether. Replacement and Esc always release the old GPU batches.
+/// <para>The pages of a preview arrive a colour at a time. Each colour becomes a batch of its own, once: a later one never touches
+/// the earlier ones. The owner builds and clears on its own thread; <see cref="Frame"/> runs on the render thread and takes the
+/// finished layers as they are, so a frame never waits while 50k faces are being made.</para></summary>
+public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clock = null) : IDisposable
 {
-    private IPreviewFaceBatch? batch;
-    private readonly Dictionary<PreviewKind, ShaperPreview> layers = [];
-    private WorldFace[] faces = [];
+    /// <summary>How often a frame asks whether a batch still draws (it ends with the client world).</summary>
+    internal const long LiveCheckMs = 500;
+    // How far a face may lie from its batch's origin (kiln.render keeps faces as floats).
+    private const double NativeReach = 65536;
+
+    // One colour's faces and their batch. The render thread alone uses what isn't readonly.
+    private sealed class Layer(PreviewKind kind, WorldFace[] faces, WorldPosition origin, WorldPosition grid, double cellSize,
+        IPreviewFaceBatch? batch, bool hidden)
+    {
+        private bool hidden = hidden, ended = batch is null;
+        private long checkAt;
+        private volatile bool released; // by the owner, maybe while a frame still has this layer
+
+        public PreviewKind Kind => kind;
+        public WorldFace[] Faces => faces;
+        public WorldPosition Origin => origin;
+        public WorldPosition Grid => grid;
+        public double CellSize => cellSize;
+
+        /// <summary>Shows or hides the batch; true when the faces have to be drawn another way.</summary>
+        public bool NeedsDrawing(bool hide, long now)
+        {
+            if (ended) return true;
+            if (hide != hidden) batch!.Hide(hidden = hide);
+            if (now >= checkAt)
+            {
+                checkAt = now + LiveCheckMs;
+                ended = !batch!.Live && !released;
+            }
+            return ended;
+        }
+
+        public void Release()
+        {
+            released = true;
+            batch?.Dispose();
+        }
+    }
+
+    private sealed record Outline(WorldPosition Min, WorldPosition Max, Color Colour);
+
+    private readonly Func<long> clock = clock ?? (static () => Environment.TickCount64);
+    private volatile Layer[] layers = []; // in the order of their colours; replaced whole
+    private volatile Outline? box;
+    private volatile bool hidden;         // what the last frame asked for: a batch made while a menu is open starts hidden
+
     public uint Id { get; private set; }
-    public WorldPosition Origin { get; private set; }
-    public bool Thinned { get; private set; }
-    public int FaceCount => faces.Length;
+    public int FaceCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (var layer in layers) n += layer.Faces.Length;
+            return n;
+        }
+    }
     public int FallbackBudget { get; set; } = 2_000;
-    public (WorldPosition Min, WorldPosition Max, Color Colour)? Box { get; private set; }
     /// <summary>Optional colour for each kind (s5-holo: the brush hologram's blue and red). Null: <see cref="SurfacePreview.Colour"/>.</summary>
     public Func<PreviewColour, Color>? Colours { get; init; }
-    /// <summary>Optional change to the GPU batch's options (s5-holo: see-through where buried, its own priority). Null: the defaults.</summary>
+    /// <summary>Optional change to the GPU batches' options (s5-holo: see-through where buried, its own priority). Null: the defaults.</summary>
     public Func<WorldFaceOptions, WorldFaceOptions>? Style { get; init; }
     public void Begin(uint id)
     {
         Clear(); Id = id;
     }
-    public void ShowBox(WorldPosition min, WorldPosition max, Color colour) => Box = (min, max, colour);
+    public void ShowBox(WorldPosition min, WorldPosition max, Color colour) => box = new(min, max, colour);
     public bool Add(ShaperPreview preview)
     {
-        if (Id == 0 || preview.Id != Id || !Enum.IsDefined(preview.Kind) ||
-            !double.IsFinite(preview.CellSize) || preview.CellSize <= 0 || preview.CellSize > 1024 ||
-            !Valid(preview.Origin.X) || !Valid(preview.Origin.Y) || !Valid(preview.Origin.Z) ||
-            preview.Faces.Count > SurfacePreview.FaceLimit) return false;
-        if (layers.Count > 0 && (layers.Values.First().Origin != preview.Origin || layers.Values.First().CellSize != preview.CellSize)) return false;
-        var count = layers.Where(x => x.Key != preview.Kind).Sum(x => x.Value.Faces.Count) + preview.Faces.Count;
-        if (count > SurfacePreview.FaceLimit) return false;
-        foreach (var f in preview.Faces)
-            if (!Enum.IsDefined(f.Direction) || !Enum.IsDefined(f.Kind)) return false;
-        var reference = layers.Where(x => x.Key != preview.Kind).SelectMany(x => x.Value.Faces).Concat(preview.Faces).FirstOrDefault().Cell;
-        var batchOrigin = new WorldPosition(preview.Origin.X + reference.X * preview.CellSize,
-            preview.Origin.Y + reference.Y * preview.CellSize, preview.Origin.Z + reference.Z * preview.CellSize);
-        if (!Valid(batchOrigin.X) || !Valid(batchOrigin.Y) || !Valid(batchOrigin.Z)) return false;
-        layers[preview.Kind] = preview with { Faces = preview.Faces.ToArray() };
-        Origin = batchOrigin;
-        Thinned = layers.Values.Any(x => x.Thinned);
-        faces = layers.OrderBy(x => x.Key).SelectMany(x => x.Value.Faces.Select(f => WorldFace.CellSide(
-            new Vector3((float)(((long)f.Cell.X - reference.X) * preview.CellSize), (float)(((long)f.Cell.Y - reference.Y) * preview.CellSize), (float)(((long)f.Cell.Z - reference.Z) * preview.CellSize)),
-            (float)preview.CellSize, (WorldCellSide)f.Direction, ColourOf((PreviewColour)x.Key)))).ToArray();
-        batch?.Dispose(); batch = null;
-        if (backend.Available && faces.Length > 0 && faces.All(InNativeRange))
+        double size = preview.CellSize;
+        var grid = preview.Origin;
+        var given = preview.Faces;
+        if (Id == 0 || preview.Id != Id || !Enum.IsDefined(preview.Kind) || !double.IsFinite(size) || size <= 0 || size > 1024 ||
+            !Valid(grid.X) || !Valid(grid.Y) || !Valid(grid.Z)) return false;
+        var now = layers;
+        int others = 0;
+        foreach (var layer in now)
         {
-            var options = new WorldFaceOptions { Origin = Origin, Depth = WorldFaceDepth.TestedOrPlain, Priority = 50 };
-            batch = backend.Create(faces, Style is { } style ? style(options) with { Origin = Origin } : options);
+            if (layer.Grid != grid || layer.CellSize != size) return false;
+            if (layer.Kind != preview.Kind) others += layer.Faces.Length;
+        }
+        if (given.Count > SurfacePreview.FaceLimit - others) return false;
+
+        // Near its first face, so far-out worlds keep whole millimetres.
+        var near = given.Count > 0 ? given[0].Cell : default;
+        var origin = new WorldPosition(grid.X + near.X * size, grid.Y + near.Y * size, grid.Z + near.Z * size);
+        if (!Valid(origin.X) || !Valid(origin.Y) || !Valid(origin.Z)) return false;
+        var colour = Colours?.Invoke((PreviewColour)preview.Kind) ?? SurfacePreview.Colour((PreviewColour)preview.Kind);
+        var faces = new WorldFace[given.Count];
+        double reach = 0;
+        for (int i = 0; i < faces.Length; i++)
+        {
+            var f = given[i];
+            if ((uint)f.Direction > (uint)BuildFaceDirection.PositiveZ) return false;
+            double x = ((long)f.Cell.X - near.X) * size, y = ((long)f.Cell.Y - near.Y) * size, z = ((long)f.Cell.Z - near.Z) * size;
+            reach = Math.Max(reach, Math.Max(Math.Abs(x), Math.Max(Math.Abs(y), Math.Abs(z))));
+            faces[i] = WorldFace.CellSide(new Vector3((float)x, (float)y, (float)z), (float)size, (WorldCellSide)f.Direction, colour);
+        }
+
+        bool hide = hidden;
+        IPreviewFaceBatch? batch = null;
+        if (faces.Length > 0 && reach + size <= NativeReach && backend.Available)
+        {
+            var options = new WorldFaceOptions { Depth = WorldFaceDepth.TestedOrPlain, Priority = 50 };
+            options = Style?.Invoke(options) ?? options;
+            // Where colours lie over each other the later kind is on top, whichever came first.
+            batch = backend.Create(faces, options with { Origin = origin, Hidden = hide, Priority = options.Priority + (int)preview.Kind });
             if (!batch.Live) { batch.Dispose(); batch = null; }
         }
+        Layer[] next = [.. now.Where(l => l.Kind != preview.Kind), new Layer(preview.Kind, faces, origin, grid, size, batch, hide)];
+        layers = [.. next.OrderBy(l => l.Kind)];
+        foreach (var layer in now)
+            if (layer.Kind == preview.Kind) layer.Release();
         return true;
     }
-    private Color ColourOf(PreviewColour kind) => Colours?.Invoke(kind) ?? SurfacePreview.Colour(kind);
-    private static bool InNativeRange(WorldFace f)
-    {
-        bool In(Vector3 p) => Math.Abs(p.X) <= 65536 && Math.Abs(p.Y) <= 65536 && Math.Abs(p.Z) <= 65536;
-        return In(f.Corner) && In(f.Corner + f.EdgeU) && In(f.Corner + f.EdgeV) && In(f.Corner + f.EdgeU + f.EdgeV);
-    }
     private static bool Valid(double v) => double.IsFinite(v) && Math.Abs(v) <= 1e9;
-    public int DrawFallback(Action<WorldFace, WorldPosition> draw, bool hudShown = true)
+
+    /// <summary>Shows or hides the batches and hands the faces no batch draws to <paramref name="draw"/>, evenly thinned to
+    /// <see cref="FallbackBudget"/>. <paramref name="batchesFit"/>: the picture is the one the batches are drawn for.</summary>
+    internal int DrawFallback<T>(T state, Action<T, WorldFace, WorldPosition> draw, bool hudShown = true, bool batchesFit = true)
     {
-        batch?.Hide(!hudShown);
-        if (!hudShown || batch is { Live: true }) return 0;
-        int n = Math.Min(Math.Clamp(FallbackBudget, 0, SurfacePreview.FaceLimit), faces.Length);
-        for (int i = 0; i < n; i++) draw(faces[(int)((long)i * faces.Length / n)], Origin);
-        return n;
-    }
-    public void Frame(RenderFrameEvent frame)
-    {
-        if (Box is { } b && frame.PlayHudShown) frame.World.Box(b.Min, b.Max, b.Colour);
-        DrawFallback((face, origin) =>
+        var shown = layers;
+        bool hide = hidden = !hudShown || !batchesFit;
+        if (shown.Length == 0) return 0;
+        long now = clock();
+        int total = 0;
+        foreach (var layer in shown)
+            if (layer.NeedsDrawing(hide, now) || !batchesFit) total += layer.Faces.Length;
+        if (!hudShown || total == 0) return 0;
+        int n = Math.Min(Math.Clamp(FallbackBudget, 0, SurfacePreview.FaceLimit), total), drawn = 0, before = 0;
+        foreach (var layer in shown)
         {
-            Span<Vector2> points = stackalloc Vector2[4];
-            Span<Vector3> corners = [face.Corner, face.Corner + face.EdgeU, face.Corner + face.EdgeU + face.EdgeV, face.Corner + face.EdgeV];
-            for (int i = 0; i < 4; i++)
-            {
-                var c = corners[i];
-                if (!frame.Camera.Project(new(origin.X + c.X, origin.Y + c.Y, origin.Z + c.Z), frame.Width, frame.Height, out points[i], out _)) return;
-            }
-            frame.PlayHud.FillPolygon(points, face.Color);
-        }, frame.PlayHudShown);
+            if (!layer.NeedsDrawing(hide, now) && batchesFit) continue;
+            for (; drawn < n && (int)((long)drawn * total / n) - before is var i && i < layer.Faces.Length; drawn++)
+                draw(state, layer.Faces[i], layer.Origin);
+            before += layer.Faces.Length;
+        }
+        return drawn;
     }
+
+    /// <summary>Render thread, without the owner's lock.</summary>
+    public void Frame(RenderFrameEvent frame) => Draw(WorldCanvas.Of(frame), frame.PlayHudShown);
+
+    internal void Draw(WorldCanvas world, bool hudShown)
+    {
+        if (box is { } b && hudShown) world.Box(b.Min, b.Max, b.Colour);
+        // Kiln's batches look through the player's own camera: over Plan View's picture the faces are drawn by hand.
+        DrawFallback(world, static (canvas, face, origin) => canvas.Fill(face, origin), hudShown, batchesFit: !world.Overhead);
+    }
+
     public void Clear()
     {
-        batch?.Dispose(); batch = null; layers.Clear(); faces = []; Id = 0; Box = null; Thinned = false;
+        var old = layers;
+        layers = []; box = null; Id = 0;
+        foreach (var layer in old) layer.Release();
     }
     public void Dispose() => Clear();
 }

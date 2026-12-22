@@ -55,9 +55,13 @@ public sealed record PlanTargetSnapshot(
     /// <summary>Whether the target is allowed for placement/editing according to the latest advisory server read.</summary>
     public bool IsBlocked => Block != PlanBlockReason.None;
 
-    /// <summary>Converts to a <see cref="ShaperTarget"/> for <see cref="IShaperTargetSource"/> consumers
-    /// (selection corners, tools, Blueprint/Site paste, terrain eyedropper).</summary>
-    public ShaperTarget ToShaperTarget()
+    private ShaperTarget? asTarget;
+
+    /// <summary>This target as a <see cref="ShaperTarget"/> for <see cref="IShaperTargetSource"/> consumers (selection
+    /// corners, tools, Blueprint/Site paste, terrain eyedropper). Made once: it is read every frame.</summary>
+    public ShaperTarget ToShaperTarget() => asTarget ??= MakeTarget();
+
+    private ShaperTarget MakeTarget()
     {
         if (!HasWorldTarget || PickRay is not { } ray)
             return ShaperTarget.Unavailable(Reason, drawsOwnMarker: true);
@@ -91,449 +95,418 @@ public sealed record PlanTargetSnapshot(
         new(PlanTargetKind.Unavailable, block, reason, default, null, null, null, Vector3.UnitY, null, pixel, viewport, frame, sessionGeneration);
 }
 
-/// <summary>Optional direct hosted ray querier seam (for unit tests exercising the exact <c>Scheduler.Post</c> +
-/// <c>Queries.RaycastVoxels</c> + <c>Client.Post</c> contract directly without going through <c>plan.pick</c>).</summary>
-public interface IPlanRayQuerier
-{
-    /// <summary>Queues a query for <paramref name="ray"/> on the supported server tick thread and invokes
-    /// <paramref name="deliver"/> back on the client thread once resolved.</summary>
-    void Query(
-        CameraPickRay ray,
-        double airDistance,
-        bool snapToFace,
-        Func<bool> stillCurrent,
-        Action<ShaperArgs> deliver);
-}
-
-/// <summary>Pairs same-frame <see cref="CameraVisualSnapshot"/> + cursor pixel + picture viewport, dispatches
-/// coalesced queries on the supported server tick thread (<c>plan.pick</c> via <see cref="IShaperSession"/> or an
-/// explicit <see cref="IPlanRayQuerier"/>), and discards every stale or superseded reply without overwriting or
-/// clearing a newer target.</summary>
-internal sealed class PlanCursorPicker
+/// <summary>One cursor pixel on one drawn camera picture: the ray a pick follows. <see cref="Answer"/> is null until the server
+/// answered it.</summary>
+internal sealed class PlanPickSample(
+    CameraVisualSnapshot snapshot,
+    CameraPickRay ray,
+    Vector2 pixel,
+    PlanViewport viewport,
+    double airDistance,
+    bool snapToFace,
+    uint clientSession,
+    uint serverSession)
 {
     private const double PosePosTolerance = 1e-4;
     private const float PoseRotDotTolerance = 1f - 1e-5f;
     private const float PixelToleranceSq = 0.25f; // 0.5 px
 
-    private sealed record PickSample(
-        long Sequence,
-        CameraVisualSnapshot Snapshot,
-        CameraPickRay Ray,
-        Vector2 Pixel,
-        PlanViewport Viewport,
-        double AirDistance,
-        bool SnapToFace,
-        uint ClientSession,
-        uint ServerSession);
+    private volatile PlanTargetSnapshot? answer;
+
+    public CameraVisualSnapshot Snapshot => snapshot;
+    public CameraPickRay Ray => ray;
+    public Vector2 Pixel => pixel;
+    public PlanViewport Viewport => viewport;
+    public double AirDistance => airDistance;
+    public bool SnapToFace => snapToFace;
+    public uint ClientSession => clientSession;
+    public uint ServerSession => serverSession;
+
+    /// <summary>A click waits for this one: it is asked before anything the pointer did since, and never dropped for it.</summary>
+    public bool Pinned { get; set; }
+
+    /// <summary>What lies under the pixel; null while nobody answered.</summary>
+    public PlanTargetSnapshot? Answer { get => answer; set => answer = value; }
+
+    /// <summary>Whether a pick for these inputs asks the same thing.</summary>
+    public bool Asks(CameraVisualSnapshot view, Vector2 at, PlanViewport port, double air, bool snap, uint client, uint server) =>
+        clientSession == client &&
+        serverSession == server &&
+        snapToFace == snap &&
+        Math.Abs(airDistance - air) < 1e-4 &&
+        viewport == port &&
+        Vector2.DistanceSquared(pixel, at) <= PixelToleranceSq &&
+        SameView(snapshot, view);
+
+    internal static bool SameView(CameraVisualSnapshot a, CameraVisualSnapshot b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a.SessionGeneration != b.SessionGeneration) return false;
+        if (MathF.Abs(a.FieldOfViewDegrees - b.FieldOfViewDegrees) > 1e-4f ||
+            MathF.Abs(a.AspectRatio - b.AspectRatio) > 1e-4f ||
+            MathF.Abs(a.NearPlane - b.NearPlane) > 1e-4f ||
+            MathF.Abs(a.FarPlane - b.FarPlane) > 1e-4f)
+            return false;
+        var pa = a.Pose.Position;
+        var pb = b.Pose.Position;
+        if (Math.Abs(pa.X - pb.X) > PosePosTolerance ||
+            Math.Abs(pa.Y - pb.Y) > PosePosTolerance ||
+            Math.Abs(pa.Z - pb.Z) > PosePosTolerance)
+            return false;
+        var qa = Quaternion.Normalize(a.Pose.Rotation);
+        var qb = Quaternion.Normalize(b.Pose.Rotation);
+        return MathF.Abs(Quaternion.Dot(qa, qb)) >= PoseRotDotTolerance;
+    }
+}
+
+/// <summary>Turns the cursor over the overhead picture into a world target. The server casts the ray (<c>plan.pick</c>), so an
+/// answer takes a round trip: one pick is under way at a time, and when it returns the newest pointer position goes next.
+/// <list type="bullet">
+/// <item><see cref="Current"/> is the newest answer. It trails a moving pointer by a round trip; the marker and held strokes
+/// follow it.</item>
+/// <item>A click must land where it was made, so it <see cref="Pin"/>s its own pixel and waits for that answer.</item>
+/// <item>A resting pointer asks again now and then: the ground under it can change or finish loading.</item>
+/// </list></summary>
+internal sealed class PlanCursorPicker(
+    IPlanCameraBackend camera,
+    IShaperSession session,
+    Func<uint> readClientSession,
+    Func<uint> readServerSession,
+    Func<long> clock)
+{
+    /// <summary>A pick without an answer for this long is lost: the next one may go.</summary>
+    internal const long AnswerTimeoutMs = 3000;
+    /// <summary>How often a resting pointer asks again; sooner while a stroke is held or there was no usable answer.</summary>
+    internal const long RefreshMs = 1000, RefreshSoonMs = 250;
 
     private readonly object gate = new();
-    private readonly IPlanCameraBackend camera;
-    private readonly IShaperSession session;
-    private readonly Func<uint> readClientSession;
-    private readonly Func<uint> readServerSession;
-    private readonly IPlanRayQuerier? directQuerier;
-
-    private long latestSequence;
-    private PickSample? queued;
-    private PickSample? inFlight;
-    private uint inFlightRequestId;
+    private readonly Queue<PlanPickSample> pins = [];
+    private PlanPickSample? wanted;    // where the pointer is now; null while it is over nothing to pick
+    private PlanPickSample? queued;    // wanted, not asked yet
+    private PlanPickSample? inFlight;  // asked, not answered
+    private PlanPickSample? answered;  // the one Current answers
+    private uint inFlightId;
+    private long askedAt, answeredAt;
     private bool dispatching;
-    private ShaperResult? deferredSyncResult;
-    private ShaperRefusal? deferredSyncRefusal;
-    private PickSample? lastAcceptedSample;
+    private Action? repliedInSend;     // a session that answers inside Send (tests): handled once the id is known
     private volatile PlanTargetSnapshot current = PlanTargetSnapshot.Unavailable(PlanBlockReason.NoCameraFrame);
 
-    /// <summary>Number of stale/mismatched samples or replies discarded (for diagnostics and tests).</summary>
+    /// <summary>Number of samples or replies discarded because the camera frame, the world or the pointer's place was gone
+    /// (diagnostics and tests).</summary>
     public int StaleDiscards => Volatile.Read(ref staleDiscards);
     private int staleDiscards;
 
-    /// <summary>Latest resolved target snapshot (safe to read from render and client main threads).</summary>
+    /// <summary>The newest answer (any thread).</summary>
     public PlanTargetSnapshot Current => current;
 
-    public PlanCursorPicker(
-        IPlanCameraBackend camera,
-        IShaperSession session,
-        Func<uint> readClientSession,
-        Func<uint> readServerSession,
-        IPlanRayQuerier? directQuerier = null)
-    {
-        this.camera = camera;
-        this.session = session;
-        this.readClientSession = readClientSession;
-        this.readServerSession = readServerSession;
-        this.directQuerier = directQuerier;
-    }
-
-    /// <summary>Invalidates all queued and in-flight queries and clears the current target immediately.</summary>
+    /// <summary>The pointer is over nothing to pick: forgets where it was and clears the target at once. Clicks that wait keep
+    /// waiting (<see cref="DropPins"/>).</summary>
     public void Invalidate(PlanBlockReason reason = PlanBlockReason.NoCameraFrame, string? message = null)
     {
-        uint cancelId = 0;
         lock (gate)
         {
-            latestSequence++;
-            queued = null;
-            inFlight = null;
-            cancelId = inFlightRequestId;
-            inFlightRequestId = 0;
-            lastAcceptedSample = null;
+            wanted = queued = answered = null;
+            if (inFlight is { Pinned: false })
+            {
+                inFlight = null;
+                inFlightId = 0;
+            }
+            var now = current;
+            // Every frame while a panel is open or the pointer is over the bar: nothing new to say.
+            if (now.Kind == PlanTargetKind.Unavailable && now.Block == reason && now.Reason == message) return;
+            current = PlanTargetSnapshot.Unavailable(reason, message);
         }
-        current = PlanTargetSnapshot.Unavailable(reason, message);
-        if (cancelId != 0) session.Cancel(cancelId);
     }
 
-    /// <summary>Called on the render thread during a frame. Reads <see cref="IPlanCameraBackend.GetVisual"/> on BOTH
-    /// sides of cursor/viewport sampling and discards immediately if the camera frame or world session changed.
-    /// Never throws inside the render callback.</summary>
-    public PlanTargetSnapshot SampleFrame(
-        bool canPick,
-        Vector2? cursorPixel,
-        PlanViewport viewport,
-        double airDistance,
-        bool snapToFace,
-        IReadOnlyList<PlanRect>? uiExclusions = null,
-        PlanBlockReason inactiveBlock = PlanBlockReason.NoCameraFrame)
+    /// <summary>Forgets every click that still waits (Plan View closed or paused).</summary>
+    public void DropPins()
     {
-        if (!canPick)
+        lock (gate)
         {
-            Invalidate(inactiveBlock);
-            return current;
+            pins.Clear();
+            if (inFlight is { Pinned: true })
+            {
+                inFlight = null;
+                inFlightId = 0;
+            }
         }
+    }
 
-        var beforeRes = camera.GetVisual();
-        if (!beforeRes.Ok || beforeRes.Snapshot is not { } before)
-        {
-            var reason = beforeRes.ReasonCode == CameraReason.SnapshotStale ? PlanBlockReason.StaleFrame : PlanBlockReason.NoCameraFrame;
-            Invalidate(reason);
-            return current;
-        }
+    /// <summary>The ground changed (an edit of ours went through): a resting pointer asks again at the next tick.</summary>
+    public void GroundChanged()
+    {
+        lock (gate) answeredAt = long.MinValue / 2;
+    }
 
+    /// <summary>Once a frame, render thread: notes where the pointer is on the picture drawn last. Never throws.</summary>
+    public void SampleFrame(Vector2? cursorPixel, PlanViewport viewport, double airDistance, bool snapToFace, bool overUi)
+    {
         if (cursorPixel is not { } pixel || !viewport.CanPick(pixel))
         {
             Invalidate(PlanBlockReason.OutsideViewport, PlanViewText.ReasonOutsideViewport());
-            return current;
+            return;
         }
-
-        if (uiExclusions is not null)
+        if (overUi)
         {
-            for (int i = 0; i < uiExclusions.Count; i++)
-            {
-                if (uiExclusions[i].Contains(pixel))
-                {
-                    Invalidate(PlanBlockReason.OverUi);
-                    return current;
-                }
-            }
+            Invalidate(PlanBlockReason.OverUi);
+            return;
         }
-
-        CameraPickRay? ray;
-        try { ray = before.PickRay(pixel, viewport.Origin, viewport.Size); }
-        catch (ArgumentException)
+        if (View(out var block) is not { } view)
         {
-            Invalidate(PlanBlockReason.NoCameraFrame);
-            return current;
+            // A picture that changed under the read is gone by the next frame: a target we have stays.
+            if (block != PlanBlockReason.StaleFrame || !current.HasWorldTarget) Invalidate(block);
+            return;
         }
 
-        if (ray is null)
-        {
-            // Never clamp clicks in letterbox/pillarbox bars or on right/bottom exclusive edges.
-            Invalidate(PlanBlockReason.OutsideViewport, PlanViewText.ReasonOutsideViewport());
-            return current;
-        }
-
-        var afterRes = camera.GetVisual();
-        if (!afterRes.Ok || afterRes.Snapshot is not { } after ||
-            after.Frame != before.Frame || after.SessionGeneration != before.SessionGeneration)
-        {
-            Interlocked.Increment(ref staleDiscards);
-            Invalidate(PlanBlockReason.StaleFrame);
-            return current;
-        }
-
-        uint clientSess = readClientSession();
-        uint serverSess = readServerSession();
-        if (clientSess != 0 && before.SessionGeneration != 0 && clientSess != before.SessionGeneration)
-        {
-            Interlocked.Increment(ref staleDiscards);
-            Invalidate(PlanBlockReason.StaleFrame);
-            return current;
-        }
-
+        uint client = readClientSession(), server = readServerSession();
         lock (gate)
         {
-            if (lastAcceptedSample is { } prev && SameQueryInputs(prev, before, pixel, viewport, airDistance, snapToFace, clientSess, serverSess))
+            if (wanted is { } same && same.Asks(view, pixel, viewport, airDistance, snapToFace, client, server)) return;
+            // back where the last answer, or the pick under way, already is
+            foreach (var known in (ReadOnlySpan<PlanPickSample?>)[answered, inFlight])
             {
-                // Camera pose, lens, cursor, viewport and world sessions are unchanged: keep current target steady.
-                return current;
+                if (known is null || !known.Asks(view, pixel, viewport, airDistance, snapToFace, client, server)) continue;
+                wanted = known;
+                queued = null;
+                return;
             }
-            if (inFlight is { } active && SameQueryInputs(active, before, pixel, viewport, airDistance, snapToFace, clientSess, serverSess))
-            {
-                return current;
-            }
-            if (queued is { } pending && SameQueryInputs(pending, before, pixel, viewport, airDistance, snapToFace, clientSess, serverSess))
-            {
-                return current;
-            }
-
-            long seq = ++latestSequence;
-            queued = new PickSample(seq, before, ray, pixel, viewport, airDistance, snapToFace, clientSess, serverSess);
-            // Clear stale target immediately once camera/cursor/viewport changed so a click cannot hit an old cell.
-            current = PlanTargetSnapshot.Unavailable(PlanBlockReason.None, null, pixel, viewport, before.Frame, before.SessionGeneration);
         }
 
-        return current;
+        // Never clamp a pixel in a letterbox bar or on the exclusive right and bottom edges.
+        if (Sample(view, pixel, viewport, airDistance, snapToFace, client, server) is not { } next)
+        {
+            Invalidate(PlanBlockReason.OutsideViewport, PlanViewText.ReasonOutsideViewport());
+            return;
+        }
+        lock (gate) wanted = queued = next;
     }
 
-    /// <summary>Dispatches the newest queued cursor pick on the client main thread. Coalesces rapid cursor/camera
-    /// changes so at most one pick runs at a time.</summary>
-    public void DispatchPending()
+    /// <summary>A click at <paramref name="pixel"/>, now: the sample whose <see cref="PlanPickSample.Answer"/> says what was
+    /// clicked, at once when the pointer rested there. Null when there is nothing to pick.</summary>
+    public PlanPickSample? Pin(Vector2 pixel, PlanViewport viewport, double airDistance, bool snapToFace)
     {
-        PickSample? toSend;
-        uint cancelOld = 0;
+        if (!viewport.CanPick(pixel)) return null;
+        // A click comes once: a picture that changed under the read is read again.
+        var view = View(out var block);
+        for (int again = 0; again < 3 && view is null && block == PlanBlockReason.StaleFrame; again++) view = View(out block);
+        if (view is null) return null;
+        uint client = readClientSession(), server = readServerSession();
         lock (gate)
         {
-            if (queued is null) return;
-            toSend = queued;
-            queued = null;
-            if (inFlightRequestId != 0)
+            if (answered is { Answer: not null } known && known.Asks(view, pixel, viewport, airDistance, snapToFace, client, server))
+                return known;
+            if (inFlight is { } asked && asked.Asks(view, pixel, viewport, airDistance, snapToFace, client, server))
             {
-                cancelOld = inFlightRequestId;
-                inFlightRequestId = 0;
+                asked.Pinned = true;
+                return asked;
             }
-            inFlight = toSend;
         }
+        if (Sample(view, pixel, viewport, airDistance, snapToFace, client, server) is not { } mine) return null;
+        mine.Pinned = true;
+        lock (gate) pins.Enqueue(mine);
+        return mine;
+    }
 
-        if (cancelOld != 0) session.Cancel(cancelOld);
-
-        if (directQuerier is not null)
+    // The drawn camera's picture, or why there is none. Read twice: a frame that ends in between belongs to neither.
+    private CameraVisualSnapshot? View(out PlanBlockReason block)
+    {
+        block = PlanBlockReason.NoCameraFrame;
+        var before = camera.GetVisual();
+        if (!before.Ok || before.Snapshot is not { } view)
         {
-            long seq = toSend.Sequence;
-            directQuerier.Query(
-                toSend.Ray,
-                toSend.AirDistance,
-                toSend.SnapToFace,
-                () => IsSampleStillCurrent(toSend),
-                data => CommitReply(seq, toSend, data));
-            return;
+            if (before.ReasonCode is CameraReason.SnapshotStale or CameraReason.SnapshotBusy) block = PlanBlockReason.StaleFrame;
+            return null;
         }
+        var after = camera.GetVisual();
+        uint world = readClientSession();
+        if (after is { Ok: true, Snapshot: { } now } && now.Frame == view.Frame && now.SessionGeneration == view.SessionGeneration &&
+            (world == 0 || view.SessionGeneration == 0 || world == view.SessionGeneration))
+            return view;
+        Interlocked.Increment(ref staleDiscards);
+        block = PlanBlockReason.StaleFrame;
+        return null;
+    }
 
-        if (!session.Connected || !session.Grant.CanUse)
+    private static PlanPickSample? Sample(CameraVisualSnapshot view, Vector2 pixel, PlanViewport viewport, double air, bool snap,
+        uint client, uint server)
+    {
+        try
         {
-            lock (gate) { if (ReferenceEquals(inFlight, toSend)) inFlight = null; }
-            return;
+            return view.PickRay(pixel, viewport.Origin, viewport.Size) is { } ray
+                ? new PlanPickSample(view, ray, pixel, viewport, air, snap, client, server)
+                : null;
+        }
+        catch (ArgumentException) { return null; }
+    }
+
+    /// <summary>Each client tick: asks for the next pick when none is under way. A click goes first, then the newest pointer
+    /// position, then the same place again (<paramref name="strokeHeld"/>: sooner, the stroke changes the ground).</summary>
+    public void DispatchPending(bool strokeHeld = false)
+    {
+        if (!session.Connected || !session.Grant.CanUse) return;
+        long now = clock();
+        PlanPickSample send;
+        lock (gate)
+        {
+            if (inFlight is { } lost)
+            {
+                if (now - askedAt < AnswerTimeoutMs) return;
+                GiveUp(lost);
+            }
+            if (pins.TryDequeue(out var pin)) send = pin;
+            else if (queued is { } newest)
+            {
+                send = newest;
+                queued = null;
+            }
+            else if (answered is { } rest && ReferenceEquals(rest, wanted) &&
+                     now - answeredAt >= (strokeHeld || !current.HasWorldTarget ? RefreshSoonMs : RefreshMs))
+                send = rest;
+            else return;
+            inFlight = send;
+            inFlightId = 0;
+            askedAt = now;
+            dispatching = true;
+            repliedInSend = null;
         }
 
         var args = new ShaperArgs()
-            .Set(PlanPickKeys.Ray, PlanPickKeys.FormatRay(toSend.Ray.Origin, toSend.Ray.Direction))
-            .Set(PlanPickKeys.Near, toSend.Ray.NearMetres)
-            .Set(PlanPickKeys.Far, toSend.Ray.FarMetres)
-            .Set(PlanPickKeys.AirDistance, toSend.AirDistance)
-            .Set(PlanPickKeys.SnapFace, toSend.SnapToFace ? 1 : 0);
-
-        lock (gate)
-        {
-            dispatching = true;
-            deferredSyncResult = null;
-            deferredSyncRefusal = null;
-        }
+            .Set(PlanPickKeys.Ray, PlanPickKeys.FormatRay(send.Ray.Origin, send.Ray.Direction))
+            .Set(PlanPickKeys.Near, send.Ray.NearMetres)
+            .Set(PlanPickKeys.Far, send.Ray.FarMetres)
+            .Set(PlanPickKeys.AirDistance, send.AirDistance)
+            .Set(PlanPickKeys.SnapFace, send.SnapToFace ? 1 : 0);
         uint id = session.Send(PlanPickKeys.PickOp, args);
-        ShaperResult? syncRes;
-        ShaperRefusal? syncRef;
+
+        Action? replied;
         lock (gate)
         {
             dispatching = false;
-            syncRes = deferredSyncResult;
-            syncRef = deferredSyncRefusal;
-            deferredSyncResult = null;
-            deferredSyncRefusal = null;
-            if (ReferenceEquals(inFlight, toSend))
-            {
-                if (id == 0) inFlight = null;
-                else inFlightRequestId = id;
-            }
-            else if (id != 0)
-            {
-                session.Cancel(id);
-            }
+            replied = repliedInSend;
+            repliedInSend = null;
+            if (!ReferenceEquals(inFlight, send)) return; // dropped meanwhile
+            if (id == 0) GiveUp(send);
+            else inFlightId = id;
         }
-        if (syncRes is not null) HandleResult(syncRes);
-        if (syncRef is not null) HandleRefusal(syncRef);
+        replied?.Invoke();
     }
 
-    /// <summary>Consumes a server result from <see cref="IShaperSession.Result"/> if it matches our pick request.</summary>
+    // Under the gate: no answer will come. A click hears that; a pointer still there is asked for again.
+    private void GiveUp(PlanPickSample sample)
+    {
+        inFlight = null;
+        inFlightId = 0;
+        if (sample.Pinned && sample.Answer is null) sample.Answer = None(sample, PlanBlockReason.TerrainUnavailable, PlanViewText.ReasonUnavailable());
+        if (ReferenceEquals(sample, wanted)) queued ??= sample;
+        if (ReferenceEquals(answered, wanted)) return;
+        // The pointer left that place long ago: a held brush must not go on there.
+        answered = null;
+        current = None(sample, PlanBlockReason.TerrainUnavailable, PlanViewText.ReasonUnavailable());
+    }
+
+    /// <summary>Consumes a server result from <see cref="IShaperSession.Result"/> if it answers a pick.</summary>
     public bool HandleResult(ShaperResult result)
     {
         if (result.Op != PlanPickKeys.PickOp) return false;
-
-        PickSample? matched = null;
-        lock (gate)
-        {
-            if (dispatching && inFlightRequestId == 0 && inFlight is not null)
-            {
-                deferredSyncResult = result;
-                return true;
-            }
-            if (inFlightRequestId != 0 && result.Id == inFlightRequestId && inFlight is not null)
-            {
-                matched = inFlight;
-                inFlight = null;
-                inFlightRequestId = 0;
-            }
-        }
-
-        if (matched is null)
-        {
-            Interlocked.Increment(ref staleDiscards);
-            return true;
-        }
-
-        if (!result.Ok)
-        {
-            CommitUnavailable(matched.Sequence, matched, PlanBlockReason.TerrainUnavailable, result.Text);
-            return true;
-        }
-
-        CommitReply(matched.Sequence, matched, result.Data);
+        if (Take(result.Id, () => HandleResult(result)) is { } sample)
+            Commit(sample, result.Ok ? Resolve(sample, result.Data) : None(sample, PlanBlockReason.TerrainUnavailable, result.Text));
         return true;
     }
 
-    /// <summary>Consumes a server refusal from <see cref="IShaperSession.Refusal"/> if it matches our pick request.</summary>
+    /// <summary>Consumes a server refusal from <see cref="IShaperSession.Refusal"/> if it answers a pick.</summary>
     public bool HandleRefusal(ShaperRefusal refusal)
     {
         if (refusal.Op != PlanPickKeys.PickOp) return false;
-
-        PickSample? matched = null;
-        lock (gate)
-        {
-            if (dispatching && inFlightRequestId == 0 && inFlight is not null)
-            {
-                deferredSyncRefusal = refusal;
-                return true;
-            }
-            if (inFlightRequestId != 0 && refusal.Id == inFlightRequestId && inFlight is not null)
-            {
-                matched = inFlight;
-                inFlight = null;
-                inFlightRequestId = 0;
-            }
-        }
-
-        if (matched is null)
-        {
-            Interlocked.Increment(ref staleDiscards);
-            return true;
-        }
-
-        CommitUnavailable(matched.Sequence, matched, PlanBlockReason.TerrainUnavailable, refusal.Text);
+        if (Take(refusal.Id, () => HandleRefusal(refusal)) is { } sample)
+            Commit(sample, None(sample, PlanBlockReason.TerrainUnavailable, refusal.Text));
         return true;
     }
 
-    private void CommitReply(long seq, PickSample sample, ShaperArgs data)
+    private PlanPickSample? Take(uint id, Action again)
     {
-        if (!IsSampleStillCurrent(sample))
+        lock (gate)
         {
+            if (dispatching && inFlight is not null)
+            {
+                repliedInSend = again;
+                return null;
+            }
+            if (inFlight is { } sample && inFlightId != 0 && id == inFlightId)
+            {
+                inFlight = null;
+                inFlightId = 0;
+                return sample;
+            }
+        }
+        Interlocked.Increment(ref staleDiscards);
+        return null;
+    }
+
+    private void Commit(PlanPickSample sample, PlanTargetSnapshot found)
+    {
+        if (sample.ClientSession != readClientSession() || sample.ServerSession != readServerSession())
+        {
+            // another world: the place means nothing any more
             Interlocked.Increment(ref staleDiscards);
+            sample.Answer = None(sample, PlanBlockReason.StaleFrame, null);
             return;
         }
+        lock (gate)
+        {
+            // The server had no time to look again: what it said about this very place still stands.
+            if (found.Block == PlanBlockReason.QueryBusy && ReferenceEquals(sample, answered) && current.HasWorldTarget)
+            {
+                answeredAt = clock();
+                return;
+            }
+            sample.Answer = found;
+            bool pointerHasIts = ReferenceEquals(wanted, answered) && !ReferenceEquals(wanted, sample);
+            if (wanted is null || pointerHasIts)
+            {
+                Interlocked.Increment(ref staleDiscards);
+                return;
+            }
+            answered = sample;
+            answeredAt = clock();
+            current = found;
+        }
+    }
 
+    private static PlanTargetSnapshot None(PlanPickSample sample, PlanBlockReason block, string? reason) =>
+        PlanTargetSnapshot.Unavailable(block, reason, sample.Pixel, sample.Viewport, sample.Snapshot.Frame, sample.Snapshot.SessionGeneration);
+
+    private static PlanTargetSnapshot Resolve(PlanPickSample sample, ShaperArgs data)
+    {
         string status = data.GetString(PlanPickKeys.Status);
         var (block, reason) = ParseBlock(data);
-
-        PlanTargetSnapshot resolved;
         if (status == PlanPickKeys.StatusSurface &&
             data.GetCell(PlanPickKeys.Solid) is { } solid &&
             data.GetCell(PlanPickKeys.Outside) is { } outside &&
             PlanPickKeys.TryParsePoint(data.Get(PlanPickKeys.Hit), out var hitPoint))
         {
-            // Verify hit lies strictly within this frame's near..far depth interval.
-            CameraProjection proj;
-            try { proj = sample.Snapshot.Project(hitPoint, sample.Viewport.Origin, sample.Viewport.Size); }
-            catch (ArgumentException)
-            {
-                Interlocked.Increment(ref staleDiscards);
-                return;
-            }
-            if (!proj.WithinDepth)
-            {
-                resolved = PlanTargetSnapshot.Unavailable(PlanBlockReason.TerrainUnavailable,
-                    PlanViewText.ReasonUnavailable(), sample.Pixel, sample.Viewport, sample.Snapshot.Frame, sample.Snapshot.SessionGeneration);
-            }
-            else
-            {
-                var normal = PlanPickKeys.TryParseVector(data.Get(PlanPickKeys.Normal), out var parsedNormal) ? parsedNormal : Vector3.UnitY;
-                var kind = sample.SnapToFace ? PlanTargetKind.OutsideFace : PlanTargetKind.Surface;
-                var cell = sample.SnapToFace ? outside : solid;
-                resolved = new PlanTargetSnapshot(
-                    kind, block, reason, cell, solid, outside, hitPoint, normal,
-                    sample.Ray, sample.Pixel, sample.Viewport, sample.Snapshot.Frame, sample.Snapshot.SessionGeneration);
-            }
+            // The hit must lie strictly within this frame's near..far depth interval.
+            if (!WithinDepth(sample, hitPoint)) return None(sample, PlanBlockReason.TerrainUnavailable, PlanViewText.ReasonUnavailable());
+            var normal = PlanPickKeys.TryParseVector(data.Get(PlanPickKeys.Normal), out var parsedNormal) ? parsedNormal : Vector3.UnitY;
+            return new PlanTargetSnapshot(
+                sample.SnapToFace ? PlanTargetKind.OutsideFace : PlanTargetKind.Surface, block, reason,
+                sample.SnapToFace ? outside : solid, solid, outside, hitPoint, normal,
+                sample.Ray, sample.Pixel, sample.Viewport, sample.Snapshot.Frame, sample.Snapshot.SessionGeneration);
         }
-        else if (status == PlanPickKeys.StatusAir && data.GetCell(PlanPickKeys.AirCell) is { } airCell)
+        if (status == PlanPickKeys.StatusAir && data.GetCell(PlanPickKeys.AirCell) is { } airCell)
         {
             WorldPosition? airPoint = PlanPickKeys.TryParsePoint(data.Get(PlanPickKeys.Hit), out var p) ? p : null;
-            resolved = new PlanTargetSnapshot(
+            return new PlanTargetSnapshot(
                 PlanTargetKind.Air, block, reason, airCell, null, null, airPoint, Vector3.UnitY,
                 sample.Ray, sample.Pixel, sample.Viewport, sample.Snapshot.Frame, sample.Snapshot.SessionGeneration);
         }
-        else
-        {
-            resolved = PlanTargetSnapshot.Unavailable(
-                block == PlanBlockReason.None ? PlanBlockReason.TerrainUnavailable : block,
-                string.IsNullOrWhiteSpace(reason) ? PlanViewText.ReasonUnavailable() : reason,
-                sample.Pixel, sample.Viewport, sample.Snapshot.Frame, sample.Snapshot.SessionGeneration);
-        }
-
-        lock (gate)
-        {
-            if (seq != latestSequence)
-            {
-                Interlocked.Increment(ref staleDiscards);
-                return;
-            }
-            if (ReferenceEquals(inFlight, sample)) inFlight = null;
-            lastAcceptedSample = sample;
-            current = resolved;
-        }
+        return None(sample, block == PlanBlockReason.None ? PlanBlockReason.TerrainUnavailable : block,
+            string.IsNullOrWhiteSpace(reason) ? PlanViewText.ReasonUnavailable() : reason);
     }
 
-    private void CommitUnavailable(long seq, PickSample sample, PlanBlockReason block, string? reason)
+    private static bool WithinDepth(PlanPickSample sample, WorldPosition hit)
     {
-        if (!IsSampleStillCurrent(sample))
-        {
-            Interlocked.Increment(ref staleDiscards);
-            return;
-        }
-        lock (gate)
-        {
-            if (seq != latestSequence)
-            {
-                Interlocked.Increment(ref staleDiscards);
-                return;
-            }
-            if (ReferenceEquals(inFlight, sample)) inFlight = null;
-            lastAcceptedSample = sample;
-            current = PlanTargetSnapshot.Unavailable(block, reason, sample.Pixel, sample.Viewport,
-                sample.Snapshot.Frame, sample.Snapshot.SessionGeneration);
-        }
-    }
-
-    private bool IsSampleStillCurrent(PickSample sample)
-    {
-        lock (gate)
-        {
-            if (sample.Sequence != latestSequence) return false;
-        }
-
-        uint curClient = readClientSession();
-        if (sample.ClientSession != 0 && curClient != sample.ClientSession) return false;
-        uint curServer = readServerSession();
-        if (sample.ServerSession != 0 && curServer != sample.ServerSession) return false;
-
-        var visual = camera.GetVisual();
-        if (!visual.Ok || visual.Snapshot is not { } now) return false;
-        if (now.SessionGeneration != sample.Snapshot.SessionGeneration) return false;
-        if (now.Frame < sample.Snapshot.Frame) return false;
-
-        return SameVisualCamera(sample.Snapshot, now);
+        try { return sample.Snapshot.Project(hit, sample.Viewport.Origin, sample.Viewport.Size).WithinDepth; }
+        catch (ArgumentException) { return false; }
     }
 
     private static (PlanBlockReason Block, string? Reason) ParseBlock(ShaperArgs data)
@@ -550,42 +523,5 @@ internal sealed class PlanCursorPicker
             PlanPickKeys.BlockUnavailable => (PlanBlockReason.TerrainUnavailable, reason ?? PlanViewText.ReasonUnavailable()),
             _ => (PlanBlockReason.None, reason),
         };
-    }
-
-    private static bool SameQueryInputs(
-        PickSample a,
-        CameraVisualSnapshot snap,
-        Vector2 pixel,
-        PlanViewport viewport,
-        double airDistance,
-        bool snapToFace,
-        uint clientSess,
-        uint serverSess) =>
-        a.ClientSession == clientSess &&
-        a.ServerSession == serverSess &&
-        a.SnapToFace == snapToFace &&
-        Math.Abs(a.AirDistance - airDistance) < 1e-4 &&
-        a.Viewport == viewport &&
-        Vector2.DistanceSquared(a.Pixel, pixel) <= PixelToleranceSq &&
-        SameVisualCamera(a.Snapshot, snap);
-
-    internal static bool SameVisualCamera(CameraVisualSnapshot a, CameraVisualSnapshot b)
-    {
-        if (a.SessionGeneration != b.SessionGeneration) return false;
-        if (MathF.Abs(a.FieldOfViewDegrees - b.FieldOfViewDegrees) > 1e-4f ||
-            MathF.Abs(a.AspectRatio - b.AspectRatio) > 1e-4f ||
-            MathF.Abs(a.NearPlane - b.NearPlane) > 1e-4f ||
-            MathF.Abs(a.FarPlane - b.FarPlane) > 1e-4f)
-            return false;
-        var pa = a.Pose.Position;
-        var pb = b.Pose.Position;
-        if (Math.Abs(pa.X - pb.X) > PosePosTolerance ||
-            Math.Abs(pa.Y - pb.Y) > PosePosTolerance ||
-            Math.Abs(pa.Z - pb.Z) > PosePosTolerance)
-            return false;
-        var qa = Quaternion.Normalize(a.Pose.Rotation);
-        var qb = Quaternion.Normalize(b.Pose.Rotation);
-        float dot = MathF.Abs(qa.X * qb.X + qa.Y * qb.Y + qa.Z * qb.Z + qa.W * qb.W);
-        return dot >= PoseRotDotTolerance;
     }
 }

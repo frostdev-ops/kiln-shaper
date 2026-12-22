@@ -10,6 +10,7 @@ using KilnShaper.Panel;
 using KilnShaper.PlanView;
 using KilnShaper.Preview;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using KilnShaper.Server;
 using KilnShaper.Site;
 using KilnShaper.Tests.Fakes;
@@ -25,7 +26,7 @@ namespace KilnShaper.Tests;
 /// owners (fake + KilnHarness.Camera), clean teardown, distinct Surface/OutsideFace/Air/Blocked rendering,
 /// #20 binding defaults &amp; rebinding, server authority (reach/protection/unloaded), and end-to-end compatibility
 /// alongside Terrain Sample (#37), Blueprint (#38), Site Mode (#34), and normal crosshair mode.</summary>
-public sealed class PlanViewTests
+public sealed partial class PlanViewTests
 {
     private const byte Dirt = 3;
     private const byte Sandstone = 19;
@@ -59,6 +60,17 @@ public sealed class PlanViewTests
         public Func<CameraOverride, CameraResult>? OnSetLocal { get; set; }
         public event Action<CameraChange>? Changed;
 
+        /// <summary>As Kiln does it: the answer to a request comes at a later step. Each entry here gives one.</summary>
+        public bool AnswersLater { get; set; }
+        public Queue<Action> Later { get; } = [];
+        private Task<CameraResult> Answer(CameraResult result)
+        {
+            if (!AnswersLater) return Task.FromResult(result);
+            var answer = new TaskCompletionSource<CameraResult>();
+            Later.Enqueue(() => answer.SetResult(result));
+            return answer.Task;
+        }
+
         public CameraCapability LocalCapabilities() => Capabilities;
 
         public Task<CameraResult> SetLocal(CameraOverride request)
@@ -81,17 +93,17 @@ public sealed class PlanViewTests
             Calls.Add(("SetLocal", lease.Value, request));
             if (request.Path is { Keys.Count: > 0 } path)
                 SetVisualFromPose(path.Keys[0].Pose, request.Lens?.FieldOfViewDegrees ?? 60f);
-            return Task.FromResult(new CameraResult(true, null, CameraReason.None, lease, 1, CameraCommitScope.ClientFrame));
+            return Answer(new CameraResult(true, null, CameraReason.None, lease, 1, CameraCommitScope.ClientFrame));
         }
 
         public Task<CameraResult> Update(CameraLease lease, CameraOverride replacement, CameraUpdateTiming timing)
         {
             Calls.Add(("Update", lease.Value, replacement));
             if (ActiveLease is not { } active || active.Value != lease.Value)
-                return Task.FromResult(new CameraResult(false, "unknown lease", CameraReason.UnknownLease, lease, 0, CameraCommitScope.None));
+                return Answer(new CameraResult(false, "unknown lease", CameraReason.UnknownLease, lease, 0, CameraCommitScope.None));
             if (replacement.Path is { Keys.Count: > 0 } path)
                 SetVisualFromPose(path.Keys[0].Pose, replacement.Lens?.FieldOfViewDegrees ?? 60f);
-            return Task.FromResult(new CameraResult(true, null, CameraReason.None, lease, 2, CameraCommitScope.ClientFrame));
+            return Answer(new CameraResult(true, null, CameraReason.None, lease, 2, CameraCommitScope.ClientFrame));
         }
 
         public Task<CameraResult> End(CameraLease lease)
@@ -153,7 +165,6 @@ public sealed class PlanViewTests
             PopupOpen: false,
             KilnMenuOpen: false,
             OpenKilnScreens: false,
-            WindowFocused: true,
             TextInputActive: false,
             ShaperPanelOpen: false);
 
@@ -200,6 +211,7 @@ public sealed class PlanViewTests
         public bool Connected { get; set; } = true;
         public ShaperGrant Grant { get; set; }
         public ShaperSelectionState Selection => selection;
+        public AreaView Area { get; set; } = AreaView.Default;
         public bool Temporary { get; set; }
         public IShaperTargetSource? TargetSource { get; set; }
         public ShaperTarget? LastTarget { get; set; }
@@ -245,14 +257,42 @@ public sealed class PlanViewTests
                 }
             }
 
-            if (DeferReplies) deferred.Enqueue(Deliver);
+            if (DeferReplies)
+            {
+                bool pick = op == PlanPickKeys.PickOp;
+                if (pick) MostWaiting = Math.Max(MostWaiting, ++waitingPicks);
+                deferred.Enqueue(() =>
+                {
+                    if (pick) waitingPicks--;
+                    Deliver();
+                });
+                sentAt.Enqueue(tickNo);
+            }
             else Deliver();
             return id;
+        }
+
+        // a round trip: replies come this many ticks after their request
+        private readonly Queue<int> sentAt = [];
+        private int tickNo, waitingPicks;
+        /// <summary>The most picks that ever waited for their reply at once.</summary>
+        public int MostWaiting { get; set; }
+
+        /// <summary>One tick later: delivers every reply whose request went out <paramref name="lagTicks"/> ticks ago.</summary>
+        public void DeliverAfter(int lagTicks)
+        {
+            tickNo++;
+            while (sentAt.TryPeek(out int at) && tickNo - at >= lagTicks)
+            {
+                sentAt.Dequeue();
+                deferred.Dequeue()();
+            }
         }
 
         public int FlushDeferred()
         {
             int n = 0;
+            sentAt.Clear();
             while (deferred.TryDequeue(out var act)) { act(); n++; }
             return n;
         }
@@ -304,7 +344,7 @@ public sealed class PlanViewTests
         public List<(string Id, KeyMods Mods)> ShortcutsHandled { get; } = [];
         public List<(int Delta, KeyMods Mods, bool Vertical)> ToolWheelsHandled { get; } = [];
 
-        public PlanTestRig(bool admin = true, bool ownBasesOnly = false, Func<float, float, PlanViewport>? viewportOverride = null, IPlanRayQuerier? directQuerier = null)
+        public PlanTestRig(bool admin = true, bool ownBasesOnly = false, Func<float, float, PlanViewport>? viewportOverride = null)
         {
             CoreSelection.Register();
             World.CellHistory = new FakeCellHistory(World);
@@ -349,13 +389,13 @@ public sealed class PlanViewTests
                 Env,
                 () => PlanSettings,
                 Bindings,
-                directQuerier: directQuerier,
                 actionSink: sink,
                 hints: Hints,
                 toast: Toasts.Add,
                 warn: Warnings.Add,
                 clock: () => Now,
                 postToClient: a => a(),
+                saveEdgePan: on => PlanSettings.EdgePanEnabled = on,
                 viewportOverride: viewportOverride);
         }
 
@@ -606,31 +646,28 @@ public sealed class PlanViewTests
     // ---- 5. Optional edge pan & blocked edges ----
 
     [Fact]
-    public void Optional_edge_pan_defaults_off_and_respects_blocked_edges_UI_rects_bars_and_focus()
+    public void Optional_edge_pan_defaults_off_and_respects_blocked_edges_UI_rects_and_bars()
     {
         var vp = new PlanViewport(new Vector2(0, 140), new Vector2(1920, 800));
         var uiPanelOnRight = new PlanRect(1620, 200, 300, 600);
         var topExitBar = new PlanRect(660, 140, 600, 40);
 
         // Disabled by default -> (0, 0).
-        Assert.Equal((0, 0), PlanEdgePan.Sample(false, true, new Vector2(5, 500), vp, 1f, 28));
+        Assert.Equal((0, 0), PlanEdgePan.Sample(false, new Vector2(5, 500), vp, 1f, 28));
 
         // Enabled on unobstructed left edge -> pans left (rightAxis < 0).
-        var (fLeft, rLeft) = PlanEdgePan.Sample(true, true, new Vector2(5, 500), vp, 1f, 28, [uiPanelOnRight, topExitBar]);
+        var (fLeft, rLeft) = PlanEdgePan.Sample(true, new Vector2(5, 500), vp, 1f, 28, [uiPanelOnRight, topExitBar]);
         Assert.Equal(0, fLeft);
         Assert.True(rLeft < -0.5);
 
         // Right edge blocked by docked UI panel -> (0, 0)!
-        Assert.Equal((0, 0), PlanEdgePan.Sample(true, true, new Vector2(1915, 500), vp, 1f, 28, [uiPanelOnRight, topExitBar]));
+        Assert.Equal((0, 0), PlanEdgePan.Sample(true, new Vector2(1915, 500), vp, 1f, 28, [uiPanelOnRight, topExitBar]));
 
         // Top edge blocked under top Exit bar -> (0, 0)!
-        Assert.Equal((0, 0), PlanEdgePan.Sample(true, true, new Vector2(960, 145), vp, 1f, 28, [uiPanelOnRight, topExitBar]));
+        Assert.Equal((0, 0), PlanEdgePan.Sample(true, new Vector2(960, 145), vp, 1f, 28, [uiPanelOnRight, topExitBar]));
 
         // Cursor in letterbox bar (y = 20 < 140) -> (0, 0)!
-        Assert.Equal((0, 0), PlanEdgePan.Sample(true, true, new Vector2(960, 20), vp, 1f, 28, [uiPanelOnRight, topExitBar]));
-
-        // Unfocused window -> (0, 0)!
-        Assert.Equal((0, 0), PlanEdgePan.Sample(true, false, new Vector2(5, 500), vp, 1f, 28, [uiPanelOnRight, topExitBar]));
+        Assert.Equal((0, 0), PlanEdgePan.Sample(true, new Vector2(960, 20), vp, 1f, 28, [uiPanelOnRight, topExitBar]));
 
         // Live feature test: edge pan starts off, moves focus only when toggled on and unobstructed.
         using var rig = new PlanTestRig(admin: true);
@@ -650,7 +687,7 @@ public sealed class PlanViewTests
     // ---- 6. Stale-frame rejection ----
 
     [Fact]
-    public void Stale_frames_mid_sample_and_delayed_replies_after_camera_move_are_discarded()
+    public void A_stale_frame_is_skipped_and_a_reply_from_before_a_camera_move_never_takes_a_click()
     {
         using var rig = new PlanTestRig(admin: true);
         rig.FillFloor(-20, 20, -20, 20, y: 0, mat: Dirt);
@@ -676,7 +713,7 @@ public sealed class PlanViewTests
         Assert.Empty(rig.Session.Sent);
         Assert.True(rig.Feature.StaleFrameDiscards >= 1);
 
-        // Case B: delayed reply from poseA arrives AFTER camera moved to poseB -> silently discarded!
+        // Case B: a delayed reply from poseA arrives AFTER the camera moved to poseB: the marker trails there, a click doesn't.
         rig.Camera.VisualProvider = null;
         rig.Camera.Visual = new CameraVisualResult(true, null, CameraReason.None, snapA1);
         rig.Session.DeferReplies = true;
@@ -689,14 +726,23 @@ public sealed class PlanViewTests
         // Move camera to poseB before reply #1 returns!
         var poseB = CameraPose.LookAt(new WorldPosition(12, 20, -8), new WorldPosition(12, 0.5, 0), Vector3.UnitY);
         rig.Camera.SetVisualFromPose(poseB, 60f, 16f / 9f, 0.1f, 500f, frame: 105, sessionGen: 1);
-        int discardsBefore = rig.Feature.StaleFrameDiscards;
         rig.Session.FlushDeferred(); // reply #1 arrives for poseA while visual is now poseB!
-        Assert.True(rig.Feature.StaleFrameDiscards > discardsBefore);
-        Assert.False(rig.Feature.CurrentPlanTarget.HasWorldTarget);
+        var trailing = rig.Feature.CurrentPlanTarget;
+        Assert.True(trailing.HasWorldTarget);
+        rig.Session.LastTarget = rig.Feature.Read(frame);
+        rig.Session.Sent.Clear();
+        rig.Feature.ProcessPointer(pixel, leftDown: true, false, false, KeyMods.None, 1920, 1080, 1f);
+        rig.Feature.ProcessPointer(pixel, leftDown: false, false, false, KeyMods.None, 1920, 1080, 1f);
+        Assert.DoesNotContain(rig.Session.Sent, r => r.Op == "pos1");
 
-        // Now resolve poseB cleanly; then simulate an out-of-order stale reply -> must NOT overwrite or clear poseB!
+        // Now resolve poseB cleanly: the click lands there. An out-of-order stale reply must NOT overwrite or clear poseB!
         rig.Session.DeferReplies = false;
+        rig.StepPick(pixel, 1920, 1080);
+        rig.StepPick(pixel, 1920, 1080);
         var resolvedB = rig.StepPick(pixel, 1920, 1080);
+        var corner = Assert.Single(rig.Session.Sent, r => r.Op == "pos1");
+        Assert.Equal(resolvedB!.Cell, corner.Args.GetCell("pos"));
+        Assert.NotEqual(trailing.Cell, resolvedB.Cell);
         Assert.True(resolvedB!.IsAvailable);
         var cellB = resolvedB.Cell;
         // Inject a stale/unmatched older result id directly via session event
@@ -707,7 +753,7 @@ public sealed class PlanViewTests
     // ---- 7. Screen changes, chat, menus & focus transitions + UI/button leak prevention ----
 
     [Fact]
-    public void Menus_chat_focus_loss_and_panel_transitions_suspend_and_block_stale_held_buttons()
+    public void Menus_chat_and_panel_transitions_suspend_and_block_stale_held_buttons()
     {
         using var rig = new PlanTestRig(admin: true);
         rig.FillFloor(-10, 10, -10, 10, y: 0, mat: Dirt);
@@ -753,16 +799,7 @@ public sealed class PlanViewTests
         rig.Feature.ProcessPointer(new Vector2(960, 540), leftDown: false, rightDown: false, middleDown: false, KeyMods.None, 1920, 1080, 1f);
         Assert.Contains(rig.Session.Sent, r => r.Op == "pos1");
 
-        // OS focus loss (KeyOwnEnd.Focus) -> suspends and releases camera!
-        rig.Feature.OnKeyInput(new KeyPress(0x57, 0, KeyMods.None, false, false, false, true) { Owned = true, Ended = KeyOwnEnd.Focus });
-        Assert.True(rig.Feature.Suspended);
-        Assert.False(rig.Feature.HasCameraLease);
-
-        // Resume, then open PauseMenu, Kiln Menu, Popup, TextInput -> all suspend cleanly.
-        rig.Feature.SetWindowFocus(true);
-        rig.Advance(50);
-        Assert.False(rig.Feature.Suspended);
-
+        // Open PauseMenu, Kiln Menu, Popup, TextInput -> all suspend cleanly.
         foreach (var blocker in new[]
         {
             rig.Env.State with { Screen = ScreenKind.PauseMenu },
@@ -1209,6 +1246,7 @@ public sealed class PlanViewTests
         feature.Tick();
         var target = feature.Read(frame);
         Assert.Equal(new CellPos(16, 6, 16), target!.Cell);
+        session.LastTarget = target; // as the client does each frame
 
         // Arm Blueprint/Site paste tool with site=1 parameters and click twice (preview -> apply).
         var pasteDraft = new PanelDraft("paste", false, 33, new Dictionary<string, string>
@@ -1272,41 +1310,27 @@ public sealed class PlanViewTests
         Assert.Empty(rig.Camera.Calls);
     }
 
-    // ---- 14. Direct hosted IPlanRayQuerier seam + /sh plan command forwarding ----
+    // ---- 14. /sh plan command forwarding ----
 
     [Fact]
-    public void Direct_hosted_querier_and_plan_command_forwarding_work_cleanly()
+    public void The_plan_command_opens_and_closes_Plan_View_and_waits_for_the_chat_to_close()
     {
-        int queryCount = 0;
-        var querier = new InlineDirectQuerier((ray, air, snap, stillCurrent, deliver) =>
-        {
-            queryCount++;
-            Assert.True(stillCurrent());
-            deliver(new ShaperArgs()
-                .Set(PlanPickKeys.Status, PlanPickKeys.StatusSurface)
-                .Set(PlanPickKeys.Solid, new CellPos(5, 0, 7))
-                .Set(PlanPickKeys.Outside, new CellPos(5, 1, 7))
-                .Set(PlanPickKeys.Hit, PlanPickKeys.FormatPoint(new WorldPosition(2.75, 0.5, 3.75)))
-                .Set(PlanPickKeys.Normal, "0,1,0"));
-        });
-
-        using var rig = new PlanTestRig(admin: true, directQuerier: querier);
-        // Forward /sh plan on via TryCommand!
+        using var rig = new PlanTestRig(admin: true);
         Assert.True(rig.Feature.TryCommand("plan", new ShaperArgs().Set(ShaperArgs.PositionalKey(0), "on")));
         Assert.True(rig.Feature.Enabled);
-
-        var pose = CameraPose.LookAt(new WorldPosition(2.75, 16, -2), new WorldPosition(2.75, 0.5, 3.75), Vector3.UnitY);
-        rig.Camera.SetVisualFromPose(pose, 60f, 16f / 9f, 0.1f, 500f, frame: 90, sessionGen: 1);
-        var px = rig.Camera.Visual.Snapshot!.Project(new WorldPosition(2.75, 0.5, 3.75), Vector2.Zero, new Vector2(1920, 1080)).Pixel!.Value;
-        var target = rig.StepPick(px, snapToFace: false);
-
-        Assert.Equal(1, queryCount);
-        Assert.NotNull(target);
-        Assert.Equal(new CellPos(5, 0, 7), target!.Cell);
-
-        // /sh plan off exits cleanly.
         Assert.True(rig.Feature.TryCommand("plan", new ShaperArgs().Set(ShaperArgs.PositionalKey(0), "off")));
         Assert.False(rig.Feature.Enabled);
+
+        // Typed in the chat, which is still open when the command arrives: it starts once the chat closes.
+        rig.Env.State = rig.Env.State with { Screen = ScreenKind.Chat };
+        Assert.True(rig.Feature.TryCommand("plan", new ShaperArgs().Set(ShaperArgs.PositionalKey(0), "on")));
+        rig.Advance(20);
+        Assert.False(rig.Feature.HasCameraLease);
+        rig.Env.State = rig.Env.State with { Screen = ScreenKind.InGame };
+        rig.Advance(20);
+        Assert.True(rig.Feature.Enabled);
+        Assert.False(rig.Feature.Suspended);
+        Assert.True(rig.Feature.HasCameraLease);
     }
 
     // ---- 14. Real KilnHarness.Camera two-owner supersession & WorldStopped ----
@@ -1507,12 +1531,6 @@ public sealed class PlanViewTests
             site.PlanSiteAsync(schematic, target, options, cancel);
         public Task<SchematicSiteResult> ApplySiteAsync(ShaperSitePlan plan, CancellationToken cancel) =>
             site.ApplySiteAsync(plan, cancel);
-    }
-
-    private sealed class InlineDirectQuerier(Action<CameraPickRay, double, bool, Func<bool>, Action<ShaperArgs>> run) : IPlanRayQuerier
-    {
-        public void Query(CameraPickRay ray, double airDistance, bool snapToFace, Func<bool> stillCurrent, Action<ShaperArgs> deliver) =>
-            run(ray, airDistance, snapToFace, stillCurrent, deliver);
     }
 
     private sealed class SimpleReplies : IShaperReplies
