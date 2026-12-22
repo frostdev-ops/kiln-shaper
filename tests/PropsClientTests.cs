@@ -154,15 +154,46 @@ public sealed class PropsClientTests
         Assert.False(model.TakeEdited());
     }
 
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("failed")]
+    [InlineData("not sent")]
+    public void A_walls_request_without_an_answer_is_asked_again(string how)
+    {
+        var session = new Session { Full = how == "not sent" };
+        using var model = new PropsClientModel(session, action => action());
+        model.SendWalls(new(1, 2, 3), 5, walls: false);
+        if (how == "refused") session.Refuse(1, "props-walls", "Slow down.");
+        if (how == "failed") session.Fail(1, "props-walls", "Not now.");
+        Assert.True(model.TakeEdited());
+        Assert.False(model.TakeEdited());
+    }
+
+    [Fact]
+    public void A_slow_answer_with_the_walls_counts_after_the_aimed_object_was_asked_about()
+    {
+        var session = new Session();
+        using var model = new PropsClientModel(session, action => action());
+        var outline = new PropWallOutline(new(10), new(1, 2, 3), System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One);
+        model.SendWalls(new(1, 2, 3), 5);
+        model.SendWalls(new(4, 2, 3), 6, walls: false);
+        session.Answer(1, "props-walls", new ShaperArgs().Set("w0", outline.Encode())
+            .Set(PropLook.Key, new PropLook(10, "Chair", PropsCatalogueTests.Chair, new(1, 2, 3), System.Numerics.Quaternion.Identity, 1, 0).Encode()));
+        Assert.Single(model.Snapshot.Walls);
+        Assert.Null(model.Snapshot.Look); // it is about the object aimed at before
+    }
+
     internal sealed class Session : IShaperSession
     {
+        /// <summary>The next requests can't go out.</summary>
+        public bool Full { get; set; }
         public bool Connected => true;
         public ShaperGrant Grant => ShaperGrant.None with { CanUse = true, Admin = true, Props = true, Tabs = ShaperTabs.All };
         public ShaperSelectionState Selection => new(0, null, null, null, 0);
         public bool Temporary { get; set; }
         public List<(string Op, ShaperArgs Args)> Sent { get; } = [];
         public uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null, long seed = 0)
-        { Sent.Add((op, args ?? new())); return (uint)Sent.Count; }
+        { if (Full) return 0; Sent.Add((op, args ?? new())); return (uint)Sent.Count; }
         public void Cancel(uint id) { }
 #pragma warning disable CS0067
         public event Action<ShaperGrant>? GrantChanged;
@@ -174,6 +205,7 @@ public sealed class PropsClientTests
 #pragma warning restore CS0067
         public void Answer(uint id, string op, ShaperArgs data) => Answer(id, op, data, 0);
         public void Answer(uint id, string op, ShaperArgs data, long journal) => Result?.Invoke(new(id, op, true, 0, journal, "Ready", data));
+        public void Fail(uint id, string op, string text) => Result?.Invoke(new(id, op, false, 0, 0, text, new ShaperArgs()));
         public void Refuse(uint id, string op, string text) => Refusal?.Invoke(new(id, op, RefusalCode.WorldRefused, text));
         public void Mark(ShaperSelectionState marked) => SelectionChanged?.Invoke(marked);
     }

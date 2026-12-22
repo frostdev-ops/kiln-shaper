@@ -69,6 +69,22 @@ public sealed class WallAskTests
     }
 
     [Fact]
+    public void A_glance_away_and_back_within_a_second_asks_about_the_same_object_again()
+    {
+        Play(10_000, 10_500, want: true, aimed: _ => (new(101, 20, 100), 5));
+        ask.Forget(); // the crosshair was on something else: the client dropped the answer
+        Play(10_500, 13_000, want: true, aimed: _ => (new(101, 20, 100), 5));
+        Assert.Equal([(10_000, WallAskKind.Walls), (11_000, WallAskKind.Look)], sent);
+    }
+
+    [Fact]
+    public void Taking_the_tool_out_and_putting_it_away_quickly_never_asks_more_than_once_a_second()
+    {
+        for (long now = 10_000; now < 12_000; now += 100) Play(now, now + 50, want: now % 200 == 0);
+        Assert.Equal([(10_000, WallAskKind.Walls), (11_000, WallAskKind.Walls)], sent);
+    }
+
+    [Fact]
     public async Task The_server_looks_around_the_player_only_when_the_walls_are_asked_for()
     {
         var f = new PropsFixture();

@@ -118,7 +118,8 @@ public sealed class PropsClientModel : IDisposable
     /// <summary>prop-hands: forgets the aimed object (the crosshair left it).</summary>
     public void ClearLook() { lock (gate) if (state.Look is not null) state = state with { Look = null }; }
 
-    /// <summary>The player changed the world since this was last asked (their own edits and undos).</summary>
+    /// <summary>The player changed the world since this was last asked (their own edits and undos), or the last walls request
+    /// got no answer: either way they must be asked for again.</summary>
     internal bool TakeEdited() { lock (gate) { bool was = worldEdited; worldEdited = false; return was; } }
 
     /// <summary>prop-hands: the nearby-walls request, with the crosshair's hit on an object (<paramref name="look"/>)
@@ -134,8 +135,10 @@ public sealed class PropsClientModel : IDisposable
         uint id = session.Send("props-walls", args);
         lock (gate)
         {
-            wallRequest = id;
-            if (look is { } at) { lookRequest = id; lookClientEntity = clientEntity; lookPoint = at; }
+            if (walls) wallRequest = id; // a slower answer with the walls still counts after a newer look
+            lookRequest = look is null ? 0 : id;
+            if (look is { } at) { lookClientEntity = clientEntity; lookPoint = at; }
+            if (id == 0) worldEdited = true;
         }
     });
 
@@ -274,6 +277,7 @@ public sealed class PropsClientModel : IDisposable
             if (disposed) return;
             if (!result.Ok)
             {
+                if (IsWallRequest(result.Id)) worldEdited = true;
                 if (result.Id != 0 && (result.Id == listRequest || result.Id == selectionRequest || materialRequests.Remove(result.Id)))
                     state = state with { Status = result.Text };
                 return;
@@ -339,7 +343,7 @@ public sealed class PropsClientModel : IDisposable
             int next = data.GetInt("next", -1);
             if (next >= 0 && next <= 255) LoadMaterials(next);
         }
-        else if (result.Op == "props-walls" && result.Id == wallRequest && wallRequest != 0)
+        else if (result.Op == "props-walls" && IsWallRequest(result.Id))
         {
             if (!data.Has(NearbyWallsOperation.LookOnly))
                 state = state with { Walls = data.Items.Where(p => p.Key.StartsWith('w')).Select(p => PropWallOutline.Decode(p.Value)).OfType<PropWallOutline>().ToArray() };
@@ -370,12 +374,15 @@ public sealed class PropsClientModel : IDisposable
             if (held is { } h) { if (h.Staged) drop = h.Token; held = null; before = null; }
         }
     }
+    private bool IsWallRequest(uint id) => id != 0 && (id == wallRequest || id == lookRequest);
+
     // Only what this tab asked for: another tool's refusal, or the walls asked for in the background, isn't about the props.
     private void OnRefusal(ShaperRefusal refusal)
     {
         lock (gate)
         {
             if (disposed) return;
+            if (IsWallRequest(refusal.Id)) worldEdited = true;
             if (refusal.Op.StartsWith("prop-", StringComparison.Ordinal) || refusal.Op == "props-hammer" ||
                 refusal.Id != 0 && (refusal.Id == listRequest || refusal.Id == selectionRequest || materialRequests.Remove(refusal.Id)))
                 state = state with { Status = refusal.Text };

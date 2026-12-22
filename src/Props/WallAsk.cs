@@ -16,7 +16,7 @@ public enum WallAskKind
 }
 
 /// <summary>When the client asks for the walls nearby and the object under the crosshair (PERF-5): only while they are
-/// wanted, at once when they become wanted, then at most once a second and only for what can have changed. The walls are asked
+/// wanted, at most once a second, at once when they become wanted, then only for what can have changed. The walls are asked
 /// for again after a few steps, after an edit, or after a while; the aimed object whenever the crosshair moved.</summary>
 internal sealed class WallAsk
 {
@@ -33,7 +33,7 @@ internal sealed class WallAsk
     public const double AimedMetres = .5;
 
     private bool wanted;
-    private long askedAt, wallsAt;
+    private long askedAt = -EveryMs, wallsAt; // the client's clock starts at 0 or later
     private WorldPosition stood;
     private (WorldPosition Point, uint Entity)? asked;
 
@@ -44,7 +44,7 @@ internal sealed class WallAsk
         if (!want) { Reset(); return WallAskKind.None; }
         edited |= changed;
         bool first = !wanted;
-        if (!first && now - askedAt < EveryMs) return WallAskKind.None;
+        if (now - askedAt < EveryMs) return WallAskKind.None; // also when a tool is put away and taken out again quickly
         bool walls = first || edited || now - wallsAt >= StaleMs || Far(at, stood, WalkedMetres);
         if (!walls && (aimed is not { } on || asked is { } was && was.Entity == on.Entity && !Far(on.Point, was.Point, AimedMetres)))
             return WallAskKind.None;
@@ -59,6 +59,9 @@ internal sealed class WallAsk
     }
 
     private bool edited;
+
+    /// <summary>The client dropped what it knew about the aimed object: the next aim asks again, on the same object too.</summary>
+    public void Forget() => asked = null;
 
     /// <summary>Nothing was asked yet (another world, or no longer wanted).</summary>
     public void Reset() => (wanted, edited, asked) = (false, false, null);

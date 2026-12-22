@@ -174,12 +174,17 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         if (!toolOut || Model.Held is not null || aimed is not { } on)
         {
             Model.ClearLook();
+            ask.Forget();
             return null;
         }
         // An answer about another object (or, without a crosshair entity, a point a metre away) is dropped at once; the next
-        // answer names what the crosshair is on now.
+        // answer names what the crosshair is on now (also when it is back on the first one before that request went out).
         if (Model.Snapshot.Look is { } look && (look.ClientEntity != on.Entity ||
-            on.Entity == 0 && SelectPropsOperation.DistanceSquared(look.ClientPoint, on.Point) > 1)) Model.ClearLook();
+            on.Entity == 0 && SelectPropsOperation.DistanceSquared(look.ClientPoint, on.Point) > 1))
+        {
+            Model.ClearLook();
+            ask.Forget();
+        }
         return on;
     }
 
