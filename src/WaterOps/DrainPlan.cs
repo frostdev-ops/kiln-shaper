@@ -322,14 +322,25 @@ public sealed class DrainPlan
         long count = Math.Min(all, Samples), passed = 0, next = 0;
         const double golden = 0.6180339887498949; // its multiples fill 0 to 1 evenly, however many there are
         var columns = new List<CellBox>((int)count);
-        foreach (var s in WaterSpans.InTurn(spans))
+        for (int from = 0, to = 0; from < spans.Count; from = to)
         {
-            long end = passed + (long)s.SizeX * s.SizeZ;
+            // A row as a whole: an outline or a round area lists it column by column.
+            var first = spans[from];
+            long width = 0;
+            for (; to < spans.Count && spans[to] is var s && s.Z == first.Z && s.SizeZ == first.SizeZ; to++)
+            {
+                if ((to & 63) == 63) Core.LongWork.Step();
+                width += s.SizeX;
+            }
+            long end = passed + width * first.SizeZ;
             for (; next < count && (2 * next + 1) * all / (2 * count) is var at && at < end; next++)
             {
-                var (row, place) = Math.DivRem((int)(at - passed), s.SizeX);
-                if (count < all) place = (int)(next * golden % 1 * s.SizeX); // else every column once
-                columns.Add(new(s.X + place, s.Y, s.Z + row, 1, s.SizeY, 1));
+                var (row, place) = Math.DivRem(at - passed, width);
+                if (count < all) place = (long)(next * golden % 1 * width); // else every column once
+                int i = from;
+                for (; place >= spans[i].SizeX; i++) place -= spans[i].SizeX;
+                var s = spans[i];
+                columns.Add(new(s.X + (int)place, s.Y, s.Z + (int)row, 1, s.SizeY, 1));
             }
             passed = end;
         }

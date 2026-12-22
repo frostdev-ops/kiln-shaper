@@ -1136,9 +1136,13 @@ public sealed class WaterTests
     [InlineData(20, 20)]
     [InlineData(3000, 1)]
     [InlineData(1, 3000)]
-    public async Task What_is_left_of_a_lake_is_measured_all_over_it(int width, int depth)
+    [InlineData(400, 400, true)] // an outline is listed column by column
+    [InlineData(200, 400, true)]
+    [InlineData(20, 20, true)]
+    public async Task What_is_left_of_a_lake_is_measured_all_over_it(int width, int depth, bool columns = false)
     {
-        var plan = DrainPlan.Of([new(-7, 5, 11, width, 6, depth)], .5, true, 5000);
+        CellBox box = new(-7, 5, 11, width, 6, depth);
+        var plan = DrainPlan.Of(columns ? [.. Enumerable.Range(0, width * depth).Select(i => new CellBox(-7 + i % width, 5, 11 + i / width, 1, 6, 1))] : [box], .5, true, 5000);
         Func<double, double, double>[] lakes =
         [
             (x, _) => x, (_, z) => z, (x, _) => 1 - x, (_, z) => 1 - z,
