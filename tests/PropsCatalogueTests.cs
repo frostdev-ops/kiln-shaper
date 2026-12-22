@@ -32,6 +32,19 @@ public sealed class PropsCatalogueTests
     }
 
     [Fact]
+    public void The_categories_follow_what_the_server_lets_players_place()
+    {
+        List<string> blocked = [];
+        var cat = new PropCatalogue([Chair, new(Guid.NewGuid(), "Prop_Lamp", "Lamp", "Lights")], () => blocked);
+        Assert.Equal(["Furniture", "Lights"], cat.Categories);
+        blocked.Add("Prop_Lamp");
+        Assert.Equal(["Furniture"], cat.Categories);
+        blocked.Clear();
+        Assert.Equal(["Furniture", "Lights"], cat.Categories);
+        Assert.Equal(2, cat.Search().Count);
+    }
+
+    [Fact]
     public void Search_and_category_filter_work_without_template_text_entry()
     {
         var cat = new PropCatalogue([Chair, new(Guid.NewGuid(), "Prop_Rock", "Round rock", "Nature")], () => []);

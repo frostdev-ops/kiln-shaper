@@ -195,6 +195,8 @@ internal static class SitePasteRunner
         var materialCounts = MaterialCountsOf(evaluated.Plan);
         var costEval = MaterialCostGate.Evaluate(ctx, materialCounts, evaluated.Plan.Footprint);
 
+        propNote += OutsideBases.Note(ctx, evaluated.Plan.Props.Select(p => p.Position).ToArray());
+
         if (ctx.PreviewOnly)
         {
             inTheWay ??= await FindInTheWayAsync(ctx, evaluated.Plan, props);

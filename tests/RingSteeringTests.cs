@@ -87,8 +87,7 @@ public sealed class RingSteeringTests : IDisposable
         Assert.Equal((Area, -1), (panel.Palette.Hover.Sector, panel.Palette.Hover.Tile));
         panel.TabUp();
         Assert.False(panel.Palette.Open);
-        // the next opening starts over
-        panel.TabDown(); panel.TabUp();                                   // puts Area's card away
+        // the next opening starts over (Area's pick went straight to the world)
         panel.TabDown();
         Assert.True(panel.Palette.Open);
         Assert.False(panel.RingPadInput(Stick(Area), true, true, false));

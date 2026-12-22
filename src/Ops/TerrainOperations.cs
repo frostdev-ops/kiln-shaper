@@ -67,7 +67,7 @@ public sealed class ExcavateOperation : KernelOperation
     public ExcavateOperation() { }
 
     /// <summary>The server's Clear: clearing everything removes objects through Kiln.Build.</summary>
-    public ExcavateOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public ExcavateOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
 
     /// <summary>A dig whose "everything" removes <paramref name="objects"/>' objects.</summary>
     public ExcavateOperation(IPropWorld objects) : base(objects) { }

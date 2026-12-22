@@ -18,15 +18,27 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
         .DistinctBy(t => t.Id).OrderBy(t => t.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray();
     private readonly Func<IReadOnlyList<string>> exclusions = unsafeTemplates;
 
-    public IReadOnlyList<string> Categories => Search().Select(t => t.Category).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    public IReadOnlyList<string> Categories => Allowed().Categories;
 
     public IReadOnlyList<PropTemplate> Search(string search = "", string? category = null)
     {
-        var blocked = exclusions();
-        return choices.Where(t => !LivingTemplates.Contains(t.Id) && !IsAnimalPlacementTemplate(t.Name) && !Unsafe(t, blocked) &&
-            (string.IsNullOrEmpty(category) || category == t.Category) &&
-            (t.DisplayName.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) || t.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)))
+        string term = search.Trim();
+        return Allowed().Props.Where(t => (string.IsNullOrEmpty(category) || category == t.Category) &&
+            (t.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) || t.Name.Contains(term, StringComparison.OrdinalIgnoreCase)))
             .ToArray();
+    }
+
+    private sealed record AllowedProps(string[] Blocked, PropTemplate[] Props, string[] Categories);
+    private AllowedProps? allowed;
+
+    /// <summary>The props the server lets players place, and their categories: worked out once for a list of exclusions (every
+    /// page and search of the Props list asks for both).</summary>
+    private AllowedProps Allowed()
+    {
+        var blocked = exclusions();
+        if (allowed is { } kept && kept.Blocked.AsSpan().SequenceEqual(blocked.ToArray())) return kept;
+        var props = choices.Where(t => !LivingTemplates.Contains(t.Id) && !IsAnimalPlacementTemplate(t.Name) && !Unsafe(t, blocked)).ToArray();
+        return allowed = new([.. blocked], props, props.Select(t => t.Category).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     public PropTemplate? Resolve(string value)

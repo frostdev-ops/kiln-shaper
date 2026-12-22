@@ -17,13 +17,14 @@ public sealed record PropsToolSettings(PropTemplate? Template = null, double Dis
 public sealed record PropsClientSnapshot(PropTemplate[] Choices, string[] Categories, PropHammerMaterial[] Materials,
     PropWallOutline[] Walls, WorldPosition? Target, Vector3 Normal, int Next = -1, int Offset = 0, int Total = 0,
     int Selected = 0, double CellSize = .5, WorldPosition Origin = default, string Status = "",
-    PropLook? Look = null)
+    PropLook? Look = null, bool Asked = false)
 {
-    /// <summary>Nothing loaded or said yet (the tab then loads the props): <see cref="Status"/> is empty.</summary>
-    public bool Fresh => Status.Length == 0;
+    /// <summary>The props weren't asked for yet (the tab then loads them). An answer to something else, such as a typed
+    /// command, doesn't count.</summary>
+    public bool Fresh => !Asked;
 
-    /// <summary>What the tab says: <see cref="Status"/>, or the first hint before anything was loaded (the game's language).</summary>
-    public string Shown => Fresh ? ShaperLocale.Get("props.panel.start") : Status;
+    /// <summary>What the tab says: <see cref="Status"/>, or the first hint before anything was said (the game's language).</summary>
+    public string Shown => Status.Length == 0 ? ShaperLocale.Get("props.panel.start") : Status;
 }
 
 /// <summary>One client's intent and immutable snapshots. Runtime ticks/results run on the client thread; the tab reads
@@ -40,7 +41,9 @@ public sealed class PropsClientModel : IDisposable
     private WorldPosition lookPoint;
     private PropHeld? held;
     private PropsToolSettings? before;
-    private long tabSeen;
+    private long tabSeen, lastPropJournal;
+    private uint markedRevision;
+    private bool worldEdited;
     private readonly HashSet<uint> materialRequests = [];
     public PropsClientModel(IShaperSession session, Action<Action>? dispatch = null)
     {
@@ -48,6 +51,8 @@ public sealed class PropsClientModel : IDisposable
         this.dispatch = dispatch ?? (action => Kiln.Client.Post(action));
         session.Result += OnResult;
         session.Refusal += OnRefusal;
+        markedRevision = session.Selection.Revision;
+        session.SelectionChanged += OnMarked;
     }
     public PropsToolSettings Tool
     {
@@ -113,19 +118,27 @@ public sealed class PropsClientModel : IDisposable
     /// <summary>prop-hands: forgets the aimed object (the crosshair left it).</summary>
     public void ClearLook() { lock (gate) if (state.Look is not null) state = state with { Look = null }; }
 
-    /// <summary>prop-hands: the once-a-second nearby-walls request, with the crosshair's hit on an object (<paramref name="look"/>)
+    /// <summary>The player changed the world since this was last asked (their own edits and undos), or the last walls request
+    /// got no answer: either way they must be asked for again.</summary>
+    internal bool TakeEdited() { lock (gate) { bool was = worldEdited; worldEdited = false; return was; } }
+
+    /// <summary>prop-hands: the nearby-walls request, with the crosshair's hit on an object (<paramref name="look"/>)
     /// when the Props tool is out, so the answer names the aimed object. <paramref name="clientEntity"/>: the crosshair's entity,
-    /// to drop the answer once the crosshair moves to another object.</summary>
-    public void SendWalls(WorldPosition? look = null, uint clientEntity = 0) => dispatch(() =>
+    /// to drop the answer once the crosshair moves to another object. <paramref name="walls"/>: false asks only about the
+    /// aimed object (PERF-5: the server then doesn't look at every object nearby); the walls known stay.</summary>
+    public void SendWalls(WorldPosition? look = null, uint clientEntity = 0, bool walls = true) => dispatch(() =>
     {
         if (disposed) return;
         var args = new ShaperArgs();
+        if (!walls) args.Set(NearbyWallsOperation.LookOnly, true);
         if (look is { } p) args.Set(PropLook.X, p.X).Set(PropLook.Y, p.Y).Set(PropLook.Z, p.Z);
         uint id = session.Send("props-walls", args);
         lock (gate)
         {
-            wallRequest = id;
-            if (look is { } at) { lookRequest = id; lookClientEntity = clientEntity; lookPoint = at; }
+            if (walls) wallRequest = id; // a slower answer with the walls still counts after a newer look
+            lookRequest = look is null ? 0 : id;
+            if (look is { } at) { lookClientEntity = clientEntity; lookPoint = at; }
+            if (id == 0) worldEdited = true;
         }
     });
 
@@ -206,6 +219,9 @@ public sealed class PropsClientModel : IDisposable
         }
     }
 
+    /// <summary>"Select aimed prop" with nothing under the crosshair: the tab says what to do.</summary>
+    public void NothingAimed() { lock (gate) if (!disposed) Say(ShaperLocale.Get("props.refusals.aim_prop")); }
+
     private static string BusyWords => ShaperLocale.Get("props.hands.busy", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
     private string Say(string text) { state = state with { Status = text }; return text; }
     private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
@@ -222,10 +238,12 @@ public sealed class PropsClientModel : IDisposable
             state = new([], ["All"], [], [], null, Vector3.UnitY);
             listRequest = wallRequest = selectionRequest = lookRequest = 0; materialRequests.Clear();
             held = null; before = null; // a new world: the old one's object can't be put down any more
+            lastPropJournal = 0; worldEdited = false;
         }
     }
     public void Load(string search = "", string category = "All", int offset = 0)
     {
+        lock (gate) state = state with { Asked = true }; // the tab draws again before the request goes out: ask once
         dispatch(() =>
         {
             if (disposed) return;
@@ -259,14 +277,41 @@ public sealed class PropsClientModel : IDisposable
             if (disposed) return;
             if (!result.Ok)
             {
+                if (IsWallRequest(result.Id)) worldEdited = true;
                 if (result.Id != 0 && (result.Id == listRequest || result.Id == selectionRequest || materialRequests.Remove(result.Id)))
                     state = state with { Status = result.Text };
                 return;
             }
             var data = result.Data;
+            if (result.JournalId != 0) worldEdited = true;
             Answer(result, data, ref drop);
+            CountChosen(result, data);
         }
         if (drop is not null) Send("props-held", new ShaperArgs().Set("drop", drop));
+    }
+
+    /// <summary>UXB-11: how many props are chosen follows what the server says after a prop edit; an undo or redo of one
+    /// brings objects back as new ones, so nothing is chosen then.</summary>
+    private void CountChosen(ShaperResult result, ShaperArgs data)
+    {
+        if (result.Op.StartsWith("prop-", StringComparison.Ordinal))
+        {
+            if (result.JournalId > lastPropJournal) lastPropJournal = result.JournalId;
+            if (data.Has(PropSelection.CountKey)) state = state with { Selected = Math.Max(0, data.GetInt(PropSelection.CountKey)) };
+        }
+        else if (result.Op is "undo" or "redo" && result.JournalId != 0 && lastPropJournal != 0 &&
+            (result.Op == "redo" || result.JournalId <= lastPropJournal)) state = state with { Selected = 0 };
+    }
+
+    // UXB-11: another marked area: the previews are about its props now, not the ones chosen before.
+    private void OnMarked(ShaperSelectionState marked)
+    {
+        lock (gate)
+        {
+            if (disposed || marked.Revision == markedRevision) return;
+            markedRevision = marked.Revision;
+            state = state with { Selected = 0 };
+        }
     }
 
     private void Answer(ShaperResult result, ShaperArgs data, ref string? drop)
@@ -298,9 +343,10 @@ public sealed class PropsClientModel : IDisposable
             int next = data.GetInt("next", -1);
             if (next >= 0 && next <= 255) LoadMaterials(next);
         }
-        else if (result.Op == "props-walls" && result.Id == wallRequest && wallRequest != 0)
+        else if (result.Op == "props-walls" && IsWallRequest(result.Id))
         {
-            state = state with { Walls = data.Items.Where(p => p.Key.StartsWith('w')).Select(p => PropWallOutline.Decode(p.Value)).OfType<PropWallOutline>().ToArray() };
+            if (!data.Has(NearbyWallsOperation.LookOnly))
+                state = state with { Walls = data.Items.Where(p => p.Key.StartsWith('w')).Select(p => PropWallOutline.Decode(p.Value)).OfType<PropWallOutline>().ToArray() };
             if (result.Id == lookRequest)
                 state = state with { Look = PropLook.Decode(data.Get(PropLook.Key)) is { } look ? look with { ClientEntity = lookClientEntity, ClientPoint = lookPoint } : null };
         }
@@ -328,11 +374,24 @@ public sealed class PropsClientModel : IDisposable
             if (held is { } h) { if (h.Staged) drop = h.Token; held = null; before = null; }
         }
     }
-    private void OnRefusal(ShaperRefusal refusal) { lock (gate) { if (!disposed) state = state with { Status = refusal.Text }; } }
+    private bool IsWallRequest(uint id) => id != 0 && (id == wallRequest || id == lookRequest);
+
+    // Only what this tab asked for: another tool's refusal, or the walls asked for in the background, isn't about the props.
+    private void OnRefusal(ShaperRefusal refusal)
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            if (IsWallRequest(refusal.Id)) worldEdited = true;
+            if (refusal.Op.StartsWith("prop-", StringComparison.Ordinal) || refusal.Op == "props-hammer" ||
+                refusal.Id != 0 && (refusal.Id == listRequest || refusal.Id == selectionRequest || materialRequests.Remove(refusal.Id)))
+                state = state with { Status = refusal.Text };
+        }
+    }
     public void Dispose()
     {
         lock (gate) { if (disposed) return; disposed = true; }
-        session.Result -= OnResult; session.Refusal -= OnRefusal;
+        session.Result -= OnResult; session.Refusal -= OnRefusal; session.SelectionChanged -= OnMarked;
     }
 }
 

@@ -54,7 +54,7 @@ public sealed class PropsPolicyTests
         var (fixture, _, _, pipeline, _) = Setup();
         var result = await pipeline.Submit(new(new(7), "Builder"), Place(RequestFlags.Temporary));
         Assert.Equal(RefusalCode.BadArguments, result.Code);
-        Assert.Contains("kept", result.Text);
+        Assert.Contains("Turn off Temporary", result.Text);
         Assert.True((await pipeline.Submit(new(new(7), "Builder"), Place(RequestFlags.Preview))).Ok);
         Assert.Equal(0, fixture.World.Groups);
     }

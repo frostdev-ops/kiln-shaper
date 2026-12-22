@@ -1046,7 +1046,7 @@ public sealed class PropsClearTests
         f.Props.IdentityStates[new(31)] = (int)PropIdentityState.LootChest;
         var single = await RunTool(f, "prop-delete", new ShaperArgs().Set("entity", 31));
         Assert.False(single.Ok);
-        Assert.Equal("This is a set-up loot chest. Clear it from the Chests tab before removing it.", single.Text);
+        Assert.Equal("This is a set-up loot chest. Clear its loot settings first (World tools > Loot chests > Saved chests), then remove it.", single.Text);
         Assert.Empty(f.Props.Removed);
     }
 
