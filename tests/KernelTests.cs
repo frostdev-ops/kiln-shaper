@@ -436,6 +436,21 @@ public sealed class KernelTests
     }
 
     [Fact]
+    public async Task Masonry_on_an_anchor_stands_whole_on_it_and_is_checked_there()
+    {
+        await Select(40, 5, 40, 42, 7, 44);
+        world.Cells[new CellPos(60, 8, 60)] = Voxel.Of(Stone, 255);
+        var r = await Run("masonry", RequestFlags.None, 1, $"{Plank}", "solid", "anchor=60,8,60");
+        Assert.True(r.Ok, r.Text);
+        var built = world.Cells.Where(c => c.Value.Material == Plank && c.Key.X >= 40).Select(c => c.Key).ToArray();
+        Assert.Equal(3 * 3 * 5, built.Length);
+        Assert.Equal((60, 9, 60, 62, 11, 64), (built.Min(p => p.X), built.Min(p => p.Y), built.Min(p => p.Z), built.Max(p => p.X), built.Max(p => p.Y), built.Max(p => p.Z)));
+        Assert.DoesNotContain(world.Cells, c => c.Value.Material == Plank && c.Key.X is >= 40 and <= 42);
+        guard.Protected.Add((new CellBox(62, 10, 64, 1, 1, 1), new GuardedObject(new EntityId(99), "Flame Altar", new WorldPosition(31, 5, 32))));
+        Assert.Equal(RefusalCode.Protected, (await Run("masonry", RequestFlags.None, 1, $"{Plank}", "solid", "anchor=60,8,60")).Code);
+    }
+
+    [Fact]
     public async Task Shapes_preview_what_they_apply()
     {
         await Select(0, 0, 0, 12, 12, 12);

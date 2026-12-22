@@ -310,7 +310,7 @@ public sealed class TapestryOperation : KernelOperation
 
 /// <summary><c>masonry &lt;pattern&gt; [kind]</c>: builds a box or round room shape in the empty cells of the selection:
 /// <c>BoxSolid</c>, <c>BoxWalls</c>, <c>BoxFloor</c>, <c>RoundSolid</c>, <c>RoundWalls</c>, <c>RoundFloor</c>.
-/// <c>anchor=x,y,z</c> sets it on top of that filled cell.</summary>
+/// <c>anchor=x,y,z</c> builds it, the size of the selection, with its lowest corner on top of that filled cell instead.</summary>
 public sealed class MasonryOperation : KernelOperation
 {
     /// <inheritdoc/>
@@ -342,6 +342,14 @@ public sealed class MasonryOperation : KernelOperation
             return null;
         }
         return new KernelCall((v, s) => EditOperations.Masonry(v, s, mask, pattern, k, anchor)) { Slices = true };
+    }
+
+    /// <remarks>On an anchor it stands beside the selection: read, checked and written there.</remarks>
+    protected override Kiln.CellBox PlanBounds(OperationContext ctx, Selections.ISelection selection)
+    {
+        var b = selection.Bounds;
+        return ctx.Args.Get("anchor") is { } a && ShaperArgs.TryParseCell(a, out var c)
+            ? new Kiln.CellBox(c.X, checked(c.Y + 1), c.Z, b.SizeX, b.SizeY, b.SizeZ) : b;
     }
 
     /// <summary>A masonry shape by its name (M2's enum name, any case) or a short word.</summary>
