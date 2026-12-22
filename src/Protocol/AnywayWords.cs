@@ -35,6 +35,10 @@ internal static class AnywayWords
         op is "undo" or "redo" && data?.Get(ShaperProtocol.AnywayTypedKey) is { Length: > 0 } typed && text.Contains(typed, StringComparison.Ordinal)
             ? text.Replace(typed, ShaperLocale.Get("panel.history.anyway_where", ButtonOf(op)), StringComparison.Ordinal) : null;
 
+    /// <summary>Only the reason of an object tool's refusal in this panel's words (<see cref="Local(ShaperRefusal)"/>), or null for others.</summary>
+    internal static string? Why(ShaperRefusal r) => r.Data?.Has(ShaperProtocol.AnywayKey) == true ? ShaperLocale.Get("props.refusals.area_protected")
+        : Between(r.Text, ShaperLocale.Get("errors.protected.in_the_way_admin_card", Gap)) is { } what ? ShaperLocale.Get("ops.history_step.protected", what) : null;
+
     // Their cards have no "More options", which the server's words about a protected object name.
     private static string? ObjectTool(ShaperRefusal r) => !r.Op.StartsWith("prop-", StringComparison.Ordinal) ? null
         : r.Data?.Has(ShaperProtocol.AnywayKey) == true ? ShaperLocale.Get("props.refusals.area_protected_admin_card")

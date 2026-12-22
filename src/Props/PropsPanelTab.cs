@@ -74,6 +74,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
         var tool = model.Tool;
         if (state.Fresh || typing.Take(Environment.TickCount64)) { typing.Clear(); model.Load(search, category); answer.Quiet(model.Snapshot); }
         var frameTool = tool;
+        bool offered = container.Anyway is { Offered: true };
         using var look = CardRows.Begin(ui, kit);
         if (CardRows.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page)) answer.Quiet(state);
         answer.See(state);
@@ -97,7 +98,10 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (total.Length > 0) CardRows.Words(ui, kit, total, field: true);
             if (CardRows.Button(ui, kit, refresh, beside: true)) { typing.Clear(); model.Load(search, category, state.Offset); }
             int chosen = Math.Max(0, Array.IndexOf(state.Categories, category));
-            if (CardRows.Pages(ui, kit, "props.categories", CategoryWords(state.Categories), ref chosen))
+            // the switch after a refusal needs a row: with big letters, where the pictures fill the card, the categories give theirs as a menu
+            bool picked = offered && Client.ShaperTextScale.Of(kit) > 1.1f ? TabCardControls.Menu(ui, "props.categories.menu", CategoryWords(state.Categories), ref chosen)
+                : CardRows.Pages(ui, kit, "props.categories", CategoryWords(state.Categories), ref chosen);
+            if (picked)
             { category = state.Categories[chosen]; typing.Clear(); model.Load(search, category); }
             if (state.Choices.Length == 0)
                 // the categories come with the first answer: without them the list was refused, and the status says why
@@ -125,7 +129,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             bool onWalls = ui.LastItem.Hovered;
             InHand();
             // with nothing in hand what F and C do; with a prop what becomes of it
-            if (Anyway()) return; // in the place of those words, which are as tall
+            if (offered) return; // the switch has their place
             string hands = HandsOn(), kept = ShaperLocale.Get("props.panel.kept_note"), outlines = ShaperLocale.Get("props.panel.walls_note");
             CardRows.Explain(ui, kit, onWalls ? outlines : model.Held is null && tool.Template is null ? hands : kept, [hands, kept, outlines]);
         }
@@ -150,7 +154,6 @@ public sealed class PropsPanelTab : IShaperPanelTab
             bool may = context.Session.Grant.Admin || context.Session.Grant.PropsRefund, refund = tool.Refund && may;
             if (may) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
             tool = tool with { Refund = refund };
-            Anyway();
             InHand();
         }
 
@@ -168,7 +171,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             }
             CardRows.Say(ui, kit, ShaperLocale.Get("props.panel.selected_count", state.Selected));
             // the server's answer to a choice or a preview made on this page, never the list's
-            CardRows.Note(ui, kit, answer.To(state));
+            if (!offered) CardRows.Note(ui, kit, answer.To(state)); // a refusal with the switch stands in the foot
             int now = (int)change;
             if (CardRows.Pages(ui, kit, "props.change", [ShaperLocale.Get("props.panel.change.move"), ShaperLocale.Get("props.panel.change.turn"), ShaperLocale.Get("props.panel.change.copy"), ShaperLocale.Get("props.panel.change.remove")], ref now))
             { change = (PropChange)now; container.Drop(); }
@@ -192,7 +195,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 PropChange.Copy => (ShaperLocale.Get("props.panel.preview_copy"), "prop-duplicate"),
                 _ => (ShaperLocale.Get("props.panel.preview_removal"), "prop-delete"),
             };
-            Anyway();
+            if (offered) Anyway();
             string? why = state.Selected == 0 && context.Session.Selection.Selection is null ? ShaperLocale.Get("props.panel.select_first") : null;
             if (container.Foot.Press(label + "##props.change", why, change == PropChange.Remove ? UiButtonKind.Destructive : UiButtonKind.Primary)) Stage(op);
             container.Foot.Say(state.Selected == 0 ? ShaperLocale.Get("props.panel.affects_area") : ShaperLocale.Get("props.panel.affects_selected"));
@@ -221,18 +224,18 @@ public sealed class PropsPanelTab : IShaperPanelTab
         }
 
         // After something protected stopped a change: the switch the tools' cards have under More options, for that change alone.
-        bool Anyway()
+        void Anyway()
         {
-            if (container.Anyway is not { Offered: true } way) return false;
+            var way = container.Anyway!;
             bool on = way.On;
             if (CardRows.Switch(ui, kit, ShaperLocale.Get("panel.options.include_protected") + "##props.anyway", ref on, disabled: way.Waits)) way.On = on;
-            return true;
         }
 
         // What is in hand; the button that shows it in the world is in the foot, beside the way back there (or what is still missing).
         void InHand()
         {
             var held = model.Held;
+            if (offered) Anyway(); // in the place of the line that names what is in hand
             if (held is null && tool.Template is null) return;
             string? why = state.Target is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings")) : null;
             container.Foot.ToWorld();
@@ -241,7 +244,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 if (held is not null && state.Target is { } spot && model.HeldDraft(spot, false, context.Session.Temporary) is { } put) container.Preview(put);
                 else Stage("prop-place", tool.Template);
             }
-            CardRows.Say(ui, kit, held is not null ? held.Copy ? ShaperLocale.Get("props.panel.copying", held.Name) : ShaperLocale.Get("props.panel.moving", held.Name)
+            if (!offered) CardRows.Say(ui, kit, held is not null ? held.Copy ? ShaperLocale.Get("props.panel.copying", held.Name) : ShaperLocale.Get("props.panel.moving", held.Name)
                 : ShaperLocale.Get("props.panel.selected", tool.Template!.DisplayName));
             container.Foot.Say(ShaperLocale.Get("props.panel.how", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }

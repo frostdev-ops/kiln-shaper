@@ -26,8 +26,9 @@ public sealed partial class ShaperPanel : IAnywaySwitch
     // ---- the object tools' switch ----
 
     /// <summary>The change that was refused: how it was asked for, for which area, and how its tool in the world asks again (null: the
-    /// card asked). <paramref name="OfRowCard"/>: Remove objects among the tools, not a page of Props.</summary>
-    private sealed record AnywayOf(PanelDraft Asked, SelectionWire? Area, Func<bool>? Again, bool OfRowCard);
+    /// card asked). <paramref name="OfRowCard"/>: Remove objects among the tools, not a page of Props. <paramref name="Said"/>: the refusal,
+    /// and <paramref name="Why"/> its reason alone.</summary>
+    private sealed record AnywayOf(PanelDraft Asked, SelectionWire? Area, Func<bool>? Again, bool OfRowCard, string Said, string Why);
     private AnywayOf? anywayOf;
     private bool anywayOn;      // the preview on screen includes what is protected
     private bool askingAnyway;  // the preview that is being asked for, or goes, is the switch's own
@@ -73,17 +74,26 @@ public sealed partial class ShaperPanel : IAnywaySwitch
     }
 
     /// <summary>A preview or a change was refused: whether its card gets the switch. Called after the preview went.</summary>
-    private void NoteAnyway(ShaperRefusal r, uint preview, PanelDraft? asked, SelectionWire? area)
+    private void NoteAnyway(ShaperRefusal r, uint preview, PanelDraft? asked, SelectionWire? area, string said)
     {
         ForgetAnyway();
         if (!session.Grant.Admin || asked is not { IncludeProtected: false } || !asked.Operation.StartsWith("prop-", StringComparison.Ordinal)) return;
         // a protected object is the server's own check, which every version lets the switch pass; a zone's no only where it says so
         if (r.Code != RefusalCode.Protected && r.Data?.Has(ShaperProtocol.AnywayKey) != true) return;
         anywayOf = new(asked, area, askedByTool is { } tool && tool.Preview == preview ? tool.Again : null,
-            RowCard(job?.Id ?? "") && VariantOf(job)?.Op == asked.Operation);
+            RowCard(job?.Id ?? "") && VariantOf(job)?.Op == asked.Operation, said, AnywayWords.Why(r) ?? said);
     }
 
-    private void ForgetAnyway() { anywayOf = null; anywayOn = false; }
+    /// <summary>What Props' foot says while the switch stands right over it, or null: only the reason, as the pictures need the room.</summary>
+    private string? StoppedHere => anywayOf is { OfRowCard: false } of && OffersAnyway && job?.Tab == ShaperTabs.Props ? of.Why : null;
+    private string PageMessage => StoppedHere is { } why && anywayOf!.Said == message ? why : message;
+
+    /// <summary>The switch goes, and with it the words in the footer that name it.</summary>
+    private void ForgetAnyway()
+    {
+        if (anywayOf is { } of && of.Said == message) message = of.Why;
+        anywayOf = null; anywayOn = false;
+    }
 
     private void DrawAnywaySwitch(UiDraw ui, UiKit k)
     {
@@ -104,10 +114,17 @@ public sealed partial class ShaperPanel : IAnywaySwitch
     /// step that was stopped last. A change made after that is the next one to undo, so the button goes.</summary>
     private void NoteStep(string op, ShaperArgs? data, long journal, string? said)
     {
-        if (op is not ("undo" or "redo")) { if (journal != 0) stoppedStep = null; return; }
-        long id = data?.GetLong(ShaperProtocol.AnywayKey) ?? 0;
-        if (id != 0 && session.Grant.Admin) stoppedStep = new(op, id, data!.GetString(ShaperProtocol.AnywayWhyKey), said, Clock());
-        else if (journal != 0 || said is not null) stoppedStep = null; // a preview's answer changes nothing
+        bool step = op is "undo" or "redo";
+        if (journal != 0 || step && said is not null) ForgetStep(); // a preview's answer changes nothing
+        if (step && session.Grant.Admin && data?.GetLong(ShaperProtocol.AnywayKey) is { } id and not 0)
+            stoppedStep = new(op, id, data.GetString(ShaperProtocol.AnywayWhyKey), said, Clock());
+    }
+
+    /// <summary>The button goes, and with it the words in the footer that name it.</summary>
+    private void ForgetStep()
+    {
+        if (stoppedStep is { Said: { } said } it && said == message) message = it.Why;
+        stoppedStep = null;
     }
 
     /// <summary>What stopped the step and the button that makes it all the same.</summary>

@@ -40,9 +40,9 @@ public sealed partial class ShaperPanel
         // what is said about a preview goes with it
         if (HasPreview) { messagesOld = messagesSaid; return Message; }
         bool answer = messagesSaid > messagesOld && message.Length > 0;
-        if (pageFoot.Reason is { } why) return answer && Clock() - messageAt < AnswerMs ? message : why;
+        if (pageFoot.Reason is { } why) return answer && Clock() - messageAt < AnswerMs ? PageMessage : why;
         // the pictures of Blueprints fill the card: they keep their size when a line comes
-        return answer ? message : pageFoot.Line ?? (FitsContent(job) || SavePageShown ? null : "");
+        return answer ? PageMessage : StoppedHere ?? pageFoot.Line ?? (FitsContent(job) || SavePageShown ? null : "");
     }
 
     private string? PageWhy(CardFooterLayout foot, int i) => ReferenceEquals(foot.Input.Page, pageFoot.Shown) ? pageFoot.Why(i) : "";

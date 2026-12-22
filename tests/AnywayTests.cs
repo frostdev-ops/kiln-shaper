@@ -212,6 +212,28 @@ public sealed class AnywayTests
         Assert.True(r.Panel.OffersAnyway && r.Panel.AnywayOn && r.Panel.AlsoChests);
     }
 
+    /// <summary>The switch stands on the card: its foot has the reason, which needs one line, and the world hears how to go on.</summary>
+    [Fact]
+    public void The_foot_of_the_props_card_says_the_reason_under_the_switch()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.Stage(Rig.Place()));
+        var no = AnywayWords.Local(new ShaperRefusal(r.Last.Id, "prop-place", RefusalCode.WorldRefused, Zone, Data: Mark));
+        r.Refuse(no.Id, no.Op, no.Code, no.Text, no.Data);
+        Assert.Equal(no.Text, r.Panel.Message);
+        Assert.Equal("This area doesn't allow changing objects.", Foot(r)); // also for a card opened after it was said in the world
+        Assert.Equal("This area doesn't allow changing objects.", Foot(r));
+        r.Panel.Drop();                                      // the switch goes, and the words that name it
+        Assert.DoesNotContain("tick", r.Panel.Message);
+
+        Assert.True(r.Panel.Stage(Rig.Place()));
+        no = AnywayWords.Local(new ShaperRefusal(r.Last.Id, "prop-place", RefusalCode.Protected, ShaperLocale.Get("errors.protected.in_the_way_admin", "The Flame Altar")));
+        r.Refuse(no.Id, no.Op, no.Code, no.Text, null);
+        Assert.Equal("The Flame Altar is protected.", Foot(r));
+    }
+
+    private static string? Foot(Rig r) => (string?)typeof(ShaperPanel).GetMethod("FootLine", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(r.Panel, null);
+
     // ---- one undo or redo ----
 
     [Theory]
@@ -292,13 +314,12 @@ public sealed class AnywayTests
     public void The_reason_stands_once_on_the_history_card()
     {
         using var r = new Rig(card: "history");
-        string? Line() => (string?)typeof(ShaperPanel).GetMethod("FootLine", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(r.Panel, null);
         Assert.True(r.Panel.StepHistory("undo"));
         r.Refuse(r.Last.Id, "undo", RefusalCode.Protected, "The Flame Altar is protected. This change stays in your history.", Stopped(41));
         Assert.NotNull(r.Panel.OffersStep);
-        Assert.Equal("", Line());
+        Assert.Equal("", Foot(r));
         r.Session.AnswerAs(901, "set", 50, "Filled."); r.Panel.Tick(); // another change: the button goes, and the foot has it again
-        Assert.StartsWith("The Flame Altar is protected.", Line());
+        Assert.Equal("The Flame Altar is protected.", Foot(r)); // without the button's name
     }
 
     // ---- the words ----

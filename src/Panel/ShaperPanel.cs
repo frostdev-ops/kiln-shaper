@@ -380,8 +380,8 @@ public sealed partial class ShaperPanel : IShaperPanel
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
         var (preview, asked, area) = (State.PreviewId, State.Draft, frozenSelection);
-        if (r.Id == preview) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); NoteAnyway(r, preview, asked, area); TurnedDown(why); }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); NoteAnyway(r, preview, asked, area); TurnedDown(ShaperToasts.Words(r)); }
+        if (r.Id == preview) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); NoteAnyway(r, preview, asked, area, why); TurnedDown(why); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); NoteAnyway(r, preview, asked, area, ShaperToasts.Words(r)); TurnedDown(ShaperToasts.Words(r)); }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { NoteFirstCorner(); ForgetChests(); Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
@@ -397,7 +397,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         // Only admins have the switch, and the server turns down every change that carries it from anyone else.
         if (!g.Admin && (includeProtected || alsoChests)) { includeProtected = false; ForgetChests(); OptionsChanged(); }
         if (started) RequestCatalog();
-        if (!g.Admin) stoppedStep = null;
+        if (!g.Admin) ForgetStep();
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
         RefreshWaterStatus();
     });

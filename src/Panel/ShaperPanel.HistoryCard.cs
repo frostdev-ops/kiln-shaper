@@ -136,7 +136,7 @@ public sealed partial class ShaperPanel
             applyId = SendDraft(step, RequestFlags.None);
             if (applyId == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId);
-            stoppedStep = null; // its answer says anew what is stopped
+            ForgetStep(); // its answer says anew what is stopped
             Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
