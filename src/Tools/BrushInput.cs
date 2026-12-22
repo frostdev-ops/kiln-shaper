@@ -19,7 +19,9 @@ public static class BrushInput
     public static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd) =>
         Options(holdActions, onKey, onEnd, sampleKey: null);
 
-    internal static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd, KeyChord? sampleKey)
+    /// <param name="backKey">Also taken while a sample can be gone back from (Esc); null or no key: it stays the game's.</param>
+    internal static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd, KeyChord? sampleKey,
+        KeyChord? backKey = null)
     {
         var chords = new List<KeyChord>
         {
@@ -29,6 +31,7 @@ public static class BrushInput
         if (sampleKey is { IsNone: false } sk && sk.VirtualKey < 0x100 &&
             sk.VirtualKey is not (ShaperInput.Left or ShaperInput.Right or ShaperInput.Q) && !chords.Contains(sk))
             chords.Add(sk);
+        if (backKey is { } back && CanTake(back) && !chords.Contains(back)) chords.Add(back);
         return new()
         {
             DisplayName = ShaperLocale.Get("ops.held.brush_input"),
@@ -43,6 +46,10 @@ public static class BrushInput
             OnEnd = onEnd,
         };
     }
+
+    /// <summary>Whether <paramref name="back"/> can be the brush's way back: a key or button of its own, not the wheel, a click or Q.</summary>
+    internal static bool CanTake(KeyChord back) =>
+        !back.IsNone && back.VirtualKey is < 0x100 and not (ShaperInput.Left or ShaperInput.Right or ShaperInput.Q);
 
     /// <summary>Up (+1) or down (-1) for a wheel notch the brush takes: with Q held (height), or with only Shift (size) or only
     /// Alt (strength). 0 for anything else (the game gets it).</summary>
@@ -63,7 +70,7 @@ public static class BrushInput
     /// brush?"): the typed //brush has no ring or G of its own; <paramref name="modeKey"/> turns Shaper mode on, where they are,
     /// once the Shaper Wand is in the hand (with the brush in it the key only says so). Null or empty: no such hint (no mode
     /// key).</summary>
-    internal static ShaperHintRow Hints(BrushPreset preset, KeyChord? sampleKey, string? modeKey)
+    internal static ShaperHintRow Hints(BrushPreset preset, KeyChord? sampleKey, string? modeKey, string? backKey = null)
     {
         var hints = new List<ShaperHint>
         {
@@ -77,6 +84,7 @@ public static class BrushInput
         if (sampleKey is { IsNone: false, VirtualKey: <= 0x103 } sk)
             hints.Add(ShaperHint.Press(sk.ToString(), TerrainSampleText.HintLabel()));
         if (!string.IsNullOrWhiteSpace(modeKey)) hints.Add(ShaperHint.Press(modeKey, ShaperLocale.Get("ops.held.brush.ring")));
+        if (!string.IsNullOrWhiteSpace(backKey)) hints.Add(ShaperHint.Press(backKey, ShaperLocale.Get("hints.escape.short.back")));
         return new(hints, Status: preset.Status, Priority: ShaperHints.ItemPriority);
     }
 }
@@ -206,11 +214,15 @@ internal sealed class BrushController : IDisposable
     private readonly Func<KeyChord>? sampleKey;
     private readonly Func<string?>? modeKey; // level-grass: the Shaper mode key, for the ring hint
     private readonly Func<bool>? overlayOpen; // Kiln's menu or a window has the mouse: a held stroke ends
+    private readonly Func<(KeyChord Key, string Label)>? backKey; // what goes back from a sample, and its name
+    private readonly Action<string>? onBack;
     private readonly Action<bool, bool>? onSampleKey;
     private readonly Func<bool>? sampleBlocksPaint;
     private readonly Action? onPaintStart;
     private readonly Action? onInputEnded;
     private BrushPreset preset;
+    private BrushPreset? beforeSample; // what a sample switched to Paint; the back key returns to it until the next dab
+    private KeyChord backTaken = KeyChord.None; // the back key while this input has it; else it is the game's
     private long activeSampleKeyBits;
     private int sampleContextVersion;
     private string? shownStatus;
@@ -245,8 +257,11 @@ internal sealed class BrushController : IDisposable
         Action<string> say, Action<BrushPreset> save, Action<string> log, IToolInputSource? inputs = null, ShaperHintBoard? hints = null,
         Action<Action>? post = null, Func<long>? clock = null, Func<KeyChord>? sampleKey = null,
         Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null,
-        Action? onInputEnded = null, Func<string?>? modeKey = null, Func<bool>? overlayOpen = null)
+        Action? onInputEnded = null, Func<string?>? modeKey = null, Func<bool>? overlayOpen = null,
+        Func<(KeyChord Key, string Label)>? backKey = null, Action<string>? onBack = null)
     {
+        this.backKey = backKey;
+        this.onBack = onBack;
         this.modeKey = modeKey;
         this.overlayOpen = overlayOpen;
         this.held = held;
@@ -273,7 +288,7 @@ internal sealed class BrushController : IDisposable
         tool = new BrushDabTool(gate, new PanelDraft("brush", Parameters: Settings(preset)), ShaperLocale.Get("ops.items.shaper_brush.name"));
         clicks = new ShaperClickRouter(() => Active ? tool : null, _ => { }, say);
         input = new HeldInput(ShaperBrushItem.Item.DisplayName, inputs ?? KilnToolInput.Instance,
-            hold => BrushInput.Options(hold, OnKey, OnEnd, this.sampleKey is null ? null : ActiveSampleKey), OnListen, log, this.clock);
+            hold => BrushInput.Options(hold, OnKey, OnEnd, this.sampleKey is null ? null : ActiveSampleKey, backTaken), OnListen, log, this.clock);
     }
 
     /// <summary>The brush is in the hand and may be used (the aim follows the crosshair).</summary>
@@ -308,6 +323,7 @@ internal sealed class BrushController : IDisposable
             return TerrainSampleOutcome.PreservedMix(preserved);
         }
         string before = preset.Kind;
+        if (before != "paint") beforeSample = preset; // a second sample before the first dab still goes back to the first tool
         var next = preset with
         {
             Kind = "paint",
@@ -320,12 +336,30 @@ internal sealed class BrushController : IDisposable
         sync.Changed(next);
         if (Held) ShowHints();
         Publish();
-        // sample-review: the same cue as in Shaper mode when the sample switched the tool ("Now on Paint with Clay."). There
-        // is no Esc step back here: Esc is the game's while Shaper mode is off.
+        // sample-review: the same cue as in Shaper mode when the sample switched the tool ("Now on Paint with Clay. Esc: back
+        // to Level."). Esc is only taken from the game while there is something to go back to (Tick).
         var notice = new SampledMaterialNotice(sample.Material, sample.Name,
             TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: false,
-            SwitchedFrom: before == "paint" ? null : ShaperToolText.BrushName(before));
+            SwitchedFrom: before == "paint" ? null : ShaperToolText.BrushName(before), BackKey: before == "paint" ? null : BackKey()?.Label);
         return TerrainSampleOutcome.Ok(notice);
+    }
+
+    /// <summary>The key that goes back from a sample; null when it is unbound or can't be taken here (the wheel).</summary>
+    private (KeyChord Key, string Label)? BackKey() => backKey?.Invoke() is { } b && BrushInput.CanTake(b.Key) ? b : null;
+
+    /// <summary>The back key: the tool, its materials and height from before the sample; the size and strength stay as they are now.</summary>
+    private void GoBack(KeyChord pressed)
+    {
+        if (!Active || beforeSample is not { } was || pressed != backTaken) return;
+        beforeSample = null;
+        onPaintStart?.Invoke(); // a sample still on its way must not switch to Paint again
+        clicks.Stop();
+        preset = preset with { Kind = was.Kind, Pattern = was.Pattern, From = was.From, Y = was.Y };
+        tool.Use(Settings(preset));
+        sync.Changed(preset);
+        ShowHints();
+        Publish();
+        onBack?.Invoke(ShaperToolText.BrushName(was.Kind));
     }
 
     private static Dictionary<string, string> Settings(BrushPreset p) =>
@@ -356,6 +390,7 @@ internal sealed class BrushController : IDisposable
     public void Use(BrushPreset next)
     {
         preset = next;
+        beforeSample = null;
         sampleContextVersion++;
         sync.Settled(); // the server's own copy
         tool.Use(Settings(next));
@@ -384,6 +419,14 @@ internal sealed class BrushController : IDisposable
                 if (input.Active) input.Stop();
             }
         }
+        // The back key is the brush's only while there is something to go back to, and until its own release.
+        var back = beforeSample is null ? KeyChord.None : BackKey()?.Key ?? KeyChord.None;
+        if (back != backTaken && !sampleKeyDown && !qDown && !clicks.Holding && !input.IsDown(ShaperInput.Left) &&
+            (backTaken.IsNone || !input.IsDown(backTaken.VirtualKey)))
+        {
+            backTaken = back;
+            if (input.Active) input.Stop();
+        }
         input.Ensure();
         ShowHints();
         if (clicks.Holding)
@@ -399,8 +442,10 @@ internal sealed class BrushController : IDisposable
         var currentSample = ActiveSampleKey;
         string? mode = modeKey?.Invoke();
         string key = (sampleKey is null ? preset.Status : preset.Status + "|" + currentSample) + "|" + mode;
+        string? back = beforeSample is null ? null : BackKey()?.Label;
+        if (back is not null) key += "|" + back;
         if (shownStatus == key) return;
-        hints.Show(BrushInput.HintOwner, BrushInput.Hints(preset, sampleKey is null ? null : currentSample, mode));
+        hints.Show(BrushInput.HintOwner, BrushInput.Hints(preset, sampleKey is null ? null : currentSample, mode, back));
         shownStatus = key;
     }
 
@@ -438,7 +483,12 @@ internal sealed class BrushController : IDisposable
             post(() => History(key.Op));
             return;
         }
-        if (k.Code != ShaperInput.Left) return;
+        if (k.Code != ShaperInput.Left)
+        {
+            var chord = k.Chord;
+            if (k.Down && !k.Repeat && !k.Captured && !k.TextInput) post(() => GoBack(chord));
+            return;
+        }
         if (!k.Down) { post(() => clicks.Release(ShaperInput.Left)); return; }
         if (k.Repeat || k.Captured) return;
         post(Press);
@@ -463,6 +513,7 @@ internal sealed class BrushController : IDisposable
     {
         if (!Active || sampleBlocksPaint?.Invoke() == true) return;
         onPaintStart?.Invoke();
+        beforeSample = null; // it is used: the back key is the game's again
         clicks.Press(ShaperInput.Left, aim(), clock(), session.Grant.StrokesPerSecond);
         Publish();
     }
@@ -536,6 +587,8 @@ internal sealed class BrushController : IDisposable
         input.Stop();
         LetGo();
         running = false;
+        beforeSample = null;
+        backTaken = KeyChord.None;
         if (shownStatus is not null) hints.Hide(BrushInput.HintOwner);
         shownStatus = null;
         if (published) HeldBrush.Set(false, false, preset, tool.Settings, tool.Lift, null, tool.Stroke);

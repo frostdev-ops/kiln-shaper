@@ -99,6 +99,10 @@ public sealed class ClientHandsTests
             Client.TickMode();
         }
 
+        /// <summary>A <c>//brush</c> set the held brush up.</summary>
+        public void UseBrush(BrushPreset preset) => ((BrushController)typeof(ShaperClient).GetField("brush",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(Client)!).Use(preset);
+
         public void Answer(uint id) => Client.OnResult(new ShaperResult(id, BrushSampleKeys.OperationId, true, 0, 0, "Sampled", new ShaperArgs()
             .Set(BrushSampleKeys.Material, 12).Set(BrushSampleKeys.Name, "Limestone").Set(BrushSampleKeys.Category, "Ground").Set(BrushSampleKeys.Cell, new CellPos(4, 0, 0))));
 
@@ -168,6 +172,68 @@ public sealed class ClientHandsTests
         rig.Tick();
         Assert.Equal([id], rig.Transport.Canceled);
         Assert.False(rig.Client.TerrainSample.BlocksPaint);
+    }
+
+    private static void SampleWithTheBrush(Rig rig)
+    {
+        rig.HandInputs.Key(ShaperInput.Middle, down: true);
+        rig.Answer(rig.Transport.Sent.Last(r => r.Op == BrushSampleKeys.OperationId).Id);
+        rig.HandInputs.Key(ShaperInput.Middle, down: false);
+        rig.Tick();
+    }
+
+    private static bool TakesEscape(Rig rig) => rig.HandInputs.Begun[^1].Chords.Contains(new KeyChord(ShaperInput.Escape, KeyMods.None));
+
+    [Fact]
+    public void Esc_goes_back_to_the_held_brush_s_tool_after_a_sample_and_is_the_game_s_again_after_that()
+    {
+        using var rig = new Rig("back");
+        rig.UseBrush(new BrushPreset("flatten", 6, 0.5, "smooth"));
+        rig.Hands.BrushHeld = true;
+        rig.Tick();
+        Assert.False(TakesEscape(rig)); // nothing to go back to
+        SampleWithTheBrush(rig);
+        Assert.Equal("paint", HeldBrush.Snapshot().Preset.Kind);
+        Assert.Contains(rig.Toasts, t => t == "Now on Paint with Limestone. Esc: back to Level.");
+        Assert.True(TakesEscape(rig));
+        Assert.Contains(rig.Client.Hints.Top!.Hints, h => h.Key == "Esc");
+
+        rig.HandInputs.Session!.Down.Add(ShaperInput.Escape);
+        rig.HandInputs.Key(ShaperInput.Escape, down: true);
+        Assert.Equal(("flatten", null), (HeldBrush.Snapshot().Preset.Kind, HeldBrush.Snapshot().Preset.Pattern));
+        Assert.Equal("Back to Level", rig.Toasts[^1]);
+        rig.Tick();
+        Assert.True(TakesEscape(rig)); // still down: its release must not reach the game alone
+        rig.HandInputs.Session!.Down.Remove(ShaperInput.Escape);
+        rig.HandInputs.Key(ShaperInput.Escape, down: false);
+        rig.Tick();
+        Assert.False(TakesEscape(rig));
+        Assert.DoesNotContain(rig.Client.Hints.Top!.Hints, h => h.Key == "Esc");
+    }
+
+    [Fact]
+    public void Painting_with_the_sample_or_putting_the_brush_away_gives_Esc_back_to_the_game()
+    {
+        using var rig = new Rig("back-used");
+        rig.UseBrush(new BrushPreset("flatten", 6, 0.5, "smooth"));
+        rig.Hands.BrushHeld = true;
+        rig.Tick();
+        SampleWithTheBrush(rig);
+        Assert.True(TakesEscape(rig));
+        rig.HandInputs.Key(ShaperInput.Left, down: true);
+        rig.HandInputs.Key(ShaperInput.Left, down: false);
+        rig.Tick();
+        Assert.False(TakesEscape(rig));
+        Assert.Equal("paint", HeldBrush.Snapshot().Preset.Kind);
+
+        rig.UseBrush(new BrushPreset("flatten", 6, 0.5, "smooth"));
+        SampleWithTheBrush(rig);
+        Assert.True(TakesEscape(rig));
+        rig.Hands.BrushHeld = false;
+        rig.Tick();
+        rig.Hands.BrushHeld = true;
+        rig.Tick();
+        Assert.False(TakesEscape(rig));
     }
 
     [Fact]

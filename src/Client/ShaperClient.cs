@@ -427,6 +427,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             onPaintStart: () => { if (terrainSample.Pending) terrainSample.Cancel(showToast: false); },
             onInputEnded: () => terrainSample.Invalidate(clearHold: true),
             overlayOpen: () => OverlayOpen(),
+            backKey: () => (Shortcuts.Current["back"], Shortcuts.Current.Label("back", "Esc")),
+            onBack: name => { terrainSample.Slot.Clear(); Say(ShaperEscape.BackTo(name)); },
             modeKey: () => modeKey is { Key.IsNone: true } ? null : modeKeyText);
     }
 
