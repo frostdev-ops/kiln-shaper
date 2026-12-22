@@ -206,7 +206,7 @@ public sealed class SmoothUndoTests
             Assert.True(edit.Ok, edit.Text);
             Assert.True(edit.JournalId > 0);
             var entry = Assert.Single(world.History(Owner));
-            Assert.Equal(op == "set" ? "Fill" : "Smooth", entry.Label);
+            Assert.Equal(op == "set" ? "Fill" : "Smooth area", entry.Label);
             Assert.True((await Run("undo")).Ok);
             Assert.Equal(before, Snapshot());
         }

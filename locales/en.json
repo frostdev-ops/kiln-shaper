@@ -980,7 +980,7 @@
         "box_solid": "Solid box",
         "box_walls": "Four walls",
         "box_floor": "Box floor",
-        "round_solid": "Round room",
+        "round_solid": "Solid round",
         "round_walls": "Round walls",
         "round_floor": "Round floor",
         "wedge": "Wedge"
@@ -1609,7 +1609,7 @@
     // undo history names; {0} water.words.columns_* (replace: {0} cells)
     "label": {
       "water": "Water: {0}",
-      "drain": "Drain water: {0}",
+      "drain": "Drain: {0}",
       "replace": "Replace with water: {0:N0} cells"
     },
     "words": {
@@ -1765,7 +1765,7 @@
       "bad_edge": "Pick a brush edge: firm, fading or soft.",
       "bad_from": "Pick a material the Replace brush should change.",
       // from=material is typed as is
-      "needs_from": "Pick the material to replace with from=material.",
+      "needs_from": "First choose the material to swap: Change on the card, or from=<material> in a command.",
       // {0} the setting the player typed; the //brush line is typed as is
       "unknown_key": "//brush doesn't know \"{0}=\". Type //brush [tool] [size] [strength] [material] [edge=…] [mask=…] [from=…] [y=…].",
       // the tools are typed as they are
@@ -1892,7 +1892,7 @@
       "doesnt_fit": "That cylinder doesn't fit these sizes."
     },
     "drain": {
-      "name": "Drain water",
+      "name": "Drain",
       "usage": "drain [radius]"
     },
     "ellipsoid": {
@@ -1901,10 +1901,10 @@
       "doesnt_fit": "That oval doesn't fit these sizes."
     },
     "excavate": {
-      "name": "Dig out",
+      "name": "Clear",
       "usage": "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]",
       // ground, blocks and all are typed as they are
-      "bad_filter": "Dig out ground, blocks or all."
+      "bad_filter": "Clear ground, blocks or all."
     },
     "expand": {
       "name": "Grow selection",
@@ -1939,7 +1939,7 @@
       "undo_takes_back": "//undo takes it back."
     },
     "flatten": {
-      "name": "Level ground",
+      "name": "Level area",
       "usage": "flatten [height in cells above the bottom] [y=<cell height>] [strength=0.01-1]"
     },
     "flip": {
@@ -1997,7 +1997,7 @@
       "bad_ends": "A line needs both of its ends as whole cells, like start=10,4,-3 end=22,4,-3."
     },
     "lower": {
-      "name": "Lower ground",
+      "name": "Lower area",
       "usage": "lower [cells]"
     },
     "masonry": {
@@ -2016,7 +2016,7 @@
       "usage": "outline <material or mix>"
     },
     "overlay": {
-      "name": "Cover the top",
+      "name": "Top layer",
       "usage": "overlay <material or mix>"
     },
     "path": {
@@ -2134,7 +2134,7 @@
       "doesnt_fit": "That pyramid doesn't fit these sizes."
     },
     "raise": {
-      "name": "Raise ground",
+      "name": "Raise area",
       "usage": "raise [cells] [material=...]"
     },
     "redo": {
@@ -2259,7 +2259,7 @@
       "usage": "shift <cells> [up|down|north|south|east|west]"
     },
     "smooth": {
-      "name": "Smooth",
+      "name": "Smooth area",
       "usage": "smooth [strength 0.01-1] [material=...] [fragments=yes]",
       // fragments=yes and fragments=no are typed as they are
       "bad_fragments": "Use fragments=yes to remove only floating fragments, or fragments=no to smooth."

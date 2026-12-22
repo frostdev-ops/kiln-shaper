@@ -537,7 +537,7 @@ public sealed class WaterTests
         await Select(Root, "0,0,0", "3,1,2");
         var r = await Run(Root, "drain");
         Assert.True(r.Ok, r.Text);
-        Assert.Equal("Drain water: 12 columns", Assert.Single(water.Begins).Label);
+        Assert.Equal("Drain: 12 columns", Assert.Single(water.Begins).Label);
         Assert.All(water.Calls, c => Assert.Equal("clear", c.Kind));
         Assert.Contains("Drained about 24 cells of water from 12 columns", r.Text);
     }
@@ -551,7 +551,7 @@ public sealed class WaterTests
         // radius 2: rows of 3, 5, 5, 5, 3 columns (dx² + dz² ≤ 6), 5 cells tall from two below the feet
         Assert.Equal([3, 5, 5, 5, 3], water.Calls.Select(c => c.Box.SizeX));
         Assert.All(water.Calls, c => { Assert.Equal(-2, c.Box.Y); Assert.Equal(5, c.Box.SizeY); });
-        Assert.Equal("Drain water: 21 columns", water.Begins[0].Label);
+        Assert.Equal("Drain: 21 columns", water.Begins[0].Label);
     }
 
     [Fact]
@@ -914,7 +914,7 @@ public sealed class WaterTests
         await TallBox(Root);
         var r = await Run(Root, "drain");
         Assert.True(r.Ok, r.Text);
-        Assert.Equal("Drain water: 12 columns", Assert.Single(water.Begins).Label);
+        Assert.Equal("Drain: 12 columns", Assert.Single(water.Begins).Label);
         Assert.Equal(1, water.Commits);
         Assert.Equal(77, r.JournalId);
         Assert.Contains("Drained about 72 cells of water from 12 columns", r.Text); // 9 calls × 4 columns × 2 cells
@@ -982,7 +982,7 @@ public sealed class WaterTests
         var expected = disc.Select(d => d with { Y = -1, SizeY = 8 }).Concat(disc.Select(d => d with { Y = -6, SizeY = 5 }));
         Assert.Equal(expected, Merged(water.Calls.Select(c => c.Box))); // rows cut where a tick ends join up again
         int columns = WaterSpans.Columns(disc);
-        Assert.Equal($"Drain water: {columns} columns", water.Begins[0].Label);
+        Assert.Equal($"Drain: {columns} columns", water.Begins[0].Label);
         Assert.Contains($"from {columns} columns", r.Text);
     }
 
@@ -1001,8 +1001,8 @@ public sealed class WaterTests
         Assert.StartsWith("Canceled after 4 of 12 columns: drained about 8 cells of water from 4 columns", r.Text);
         Assert.Single(water.Calls);
         Assert.Equal(1, water.Commits);
-        world.HistoryList.Add(new HistoryEntry(77, "Drain water: 12 columns", 8, DateTimeOffset.UnixEpoch));
-        Assert.Equal("Drain water: 4 columns", (await Run(Root, "history")).Data!.Get("undo.0.label"));
+        world.HistoryList.Add(new HistoryEntry(77, "Drain: 12 columns", 8, DateTimeOffset.UnixEpoch));
+        Assert.Equal("Drain: 4 columns", (await Run(Root, "history")).Data!.Get("undo.0.label"));
     }
 
     [Fact]

@@ -71,6 +71,11 @@ public sealed class SetOperation : PatternKernelOperation
     public override string Usage => "set <material or mix> [mask=...] [props=no] [confirm]";
 
     /// <inheritdoc/>
+    /// <remarks>Filling with air (the Delete key, <c>set air</c>) is Clear by another way.</remarks>
+    public override string NameFor(ShaperRequest request, string? language) =>
+        KernelArgs.NamesAir(request.Args, PatternWord) ? ShaperLocale.In(language, "ops.excavate.name") : base.NameFor(request, language);
+
+    /// <inheritdoc/>
     protected override bool EmptiesArea(OperationContext ctx) =>
         KernelArgs.Pattern(ctx, PatternWord, out _) is SinglePattern p && p.Sample(default).IsAir &&
         KernelArgs.Mask(ctx, out _) is { } mask && ReferenceEquals(mask, CellMask.All);
@@ -154,7 +159,7 @@ public sealed class OverlayOperation : PatternKernelOperation
     public override string Id => "overlay";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Cover the top";
+    public override string DisplayName => "Top layer";
 
     /// <inheritdoc/>
     public override string Usage => "overlay <material or mix>";

@@ -337,7 +337,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Signals.Raise(UiSignal.Applied, Clock(), r.Text);
         // An undo or redo makes no change of its own: it moves one to the other list, so the server's lists are read again.
         if (r.Op is "undo" or "redo") RefreshHistoryQuietly();
-        else if (r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
+        else if (r.JournalId != 0) History.Add(new(r.JournalId, r.Data.Get(Server.HistoryLabels.NameKey) ?? PlainOperation(r.Op), r.CellsChanged, false));
     });
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>

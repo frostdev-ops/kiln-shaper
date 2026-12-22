@@ -212,6 +212,13 @@ public static class KernelArgs
         return false;
     }
 
+    /// <summary>Whether the material a request names (<c>pattern=</c>, <c>material=</c>, else word <paramref name="index"/>) is
+    /// only air: it empties.</summary>
+    public static bool NamesAir(ShaperArgs args, int index) =>
+        (args.Get(Ids.Pattern) ?? args.Get(Ids.Material) ?? args.Positional(index)) is { } text && !string.IsNullOrWhiteSpace(text) &&
+        text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > 0 } parts &&
+        parts.All(p => TryMaterial(p.Split(':')[0], out byte m) && m == 0);
+
     /// <summary>A number from <c>key</c> or positional <paramref name="index"/> (fallback when absent); false when given but bad.</summary>
     public static bool Number(OperationContext ctx, string key, int index, double fallback, double min, double max, out double value, out string? error)
     {
