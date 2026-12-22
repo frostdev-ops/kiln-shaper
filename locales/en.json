@@ -1138,8 +1138,6 @@
       "waiting": "Waiting to start",
       "cancelling": "Stopping"
     },
-    // the narrow card's menu of the admin pills
-    "world_tools_menu": "World tools…",
     // the server's answer when the panel asks for the material list
     "catalog_ready": "Materials ready"
   },

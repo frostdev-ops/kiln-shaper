@@ -260,9 +260,11 @@ The rest of the time, <kbd>F</kbd>, <kbd>C</kbd> and <kbd>E</kbd> are the game's
 
 ### Turn an object
 
-In **Props**, under **Position** or **Move & copy**, choose **Yaw**, **Pitch** or **Roll** and press **Clockwise** or
-**Counterclockwise**. One press is 1°, 15° or 90°, or any angle you type from 0.01° to 180°. **Turn freely** is on for
-angles between the 15° marks; turn it off to snap to them again. What you copied turns by quarter turns only.
+With a prop in your hand, <kbd>R</kbd> turns it a quarter turn. For other angles open **Props**, **Position**: choose
+**Yaw**, **Pitch** or **Roll**, set the angle, or pick 1°, 5°, 15°, 45° or 90° under **Degrees per click** and press
+**Clockwise** or **Counterclockwise**. Objects you chose in the world turn the same way under **Move & copy**, **Turn**.
+**Turn freely** allows angles between the 15° marks; turn it off to snap to them again. What you copied turns by quarter
+turns only.
 
 ## The tools in detail
 
