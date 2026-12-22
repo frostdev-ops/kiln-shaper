@@ -250,6 +250,16 @@ public sealed class PropsOperationsTests
 
         op.Footprint(f.Context(id, args, selection: area), out var without);
         Assert.Equal("This area doesn't allow changing objects. Try a spot outside it.", without!.Text);
+        Assert.Null(without.Data);
+        // only the panel of an admin is told that its switch helps
+        Assert.True(AsAdmin(typed: false)!.Data!.Has(ShaperProtocol.AnywayKey));
+        Assert.Null(AsAdmin(typed: true)!.Data);
+        OperationOutcome? AsAdmin(bool typed)
+        {
+            var c = f.Context(id, args, selection: area);
+            op.Footprint(new(c.Caller with { FromCommand = typed }, c.Request, c.State, c.World, c.Grant with { Admin = true }, area, null, null, default) { Edit = c.Edit }, out var no);
+            return no;
+        }
 
         var ctx = f.Context(id, args, RequestFlags.IncludeProtected, area);
         op.Footprint(ctx, out var refusal);

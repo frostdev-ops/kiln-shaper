@@ -21,6 +21,9 @@ internal interface IPreviewHost
     void Drop();
     /// <summary>This preview is out of date (its tool asks for the new one soon): Enter must wait for that.</summary>
     void OutOfDate(uint preview);
+    /// <summary>The tool asked for this preview, and does so once more with <paramref name="again"/> (as it is in the hand then, in the same
+    /// place; false: it no longer can). The panel needs it when the player lets a refused change include what is protected.</summary>
+    void AskedBy(uint preview, Func<bool> again);
 }
 
 /// <summary>Persistent staging hook for an armed extra-lane tool. Safe from either the client tick or a render callback;

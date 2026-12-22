@@ -33,9 +33,12 @@ public sealed class PropsToolTests
     {
         var session = new PropsClientTests.Session();
         using var model = new PropsClientModel(session, action => action());
-        model.Tool = new(Template: PropsCatalogueTests.Chair, Distance: 63.5);
+        model.Tool = new(Template: PropsCatalogueTests.Chair, Distance: 63.5, Snap: PropSnap.Free);
         var tool = new PropsPlacementTool(model, session, _ => true);
         Assert.True(tool.TryWheel(99, 0, false));
+        Assert.Equal(64, model.Tool.Distance);
+        model.Tool = model.Tool with { Snap = PropSnap.Surface }; // stands where the player aims: no distance to set
+        Assert.True(tool.TryWheel(-4, 0, false));
         Assert.Equal(64, model.Tool.Distance);
         Assert.True(tool.TryWheel(2, 0, true));
         Assert.Equal(1, model.Tool.Height);

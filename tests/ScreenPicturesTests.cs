@@ -84,9 +84,17 @@ public sealed class ScreenPicturesTests
             ("16b-props-position", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
             ("16c-props-move", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
             ("16d-props-hammer", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 3); }),
+            ("16e-props-stopped", true, s => { s.ModeOn(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ZoneStops(); }),
+            ("16f-props-stopped-position", true, s => { s.ModeOn(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),
+            ("16g-props-stopped-move", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); s.ZoneStops("prop-move"); }),
+            ("16h-props-stopped-korean", true, s => { s.Korean(); s.ModeOn(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ZoneStops(); }),
+            ("16i-props-stopped-move-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); s.ZoneStops("prop-move"); }),
+            ("16j-remove-stopped", true, s => { s.ModeOn(); s.MarkArea(); s.ZoneOver("prop-delete"); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.objects"); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("18-area-curve", true, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); }),
             ("19-history", true, s => { s.Edits(); s.ModeOn(); s.Calm(); s.Open("history"); }),
+            ("19c-history-stopped", true, s => { s.Edits(); s.Stopped("undo"); s.ModeOn(); s.Calm(); s.Open("history"); s.Run(600); s.Do(p => p.StepHistory("undo")); }),
+            ("19d-history-stopped-korean", true, s => { s.Korean(); s.Edits(); s.Stopped("undo"); s.ModeOn(); s.Calm(); s.Open("history"); s.Run(600); s.Do(p => p.StepHistory("undo")); }),
             ("20-settings", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); }),
             ("21-refusal", false, s => { s.Altar(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(600); s.Build(); }),
             ("21b-refusal-no-card", true, s => { s.Altar(); s.ModeOn(); s.Calm(); s.Pick("shapes", "shapes.sphere"); s.LookAt(new(.5f, 20, 12.5f)); s.Run(600); s.Click(ShaperInput.Left); s.Run(600); s.Click(ShaperInput.Left); }),
@@ -496,6 +504,37 @@ internal sealed unsafe class ScreenStage : IDisposable
     /// <summary>The server refuses this operation from now on.</summary>
     public void Refuse(string op, RefusalCode code, string text) =>
         server.Script = r => r.Op == op ? new ShaperRefusal(r.Id, r.Op, code, text) : MadeUp.Answer(r);
+
+    // An answer to an admin with the mark that the panel's way past it helps (the server's half has its own tests).
+    private void Protects(string op, Func<ShaperRequest, ShaperRefusal> no) => server.Script = r =>
+        r.Op == op && !r.Flags.HasFlag(RequestFlags.IncludeProtected) ? no(r) : MadeUp.Answer(r);
+
+    /// <summary>A zone covers the place: objects there change only with "include protected".</summary>
+    public void ZoneOver(string op) => Protects(op, r => new(r.Id, r.Op, RefusalCode.WorldRefused, "", Data: new ShaperArgs().Set(ShaperProtocol.AnywayKey, 1)));
+
+    /// <summary>A prop's preview, and the zone's no.</summary>
+    public void ZoneStops(string op = "prop-place")
+    {
+        ZoneOver(op);
+        Do(p => p.Stage(new(op, Parameters: new Dictionary<string, string> { ["x"] = "1", ["y"] = "20", ["z"] = "12" })));
+    }
+
+    /// <summary>The last change was made where a flame altar stands now.</summary>
+    public void Stopped(string op) => Protects(op, r =>
+    {
+        string language = korean is null ? "en-us" : "ko-kr", typed = ShaperLocale.In(language, "ops.history_step.protected_typed", op);
+        string why = ShaperLocale.In(language, "ops.history_step.protected", ShaperLocale.In(language, "errors.protected.where", korean is null ? "Flame Altar" : "불꽃 제단", 12,
+            ShaperLocale.In(language, "errors.protected.dir.north")));
+        return new(r.Id, r.Op, RefusalCode.Protected, why + " " + typed + " " + ShaperLocale.In(language, "ops.history_step.stays"),
+            Data: new ShaperArgs().Set(ShaperProtocol.AnywayKey, 1008).Set(ShaperProtocol.AnywayWhyKey, why).Set(ShaperProtocol.AnywayTypedKey, typed));
+    });
+
+    /// <summary>A prop picked from the pictures.</summary>
+    public void PropInHand() => On(() =>
+    {
+        var model = KilnShaper.Props.PropsClientModels.For(client!);
+        model.Tool = model.Tool with { Template = new(PropsCatalogueTests.ChairId, "Prop_Chair", "Medieval wooden chair", "Furniture", 123) };
+    });
 
     /// <summary>A click on a card's tile: the tool, and the card stays.</summary>
     public void Tile(string job, string variant)

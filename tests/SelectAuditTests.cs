@@ -493,9 +493,93 @@ public sealed class SelectAuditTests
         Assert.Equal(RefusalCode.Protected, typed.Code);
         Assert.Contains("add -p", typed.Text);
         var key = pipe.Submit(new ShaperCaller(Root, "p"), new ShaperRequest(1, "undo", null, new ShaperArgs(), RequestFlags.None)).GetAwaiter().GetResult();
-        Assert.Contains("/sh undo -p", key.Text); // Ctrl+Z has no switch to tick
+        // for a game from before the History card's button; a newer one names that (AnywayWords)
+        Assert.Equal("Flame Altar is protected. To do it anyway, type /sh undo -p. This change stays in your history.", key.Text);
         Assert.True(Sh(Root, 0, "undo", "-p").Ok);
         Assert.Equal(0, Solid());
+    }
+
+    private OperationOutcome FromPanel(EntityId who, string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None) =>
+        pipe.Submit(new ShaperCaller(who, "p"), new ShaperRequest(1, op, null, args ?? new ShaperArgs(), flags)).GetAwaiter().GetResult();
+
+    // What the History card's button sends.
+    private OperationOutcome Anyway(EntityId who, string op, OperationOutcome stopped) => FromPanel(who, op,
+        new ShaperArgs().Set("to", stopped.Data!.GetLong(ShaperProtocol.AnywayKey)).Set(HistoryStepOperation.ShownSteps, 1), RequestFlags.IncludeProtected);
+
+    [Fact]
+    public void An_admin_s_panel_is_told_which_step_was_stopped_and_can_make_that_one_alone()
+    {
+        Fill(Root);
+        Fill(Root, 100);
+        long newest = world.History(pipe.StateOf(Root).HistoryOwner)[0].JournalId;
+        AltarAt(new CellPos(101, 3, 1));
+        AltarAt(new CellPos(1, 3, 1));
+        var no = FromPanel(Root, "undo");
+        Assert.Equal(RefusalCode.Protected, no.Code);
+        Assert.Equal(newest, no.Data!.GetLong(ShaperProtocol.AnywayKey));
+        string why = no.Data.GetString(ShaperProtocol.AnywayWhyKey);
+        Assert.StartsWith("Flame Altar", why);
+        Assert.EndsWith(" is protected.", why);
+        Assert.Contains(no.Data.GetString(ShaperProtocol.AnywayTypedKey), no.Text);
+
+        Assert.True(Anyway(Root, "undo", no).Ok);
+        Assert.Equal((64, 0), (Solid(0) , Solid(100)));      // the other one stands
+        Assert.Equal(RefusalCode.Protected, FromPanel(Root, "undo").Code); // and is stopped as before
+        Assert.Equal(64, Solid(0));
+
+        var again = FromPanel(Root, "redo");
+        Assert.Equal((RefusalCode.Protected, newest), (again.Code, again.Data!.GetLong(ShaperProtocol.AnywayKey)));
+        Assert.True(Anyway(Root, "redo", again).Ok);
+        Assert.Equal((64, 64), (Solid(0), Solid(100)));
+    }
+
+    [Fact]
+    public void The_button_never_takes_back_a_change_made_since()
+    {
+        Fill(Root);
+        AltarAt(new CellPos(1, 3, 1));
+        var no = FromPanel(Root, "undo");
+        Fill(Root, 100);
+        Assert.False(Anyway(Root, "undo", no).Ok);
+        Assert.Equal((64, 64), (Solid(0), Solid(100)));
+    }
+
+    [Fact]
+    public void A_step_stopped_after_others_is_told_with_what_was_done_and_its_preview_names_nothing_that_isn_t_there()
+    {
+        Fill(Root);
+        Fill(Root, 100);
+        long older = world.History(pipe.StateOf(Root).HistoryOwner)[1].JournalId;
+        AltarAt(new CellPos(1, 3, 1));
+        var shown = FromPanel(Root, "undo", new ShaperArgs().Set("count", 2), RequestFlags.Preview);
+        Assert.True(shown.Ok, shown.Text);
+        Assert.Contains("is protected. This change stays in your history.", shown.Text);
+        Assert.DoesNotContain("anyway", shown.Text);
+        Assert.False(shown.Data!.Has(ShaperProtocol.AnywayKey));
+
+        var done = FromPanel(Root, "undo", new ShaperArgs().Set("count", 2));
+        Assert.True(done.Ok, done.Text);
+        Assert.Equal((older, 1), (done.Data!.GetLong(ShaperProtocol.AnywayKey), done.Data.GetInt("steps")));
+        Assert.True(Anyway(Root, "undo", done).Ok);
+        Assert.Equal((0, 0), (Solid(0), Solid(100)));
+    }
+
+    [Fact]
+    public void Only_an_admin_s_panel_is_told_and_only_an_admin_gets_past_it()
+    {
+        Fill(Ada);
+        AltarAt(new CellPos(1, 3, 1));
+        var no = FromPanel(Ada, "undo");
+        Assert.Equal(RefusalCode.Protected, no.Code);
+        Assert.Null(no.Data);
+        Assert.DoesNotContain("-p", no.Text);
+        Assert.DoesNotContain("anyway", no.Text);
+        Assert.False(FromPanel(Ada, "undo", null, RequestFlags.IncludeProtected).Ok);
+        Assert.Equal(64, Solid());
+        // typed, an admin reads what to type and nothing about a button
+        Fill(Root, 100);
+        AltarAt(new CellPos(101, 3, 1));
+        Assert.Null(Sh(Root, 0, "undo").Data);
     }
 
     // What an admin changed with -p can go back without it: the object was there when they said so.

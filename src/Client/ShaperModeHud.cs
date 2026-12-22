@@ -108,9 +108,9 @@ public static class ShaperToasts
     public static void Show(string? message) => Slot.Show(message, Environment.TickCount64);
 
     /// <summary>What a refusal says. An undo or a redo that may not touch a place changes nothing, and can be tried again: that
-    /// is said too.</summary>
+    /// is said too, unless the server's own words end with it (an older server's don't).</summary>
     public static string Words(ShaperRefusal r) =>
-        r.Op is "undo" or "redo" && r.Code is RefusalCode.Base or RefusalCode.OutsideOwnBases or RefusalCode.Protected && r.Text.Length > 0
+        !r.Text.EndsWith(ShaperLocale.Get("ops.history_step.stays"), StringComparison.Ordinal) && r.Op is "undo" or "redo" && r.Code is RefusalCode.Base or RefusalCode.OutsideOwnBases or RefusalCode.Protected && r.Text.Length > 0
             ? r.Text + " " + ShaperLocale.Get("toasts.undo_stays") : r.Text;
 
     /// <summary>Shows why something was turned down: it wins over a plain message. Any thread.</summary>

@@ -237,7 +237,7 @@ internal sealed class ScreenServer : IShaperTransport, IShaperReplies
             var o = await Pipeline.Submit(new ShaperCaller(Me, "Ada", 7), r);
             Note($"{r.Op} {r.Flags}: {(o.Ok ? "ok" : o.Code.ToString())} {o.Text}");
             answers.Enqueue(o.Ok ? new ShaperResult(r.Id, r.Op, true, o.CellsChanged, o.JournalId, o.Text, Also is { } also ? also(r, o.Data ?? new()) : o.Data ?? ShaperArgs.Empty)
-                : new ShaperRefusal(r.Id, r.Op, o.Code, o.Text));
+                : new ShaperRefusal(r.Id, r.Op, o.Code, o.Text, Data: o.Data));
         }
         catch (Exception e) { Note($"{r.Op}: {e}"); }
     }

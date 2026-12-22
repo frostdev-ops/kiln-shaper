@@ -153,7 +153,15 @@ public sealed partial class ShaperPanel
 
     /// <summary>A server that is busy, or an area out of reach for now, is asked again; the picture stays. Any other no is the answer
     /// Enter would get, so the preview goes and the player hears why.</summary>
-    private bool ReadRenewed(ShaperRefusal r) => Renewing(r.Id) && NotRenewed(r.Code, ChestWords(r.Text, r.Data));
+    private bool ReadRenewed(ShaperRefusal r)
+    {
+        if (!Renewing(r.Id)) return false;
+        var (preview, asked, area) = (State.PreviewId, State.Draft, frozenSelection);
+        string why = ChestWords(r.Text, r.Data);
+        NotRenewed(r.Code, why);
+        if (State.Phase == PreviewPhase.Empty) NoteAnyway(r, preview, asked, area, why); // it went: a zone may stand there now
+        return true;
+    }
     private bool NotRenewed(RefusalCode code, string text)
     {
         bool enter = enterFor == State.PreviewId;

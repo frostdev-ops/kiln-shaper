@@ -832,7 +832,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         // First: what follows may build the paste's preview again, at the copy's new size.
         if (r.Data.Has(ShaperProtocol.CopySizeKey))
             copy = r.Data.GetCell(ShaperProtocol.CopySizeKey) is { X: > 0, Y: > 0, Z: > 0 } cells ? new(new(0, 0, 0, cells.X, cells.Y, cells.Z)) : null;
-        r = AnswerNames.Local(r, ItemName);
+        r = AnywayWords.Local(AnswerNames.Local(r, ItemName));
         if (terrainSample.HandleResult(r))
         {
             Result?.Invoke(r);
@@ -860,7 +860,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnRefusal(ShaperRefusal r)
     {
-        r = AnswerNames.Local(r, ItemName);
+        r = AnywayWords.Local(AnswerNames.Local(r, ItemName));
         if (terrainSample.HandleRefusal(r))
         {
             Refusal?.Invoke(r);

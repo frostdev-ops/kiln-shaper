@@ -37,7 +37,8 @@ public sealed partial class ShaperPanel
             {
                 if (alsoChests == value || value && !session.Grant.Admin || ChestsWait) return;
                 var of = chestsOf!;
-                Drop();
+                askingChests = true; // the same change goes on: Remove objects keeps its other switch
+                try { Drop(); } finally { askingChests = false; }
                 alsoChests = value;
                 incoming.Enqueue(() => AskAboutChests(of, value));
             }
@@ -84,7 +85,7 @@ public sealed partial class ShaperPanel
     {
         if (includeProtected || temporaryOnce) (armedTool as PanelTool)?.EndOneTime(temporary);
         includeProtected = temporaryOnce = false;
-        ForgetChests();
+        ForgetChests(); ForgetAnyway();
     }
 
     /// <summary>What a preview's answer says, with one sentence of ours for the server's two or three about what stays for its items

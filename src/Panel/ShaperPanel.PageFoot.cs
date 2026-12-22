@@ -24,7 +24,12 @@ public sealed partial class ShaperPanel
     /// the player did on it, or what to know before the first try; a page with nothing to say has no line.</summary>
     private string? FootLine()
     {
-        if (job is null || RowCard(job.Id)) { pageFootOf = null; return Message; }
+        if (job is null || RowCard(job.Id))
+        {
+            pageFootOf = null;
+            // the History card says it over its button; the line keeps its room, so nothing moves when it is used
+            return job?.Id == "history" && OffersStep?.Said is { } said && said == message ? "" : Message;
+        }
         if (!ReferenceEquals(pageFootOf, job))
         {
             pageFootOf = job;
@@ -35,9 +40,9 @@ public sealed partial class ShaperPanel
         // what is said about a preview goes with it
         if (HasPreview) { messagesOld = messagesSaid; return Message; }
         bool answer = messagesSaid > messagesOld && message.Length > 0;
-        if (pageFoot.Reason is { } why) return answer && Clock() - messageAt < AnswerMs ? message : why;
+        if (pageFoot.Reason is { } why) return answer && Clock() - messageAt < AnswerMs ? PageMessage : why;
         // the pictures of Blueprints fill the card: they keep their size when a line comes
-        return answer ? message : pageFoot.Line ?? (FitsContent(job) || SavePageShown ? null : "");
+        return answer ? PageMessage : StoppedHere ?? pageFoot.Line ?? (FitsContent(job) || SavePageShown ? null : "");
     }
 
     private string? PageWhy(CardFooterLayout foot, int i) => ReferenceEquals(foot.Input.Page, pageFoot.Shown) ? pageFoot.Why(i) : "";

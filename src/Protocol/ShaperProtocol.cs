@@ -72,6 +72,18 @@ public static class ShaperProtocol
     /// Paste is as big. A client that doesn't know the key leaves it.</summary>
     public const string CopySizeKey = "clipboard.size";
 
+    /// <summary>In the answer to an admin whose change something protected stopped, when that very change goes through with
+    /// <see cref="RequestFlags.IncludeProtected"/>. For an undo or a redo it is the change that was stopped (its history id), for
+    /// an object tool 1. A server that can't do it never sends it, so the panel offers only what works.</summary>
+    public const string AnywayKey = "anyway";
+
+    /// <summary>With <see cref="AnywayKey"/>, for an undo or a redo: only what is protected, without what to do about it.</summary>
+    public const string AnywayWhyKey = "anyway.why";
+
+    /// <summary>With <see cref="AnywayKey"/>, for an undo or a redo: the sentence of the answer that says what to type. A client that
+    /// has a button for it says where that is instead (<see cref="AnywayWords"/>).</summary>
+    public const string AnywayTypedKey = "anyway.typed";
+
     /// <summary>Opens the channel and registers every message in a fixed order, with the handlers the caller gives (null
     /// handlers register the message for sending only).</summary>
     public static NetChannel Open(ShaperHandlers handlers)
