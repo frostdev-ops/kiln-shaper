@@ -20,18 +20,48 @@ public sealed partial class ShaperPanel
     private readonly Client.UiTextMotion centreTitle = new(), centreDescription = new(), centreCaption = new(), centreKey = new();
     private Color RingInk(Color c, float alpha = 1) => PanelMotion.Fade(c, ringAlpha * alpha);
     private bool leftWasHeld, padAWas, padLbWas, padRbWas, padSteering;
-    private Vector2 lastPointer;
+    private Vector2 lastPointer, steeredFrom;
+
+    private ShaperUiLayout? uiLayout;
+    private (float Width, float Height, float Scale, float TextScale) uiLayoutFor;
+    /// <summary>The ring's and the strip's layout for a picture this size: made again only when the size, the UI scale or the
+    /// Text size changes (both are drawn every frame).</summary>
+    private ShaperUiLayout LayoutFor(float width, float height)
+    {
+        float scale = Client.ShaperHints.Scale(width, height), textScale = ShaperTextScale.Current;
+        var key = (width, height, scale, textScale);
+        if (uiLayout is null || uiLayoutFor != key) (uiLayout, uiLayoutFor) = (new(width, height, scale, textScale), key);
+        return uiLayout;
+    }
 
     /// <summary>The ring's pointer and clicks, read in the card window's draw (the only place with the free pointer).</summary>
     private void RingInput(UiDraw ui)
     {
         bool held = ui.ButtonHeld(UiMouseButton.Left), pressed = held && !leftWasHeld;
         leftWasHeld = held;
-        if (Palette.Open && PadInput.Available && PadInput.Read(0) is { Connected: true } pad)
+        if (PadInput.Available && PadInput.Read(0) is { Connected: true } pad
+            && RingPadInput(pad.LeftStick, pad.IsDown(PadButtons.A), pad.IsDown(PadButtons.LB), pad.IsDown(PadButtons.RB))) return;
+        RingPointerInput(ui.Width, ui.Height, ui.Pointer, pressed);
+    }
+
+    private int padOpening = -1;
+    private Vector2? padRest;
+    /// <summary>A controller over the ring, once a frame: the left stick points, LB and RB move along the band, A uses what is
+    /// highlighted (true: it did). A button held since before the ring opened (the tools shortcut can be on one) is not a press in
+    /// it, and a stick tilted since then (walking) points only once it moved, as the mouse does (<see cref="RingPointer"/>).</summary>
+    internal bool RingPadInput(Vector2 stick, bool a, bool lb, bool rb)
+    {
+        lock (gate)
         {
-            var stick = pad.LeftStick;
+            if (!Palette.Open) return false;
+            if (padOpening != Palette.Opening)
+            {
+                (padOpening, padRest, padSteering) = (Palette.Opening, stick, false);
+                (padAWas, padLbWas, padRbWas) = (a, lb, rb);
+            }
+            if (padRest is { } rest && Vector2.DistanceSquared(stick, rest) > .1f) padRest = null;
             // The stick's direction, on the middle of the band (a half tilt must not stop in the centre's dead zone).
-            if (stick.LengthSquared() > .25f)
+            if (padRest is null && stick.LengthSquared() > .25f)
             {
                 padSteering = true;
                 var at = Vector2.Normalize(new(stick.X, -stick.Y)) * ((PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2);
@@ -40,15 +70,14 @@ public sealed partial class ShaperPanel
                 if (!bandSteered || PaletteGeometry.SectorAt(at.X, at.Y) != Palette.Hover.Sector) { bandSteered = false; PalettePointer(at.X, at.Y); }
             }
             // LB / RB: along the pointed section's band (its tools, its groups, or the open group's Back and tools); A uses it.
-            bool lb = pad.IsDown(PadButtons.LB), rb = pad.IsDown(PadButtons.RB);
             if (lb && !padLbWas && StepBand(-1)) padSteering = true;
             if (rb && !padRbWas && StepBand(1)) padSteering = true;
             (padLbWas, padRbWas) = (lb, rb);
-            bool a = pad.IsDown(PadButtons.A);
-            if (a && !padAWas && padSteering) { Handle(Palette.Click(Palette.Hover)); padAWas = a; return; }
+            bool used = a && !padAWas && padSteering;
             padAWas = a;
+            if (used) Handle(Palette.Click(Palette.Hover));
+            return used;
         }
-        RingPointerInput(ui.Width, ui.Height, ui.Pointer, pressed);
     }
 
     /// <summary>The mouse over the ring: <paramref name="pointer"/> in the overlay's pixels (Kiln's <c>UiDraw.Pointer</c>,
@@ -58,12 +87,14 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
-            var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height), ShaperTextScale.Current);
+            var layout = LayoutFor(width, height);
             ringUnit = layout.Unit; ringX = layout.CentreX; ringY = layout.CentreY;
             if (!Palette.Open || ringUnit <= 0 || pointer is not { } raw) return;
-            if (Vector2.DistanceSquared(raw, lastPointer) > 4) padSteering = bandSteered = false;
+            // The stick, the wheel or a shoulder button steers until the mouse moves away from where it was when they took over
+            // (not from the last frame: at a high frame rate a slow mouse moves only a pixel or two in each).
+            if (!padSteering && !bandSteered) steeredFrom = raw;
+            else if (Vector2.DistanceSquared(raw, steeredFrom) > 4) { padSteering = bandSteered = false; steeredFrom = raw; }
             lastPointer = raw;
-            // The stick, the wheel or a shoulder button steers until the mouse moves.
             bool steered = padSteering || bandSteered;
             if (ringPointer.Follow(Palette.Opening, raw, pressed) is not { } p)
             {
@@ -143,7 +174,7 @@ public sealed partial class ShaperPanel
     private void DrawRing(RenderDraw d, float width, float height)
     {
         float textScale = ShaperTextScale.Current;
-        var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height), textScale);
+        var layout = LayoutFor(width, height);
         long now = Clock();
         motion.Chosen(Signals, now);
         var f = motion.Ring(now);
@@ -478,13 +509,30 @@ public sealed partial class ShaperPanel
             centreCaptionText = j is null ? "KILN SHAPER" : Upper(j.KindLine);
             centreTitleText = j?.RingTitle ?? ShaperLocale.Get("panel.pick_tool");
         }
-        centreDescriptionText = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools"))
-            : !jobAllowed ? ShaperJobs.Why(j, grant) : v is not null && !allowed ? WhyVariant(v, grant)
+        centreDescriptionText = j is null ? CentreSentence(null, grant)
+            : !jobAllowed ? CentreSentence(j, grant) : v is not null && !allowed ? CentreSentence(v, grant)
             : v is null && g is not null && !allowed ? GroupWhy(g)
             // The most specific words known: an area shape's clicks, else the group's own summary, else the section's.
             : v is not null && AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape)
             : tile.Kind == BandTileKind.Back ? j.Description : g?.Summary ?? j.Description;
         centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
+    }
+
+    // The centre's formatted sentences (how the ring works, why a section or tool is locked), made once per thing, grant and
+    // language or key change.
+    private (object? Of, Protocol.ShaperGrant? Grant, int Words, string? Text) centreSentence;
+    private string CentreSentence(object? of, Protocol.ShaperGrant grant)
+    {
+        ReadFooterWords(Clock());
+        if (centreSentence is { Text: { } known } c && ReferenceEquals(c.Of, of) && ReferenceEquals(c.Grant, grant) && c.Words == footerWords) return known;
+        string text = of switch
+        {
+            ShaperJob j => ShaperJobs.Why(j, grant),
+            JobVariant v => WhyVariant(v, grant),
+            _ => ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools")),
+        };
+        centreSentence = (of, grant, footerWords, text);
+        return text;
     }
 
     private void DrawRingCentre(RenderDraw d, float u, Protocol.ShaperGrant grant, RingFrame f, float textScale, Func<string, float, (float, float)> measure)

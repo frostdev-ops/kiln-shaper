@@ -29,7 +29,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private WorldPosition origin;
     private int catalogOffset;
     private readonly List<MaterialChoice> catalog = [];
-    private long stagedAt;
+    private long stagedAt, stagedPatience;
     private UiWindow? card, flyout, paletteWindow;
     private KeyListener? keys;
     /// <summary>The panel's clock in milliseconds (tests drive it).</summary>
@@ -96,15 +96,17 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             if (disposed) return;
             clientThread = Environment.CurrentManagedThreadId;
+            TickCurve();
             while (incoming.TryDequeue(out var action)) action();
             foreach (var dabs in pendingBrushDabs.ToArray())
             {
                 dabs.Tick();
                 if (!dabs.Pending) pendingBrushDabs.Remove(dabs);
             }
-            if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > 25_000)
-            { Drop(); Message = ShaperLocale.Get("panel.messages.preview_timeout"); }
+            if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > stagedPatience)
+            { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_timeout")); }
             if (debounce.Due(Clock())) AutoPreview();
+            NameMaterials(Clock());
             if (armedTool is PanelTool lifting) lifting.Tick();
             TickBlueprints();
             if (!started) return;
@@ -124,8 +126,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 // A window, not a full screen: the world stays sharp and visible around the card (no backdrop), and the ring
                 // is drawn under it on the render frame. Shaper handles Esc, Tab and Enter itself (DrawCard).
                 // Kiln remembers both where the player leaves them (Nexus 484); the options are only their first place.
-                var cardSpot = PanelChrome.CardSpot(CardWidth, CardHeight);
-                var flyoutSpot = PanelChrome.FlyoutSpot(CardWidth, CardHeight);
+                var (cardSpot, flyoutSpot) = FirstSpots();
                 placedText ??= ReadPlaced();
                 cardPlace ??= new(cardSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Card));
                 flyoutPlace ??= new(flyoutSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Materials));
@@ -200,15 +201,19 @@ public sealed partial class ShaperPanel : IShaperPanel
             Drop();
             frozenSelection = (selectionOverride ?? session.Selection.Selection) is { } s ? s with { Polygon = s.Polygon.ToArray() } : null;
             uint id = SendDraft(draft, RequestFlags.Preview, auto);
-            if (id == 0) { Message = ShaperLocale.Get("panel.messages.no_server"); return false; }
+            if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
             State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
+            stagedPatience = PreviewPatienceMs(selectionOverride is null && frozenSelection is not null ? session.Selection.Cells : 0);
             Signals.Raise(UiSignal.PreviewBuilding, Clock());
             previewSucceeded = surfaceReceived = historyPreview = false;
             Message = ShaperLocale.Get("panel.messages.preparing");
             return true;
         }
     }
+    /// <summary>How long a preview may take before it counts as lost: longer for a big area, whose cells the server reads one by
+    /// one without a word in between (at least about 5 million a second), so an area that only needs time isn't given up on.</summary>
+    internal static long PreviewPatienceMs(long cells) => 25_000 + Math.Clamp(cells, 0, 5_000_000_000) / 5_000;
     /// <summary>The server key that marks an automatic preview refresh (s2-picks): it coalesces them per player and strips
     /// the key before matching the apply's token, so applies and manual previews never carry it.</summary>
     public const string AutoPreviewKey = "preview.auto";
@@ -235,30 +240,31 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
             if (started && Environment.CurrentManagedThreadId != clientThread)
             {
-                if (State.Phase != PreviewPhase.Ready || SiteApplyBlocked) return false;
+                // too early or blocked: the tick says why (never placed later, when the player no longer expects it)
+                if (State.Phase != PreviewPhase.Ready || SiteApplyBlocked) { incoming.Enqueue(() => EnterWaits()); return false; }
                 uint id = State.PreviewId;
                 incoming.Enqueue(() => { if (id == State.PreviewId) Apply(); });
                 return true;
             }
-            if (State.Phase == PreviewPhase.Ready && PreviewStale())
-            {
-                // R, M or Q+wheel changed what the preview should show: Enter waits for the new one, never places the old.
-                Message = ShaperLocale.Get("toasts.preview_not_ready");
-                Say?.Invoke(Message);
-                return false;
-            }
-            if (SiteApplyBlocked)
-            {
-                Message = SitePreview?.Refusal is { Length: > 0 } why ? why : ShaperLocale.Get("site.panel.confirm_blocked");
-                Say?.Invoke(Message);
-                return false;
-            }
-            if (State.Apply() is not { } draft) return false;
+            if (EnterWaits() || State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);
-            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); Message = ShaperLocale.Get("panel.messages.no_server"); return false; }
+            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
+    }
+    /// <summary>Whether Enter can't make the previewed change, and says why: in the footer, or as a toast when the footer isn't
+    /// on screen. The server hasn't answered the preview yet; R, M or Q+wheel changed what it should show (Enter waits for the
+    /// new one, never places the old); or the building site is blocked.</summary>
+    private bool EnterWaits()
+    {
+        string why;
+        if (State.Phase == PreviewPhase.Loading || State.Phase == PreviewPhase.Ready && PreviewStale()) why = ShaperLocale.Get("toasts.preview_not_ready");
+        else if (SiteApplyBlocked) why = SitePreview?.Refusal is { Length: > 0 } refusal ? refusal : ShaperLocale.Get("site.panel.confirm_blocked");
+        else return false;
+        Message = why;
+        SayUnseen(why);
+        return true;
     }
     public void Drop()
     {
@@ -305,15 +311,15 @@ public sealed partial class ShaperPanel : IShaperPanel
     {
         if (State.Phase is not (PreviewPhase.Loading or PreviewPhase.Ready) || p.Id != State.PreviewId) return;
         if (renderer.Add(p)) { surfaceReceived = true; TryReady(); }
-        else { Drop(); Message = ShaperLocale.Get("panel.messages.preview_too_big"); }
+        else { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_too_big")); }
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
     {
-        if (ReadPanelResult(r) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterResult(r)) return;
+        if (ReadList(() => ReadPanelResult(r)) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterResult(r) || ReadCardAnswer(r.Id, r.Ok, r.Text)) return;
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
         if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
         {
-            if (!r.Ok) { Drop(); Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); return; }
+            if (!r.Ok) { Drop(); TurnedDown(r.Text); return; }
             historyPreview = State.Draft?.Operation is "undo" or "redo" && r.Data.GetInt("steps") > 0 && r.Data.Has("to");
             if (historyPreview) previewBindings["to"] = r.Data.GetString("to");
             Marker = PreviewMarker.Read(r.Data);
@@ -325,14 +331,18 @@ public sealed partial class ShaperPanel : IShaperPanel
             previewSucceeded = true; TryReady(); return;
         }
         if (r.Id != applyId || applyId == 0) return;
-        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text;
-        if (r.Ok && r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
-        Signals.Raise(r.Ok ? UiSignal.Applied : UiSignal.Refused, Clock(), r.Text);
+        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0;
+        if (!r.Ok) { TurnedDown(r.Text); return; }
+        Message = r.Text;
+        Signals.Raise(UiSignal.Applied, Clock(), r.Text);
+        // An undo or redo makes no change of its own: it moves one to the other list, so the server's lists are read again.
+        if (r.Op is "undo" or "redo") RefreshHistoryQuietly();
+        else if (r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
     });
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
     {
-        if (ReadPanelRefusal(r) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterRefusal(r)) return;
+        if (ReadList(() => ReadPanelRefusal(r)) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterRefusal(r) || ReadCardAnswer(r.Id, false, r.Text)) return;
         if (r.Code == RefusalCode.Busy && autoPreviews.Remove(r.Id))
         {
             // A newer automatic preview replaced this one (s2 review): never news. If it was the one on screen, build it
@@ -345,8 +355,8 @@ public sealed partial class ShaperPanel : IShaperPanel
             return;
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
-        if (r.Id == State.PreviewId) { Drop(); Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); }
+        if (r.Id == State.PreviewId) { Drop(); TurnedDown(r.Text); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; TurnedDown(r.Text); }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
@@ -359,6 +369,8 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (rightsChanged) Drop();
         if (!g.CanUse || armedTab != ShaperTabs.None && (g.Tabs & armedTab) == 0) Disarm();
         if (!g.CanUse) { Close(); return; }
+        // Only admins have the switch, and the server turns down every change that carries it from anyone else.
+        if (!g.Admin && includeProtected) { includeProtected = false; OptionsChanged(); }
         if (started) RequestCatalog();
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
         RefreshWaterStatus();
@@ -370,6 +382,9 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = 0;
+        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false;
+        message = ShaperLocale.Get("panel.messages.start"); messageFor = null; // nothing this server said is told on the next
+        curveSliders.Forget();
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
         propBounds.Clear();
         History.Replace([]); DisposePictures(); ResetBlueprints(); ForgetWaterStatus();
@@ -389,6 +404,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         foreach (var (key, value) in r.Data.Items)
             if (key.StartsWith("m", StringComparison.Ordinal) && MaterialCatalogue.TryDecode(value) is { } choice && catalog.Count < 255) catalog.Add(choice);
         SetMaterials(catalog);
+        namesAt = 0; // this client's own names, on this tick
         int next = r.Data.GetInt("next", -1);
         if (next > catalogOffset && next < 256) { catalogOffset = next; catalogId = session.Send("panel.catalog", new ShaperArgs().Set("offset", next)); }
         TryReady();
@@ -402,7 +418,92 @@ public sealed partial class ShaperPanel : IShaperPanel
             OptionsChanged(); // a tool may have been chosen before the first catalogue reply
         }
     }
-    private void RequestFromUi(string op, ShaperArgs? args = null) => incoming.Enqueue(() => session.Send(op, args));
+    /// <summary>The game's name for an item in this player's language, or null (tests: their own).</summary>
+    internal Func<ItemId, string?> ItemName { get; init; } = GameItemName;
+    private static string? GameItemName(ItemId id)
+    { try { return Items.DisplayName(id); } catch (Exception e) when (e is not OutOfMemoryException) { return null; } }
+    private long namesAt;
+    /// <summary>Names the materials in this player's language. The game's texts load in the background and the player can
+    /// change the language, so the names are looked at again every few seconds.</summary>
+    private void NameMaterials(long now)
+    {
+        if (now < namesAt || Materials.Choices.Count == 0) return;
+        namesAt = now + 3000;
+        bool changed = false;
+        foreach (var c in Materials.Choices) changed |= !ReferenceEquals(MaterialCatalogue.Named(c, ItemName), c);
+        if (changed) Materials = new(Materials.Choices.Select(c => MaterialCatalogue.Named(c, ItemName)));
+    }
+    // What a card's button asked the server for (copy, turn, a corner, the area), until its answer is here, and the tool it
+    // was asked with. Bounded: a lost answer never comes.
+    private readonly Dictionary<uint, (string Op, JobVariant? For)> cardAsks = [];
+    private string? cardRefusal;
+    private void RequestFromUi(string op, ShaperArgs? args = null)
+    {
+        var asked = VariantOf(job);
+        incoming.Enqueue(() =>
+        {
+            uint id = session.Send(op, args);
+            if (id == 0) { TurnedDown(cardRefusal = ShaperLocale.Get("panel.messages.no_server")); return; }
+            if (cardAsks.Count >= 64) cardAsks.Clear();
+            cardAsks[id] = (op, asked);
+        });
+    }
+    /// <summary>The answer to a card's button. A refusal is always said. Of the answers only the clipboard's are said (nothing
+    /// else shows that it was copied or turned; the area's own numbers and steps show the rest), and only while the card still
+    /// shows the tool they were asked with and no preview has the footer.</summary>
+    private bool ReadCardAnswer(uint id, bool ok, string text)
+    {
+        if (!cardAsks.Remove(id, out var ask)) return false;
+        if (!ok) { TurnedDown(cardRefusal = text); return true; }
+        bool free = ReferenceEquals(VariantOf(job), ask.For) && !HasPreview && !Job.Active;
+        if (free && ask.Op == "copy") Message = ShaperLocale.Get("panel.copy.done", text, ShaperLocale.Key("paste"));
+        else if (free && ask.Op is "rotate" or "flip") Message = text;
+        else if (cardRefusal is not null && message == cardRefusal) Message = ""; // the button works now: its old refusal goes
+        cardRefusal = null;
+        return true;
+    }
+    private readonly HintOnce closedRefusals = new(quietMs: 1500);
+    /// <summary>Something was turned down: the footer says why and the card's chip and the strip flash. With the card closed (or
+    /// the ring over it) nobody sees the footer, so a toast says it.</summary>
+    private void TurnedDown(string text)
+    {
+        Message = text;
+        Signals.Raise(UiSignal.Refused, Clock(), text);
+        SayUnseen(text);
+    }
+    /// <summary>A toast for words the footer can't show now; the same words again only after a pause (a held brush).
+    /// <paramref name="reason"/>: what counts as the same when the words change with every dab ("about 12 m north").</summary>
+    private void SayUnseen(string text, string? reason = null)
+    {
+        if ((!State.Open || Palette.Open) && closedRefusals.Show(reason ?? text, Clock())) Say?.Invoke(text);
+    }
+    private bool quietHistory;
+    /// <summary>Reads the history again without its summary taking the footer from what was just said there (an undo's own
+    /// words).</summary>
+    private void RefreshHistoryQuietly() { quietHistory = true; RefreshHistory(); }
+    /// <summary>The player asks for the history (its card, Refresh): its summary goes in the footer, even while a quiet reading
+    /// is still on its way.</summary>
+    private void AskHistory() { quietHistory = false; RefreshHistory(); }
+    /// <summary>An answer to the history or kept areas list (<paramref name="read"/>). The history's summary goes in the footer
+    /// only when the player asked for the list and still has its card open. The server sends twelve changes at a time: until the
+    /// last of them is here, the old rows fill the list up to its old length, so the card stays where it is scrolled to.</summary>
+    private bool ReadList(Func<bool> read)
+    {
+        bool quiet = historyId != 0 && (quietHistory || job?.Id != "history");
+        var (words, said) = (message, messageFor);
+        uint asked = historyId;
+        PanelHistoryEntry[] old = asked != 0 ? [.. History.Entries] : [];
+        if (!read()) return false;
+        if (historyId != 0 && historyId != asked && History.Entries.Count < old.Length)
+        {
+            PanelHistoryEntry[] fresh = [.. History.Entries];
+            var ids = fresh.Select(e => e.Id).ToHashSet();
+            History.Replace([.. fresh, .. old.Where(e => !ids.Contains(e.Id)).TakeLast(old.Length - fresh.Length)]);
+        }
+        if (quiet && historyId != asked) (message, messageFor) = (words, said);
+        if (historyId == 0) quietHistory = false;
+        return true;
+    }
     private void SavePreviewBudget(int budget)
     {
         int saved = renderer.FallbackBudget = Math.Clamp(budget, 100, 10000);
@@ -418,8 +519,10 @@ public sealed partial class ShaperPanel : IShaperPanel
         "set" => ShaperLocale.Get("tools.fill.variants.set"), "cyl" => ShaperLocale.Get("tools.shapes.variants.cyl"),
         "excavate" => ShaperLocale.Get("tools.fill.variants.excavate"), "tapestry" => ShaperLocale.Get("tools.fill.variants.tapestry"),
         "paste" => ShaperLocale.Get("tools.copy.variants.paste"), "hollow" => ShaperLocale.Get("tools.fill.variants.hollow"),
-        // another operation: its id, capitalised (the words players type)
-        _ => op.Length == 0 ? ShaperLocale.Get("panel.history.edit") : char.ToUpperInvariant(op[0]) + op[1..],
+        "" => ShaperLocale.Get("panel.history.edit"),
+        // another operation: its own name; one without a name in the texts: its id, capitalised (the word players type)
+        _ => ShaperLocale.Get("ops." + op.Replace('-', '_').Replace('.', '_') + ".name") is { } name && !name.StartsWith("ops.", StringComparison.Ordinal) // text-keys: ops.*.name
+            ? name : char.ToUpperInvariant(op[0]) + op[1..],
     };
     public void Dispose()
     {

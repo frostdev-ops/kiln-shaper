@@ -120,8 +120,8 @@ internal readonly record struct BrushLook(string Kind, double Size, double Stren
     private static double Finite(double v, double fallback) => double.IsFinite(v) ? v : fallback;
 }
 
-/// <summary>How an aimed tool's footprint follows from its aim cell: the same boxes the panel's aimed tool sends as its
-/// footprint (shapes, columns, clear cube); <see cref="AimShapeKind.Point"/> where the size is only known after the preview
+/// <summary>How an aimed tool's footprint follows from its aim cell: the box the tool sends, so the ghost shows what a click
+/// covers. Shapes are centred on the aim, columns stand on it; <see cref="Point"/>: the size is only known after the preview
 /// (paste, blueprints).</summary>
 internal enum AimShapeKind { Point, Shape, Column, ClearCube }
 
@@ -150,6 +150,10 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
                 double.IsFinite(v) ? Math.Clamp(Math.Ceiling(v), 0, BrushPreset.MaxSize) : 4;
             int radius = Math.Clamp((int)r, 1, BrushPreset.MaxSize);
             int height = int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Height) ?? "8", out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
+            // A floor is one row; a ball is as high as it is wide; the oval has a height and, like the ball, is centred on the aim.
+            string? kind = parameters?.GetValueOrDefault(ShaperToolIds.Kind);
+            if (ShapeChoices.IsFloor(operation, kind)) height = 1;
+            else if (!ShapeChoices.HasHeight(operation, kind)) height = (int)Math.Min(2L * radius + 1, int.MaxValue);
             bool column = operation is "cyl" or "masonry" or "cone" or "pyramid" or "wedge" or "arch";
             if (operation == "wedge")
             {
@@ -171,8 +175,8 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
             var at = new CellPos(aim.X, checked(aim.Y + Lift), aim.Z);
             CellBox? box = Kind switch
             {
-                AimShapeKind.Shape => new CellBox(checked(at.X - Radius), checked(at.Y - Radius), checked(at.Z - Radius),
-                    checked(2 * Radius + 1), checked(2 * Radius + 1), checked(2 * Radius + 1)),
+                AimShapeKind.Shape => new CellBox(checked(at.X - Radius), checked(at.Y - (Height - 1) / 2), checked(at.Z - Radius),
+                    checked(2 * Radius + 1), Height, checked(2 * Radius + 1)),
                 AimShapeKind.Column => new CellBox(checked(at.X - Radius), at.Y, checked(at.Z - Radius),
                     checked(2 * Radius + 1), Height, checked(2 * Radius + 1)),
                 AimShapeKind.ClearCube => ClearCubeOperation.CubeBox(at, Size, Size, Centered),

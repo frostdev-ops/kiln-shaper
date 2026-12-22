@@ -42,7 +42,18 @@ internal static class PanelLayout
     }
 
     /// <inheritdoc cref="Block(IPanelLayoutTarget, float, float, float, float)"/>
-    public static void Block(UiDraw ui, UiKit k, float x0, float y0, float x1, float y1) => Block(For(ui, k), x0, y0, x1, y1);
+    public static void Block(UiDraw ui, UiKit k, float x0, float y0, float x1, float y1) => ClaimAt(ui, k, x0, y0, x1 - x0, y1 - y0);
+
+    /// <summary>The rows of a long list worth drawing: those between <paramref name="viewTop"/> and <paramref name="viewBottom"/>
+    /// and <paramref name="margin"/> more each way (a gamepad's focus moves onto a row before it scrolls into view). The others
+    /// only take their space. <paramref name="top"/>: the first row's top; <paramref name="pitch"/>: from one row to the next.</summary>
+    public static (int First, int End) RowsInView(float top, float pitch, int rows, float viewTop, float viewBottom, int margin = 2)
+    {
+        if (rows <= 0) return (0, 0);
+        if (!(pitch > 0)) return (0, rows);
+        int first = Math.Clamp((int)MathF.Floor((viewTop - top) / pitch) - margin, 0, rows);
+        return (first, Math.Clamp((int)MathF.Ceiling((viewBottom - top) / pitch) + margin, first, rows));
+    }
 
     /// <summary>A description or status line: plain text wrapped inside the region. Nothing for empty text.</summary>
     public static void Note(IPanelLayoutTarget t, string? text)
@@ -121,7 +132,7 @@ internal static class PanelLayout
     /// scroll as a last resort instead of cutting its words; <paramref name="flat"/> lets the gamepad move into and out of it
     /// like plain widgets (the material picker's Done, beside its grid).</summary>
     public static bool BeginFixed(UiDraw ui, string id, float width, float height, bool border = true, bool scroll = false, bool flat = false) =>
-        ui.BeginChild(id, width, height, ChildFlags(border, flat), scroll ? UiWindowFlags.None : FixedFlags);
+        ui.BeginChild(id, width, height, ChildFlags(border, flat), FixedWindow(scroll));
 
     /// <summary>A child region's flags: its outline and padding, and (<paramref name="flat"/>) flat gamepad navigation.</summary>
     internal static UiChildFlags ChildFlags(bool border, bool flat) =>
@@ -147,6 +158,9 @@ internal static class PanelLayout
     /// <summary>The window flags of a fixed bottom part (<see cref="BeginFixed"/>).</summary>
     internal const UiWindowFlags FixedFlags = UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse;
 
+    /// <summary>A fixed bottom part's window flags: it scrolls only when it got less than its content.</summary>
+    internal static UiWindowFlags FixedWindow(bool scroll) => scroll ? UiWindowFlags.None : FixedFlags;
+
     /// <summary>Ends <see cref="BeginFixed"/>'s region with an item, as <see cref="Region(IPanelLayoutTarget, string, float, float, Action)"/> does.</summary>
     public static void EndFixed(UiDraw ui, bool begun)
     {
@@ -161,6 +175,26 @@ internal static class PanelLayout
     /// controls and scrolls, so it gives the footer room for its buttons and a two-line message at 140 % before the footer
     /// would have to scroll.</summary>
     internal const float CompactBodyFloorUnits = 96;
+
+    /// <summary>The body's floor while the footer has a message that needs more than <see cref="CompactBodyFloorUnits"/> leaves
+    /// it (a long refusal on a short screen): a control still shows and the body scrolls to the rest, until the message goes.</summary>
+    internal const float MessageBodyFloorUnits = 72;
+
+    /// <summary>The body's usual floor in UI units.</summary>
+    internal static float FloorUnits(bool compact) => compact ? CompactBodyFloorUnits : BodyFloorUnits;
+
+    /// <summary>The most a footer can get in pixels (<see cref="CardRooms"/>: the body then has its least,
+    /// <see cref="MessageBodyFloorUnits"/>). Only a line too long for this is drawn in a smaller text.</summary>
+    internal static float FooterRoom(float available, float gap, float scale) =>
+        BodyAndFooter(available, float.MaxValue, gap, scale, MessageBodyFloorUnits).Footer;
+
+    /// <summary>The card's body and footer in pixels. The footer gets what it asks above the body's usual floor; one that needs
+    /// more (a long refusal) takes the body down to <see cref="MessageBodyFloorUnits"/>. No footer (Settings): only the gap.</summary>
+    internal static (float Body, float Footer) CardRooms(float available, CardFooterLayout? foot, float gap, float scale, bool compact)
+    {
+        var rooms = BodyAndFooter(available, foot?.Height ?? gap, gap, scale, FloorUnits(compact));
+        return foot is null || foot.FitsIn(rooms.Footer) ? rooms : BodyAndFooter(available, foot.Height, gap, scale, MessageBodyFloorUnits);
+    }
 
     /// <summary>Reserve a footer independently from the scrolling body, in screen pixels; the body keeps at least
     /// <paramref name="floorUnits"/> (default <see cref="BodyFloorUnits"/>), or half the room on a tiny card.</summary>
@@ -181,6 +215,15 @@ internal static class PanelLayout
         k.At(x, y);
         ui.Image(image, size, size);
     }
+
+    /// <summary>Where a name <paramref name="width"/> wide starts: centred on <paramref name="centre"/>, moved over so that it
+    /// stays between <paramref name="left"/> and <paramref name="right"/>.</summary>
+    internal static float Under(float centre, float width, float left, float right) =>
+        Math.Clamp(centre - width / 2, left, Math.Max(left, right - width));
+
+    /// <summary>The card header's key line takes its short form: the title doesn't fit in <paramref name="room"/> beside the
+    /// long one.</summary>
+    internal static bool ShortKeyLine(float room, float title, float longKey) => title > room - longKey;
 
     /// <summary>Which items of a row start a new line: items of <paramref name="widths"/> go left to right with
     /// <paramref name="spacing"/> between them, and one that would pass <paramref name="available"/> goes to the next line.

@@ -93,11 +93,18 @@ public sealed partial class ShaperPanel
         if (id != brushSetUpId || brushSetUpId == 0) return false;
         brushSetUpId = 0;
         Message = text;
-        Say?.Invoke(text);
+        SayUnseen(text);
         return true;
     }
-    /// <summary>A dab the server turned down for a reason the player should hear (not Busy): show it.</summary>
-    private void DabRefused(ShaperRefusal r) => incoming.Enqueue(() => Message = r.Text);
+    /// <summary>A dab turned down for a reason the player should hear (not Busy): the footer has it, and since brushes work
+    /// with the card closed, a toast says it once per held stroke (by its reason: how far a protected object is changes while
+    /// the player walks). A brush that found no ground is left to the client's own
+    /// hint (<see cref="ShaperClient.OnRefusal"/>).</summary>
+    private void DabRefused(ShaperRefusal r) => incoming.Enqueue(() =>
+    {
+        Message = r.Text;
+        if (r.Code != RefusalCode.Nothing) SayUnseen(r.Text, "dab:" + r.Code);
+    });
     private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with
     { Parameters = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(draft.Parameters)) };
     private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats) : IShaperTool, KilnShaper.Preview.IAimLookTool,
@@ -123,30 +130,36 @@ public sealed partial class ShaperPanel
         /// <summary>Q+wheel asks the server for a moved preview at most this often (the server's previews are 3 a second).</summary>
         internal const long LiftGapMs = 350;
         public string Name => name;
-        public string Summary => draft.Operation == "wedge" ? WedgeSummary() : draft.Operation == "paste" ? Name
-            : draft.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(draft.Parameters))
-            : ShaperLocale.Get("panel.strip.size", Name, draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
-            (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? ShaperLocale.Get("panel.strip.height", draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
+        public string Summary
+        {
+            get
+            {
+                var shown = draft;
+                if (Volatile.Read(ref summaryLine) is { } line && ReferenceEquals(line.Of, shown)) return line.Text;
+                string text = shown.Operation == "wedge" ? WedgeSummary(shown) : shown.Operation == "paste" ? Name
+                    : shown.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(shown.Parameters))
+                    : ShaperLocale.Get("panel.strip.size", Name, shown.Parameters?.GetValueOrDefault("radius") ?? "4") +
+                    (ShapeChoices.HasHeight(shown.Operation, shown.Parameters?.GetValueOrDefault(ShaperToolIds.Kind)) ? ShaperLocale.Get("panel.strip.height", shown.Parameters?.GetValueOrDefault("height") ?? "8") : "");
+                Volatile.Write(ref summaryLine, new(shown, text));
+                return text;
+            }
+        }
         public string ClickHint => ShaperLocale.Get("panel.strip.click_hint", ShaperLocale.Key("confirm"));
-        // The Wedge's strip line with its slope readout, made when its draft changes (never per frame). One reference, so the
-        // client's tick (the badge, no panel lock) and the strip (panel lock) never see one draft with another's words.
-        private sealed record WedgeLine(PanelDraft Of, string Text);
-        private WedgeLine? wedgeLine;
+        // The strip's line (the Wedge's with its slope readout), made when the draft changes (never per frame). One reference, so
+        // the client's tick (the badge, no panel lock) and the strip (panel lock) never see one draft with another's words.
+        private sealed record SummaryLine(PanelDraft Of, string Text);
+        private SummaryLine? summaryLine;
         // The side the Wedge's last staged preview faces (Face me resolved at its click).
         private string? shownFacing;
-        private string WedgeSummary()
+        private string WedgeSummary(PanelDraft shown)
         {
-            var shown = draft;
-            if (Volatile.Read(ref wedgeLine) is { } line && ReferenceEquals(line.Of, shown)) return line.Text;
             var p = shown.Parameters ?? new Dictionary<string, string>();
             int r = Radius(p), h = int.TryParse(p.GetValueOrDefault("height", "8"), out int parsed) ? Math.Clamp(parsed, 1, KernelArgs.NoMax) : 8;
             WedgeOptions.TryAngle(p.GetValueOrDefault(ShaperToolIds.Angle), out int degrees);
             string sized = ShaperLocale.Get("panel.strip.size", Name, p.GetValueOrDefault("radius") ?? "4") +
                 ShaperLocale.Get("panel.strip.height", p.GetValueOrDefault("height") ?? "8");
             string slope = WedgeReadout.Text(checked(2 * r + 1), h, degrees);
-            string text = slope.Length == 0 ? sized : sized + " · " + slope;
-            Volatile.Write(ref wedgeLine, new(shown, text));
-            return text;
+            return slope.Length == 0 ? sized : sized + " · " + slope;
         }
         /// <summary>R while the Wedge is aimed: its low side a quarter turn on (from the camera's side for Face me). A preview on
         /// screen is built again at the same spot; false for every other tool (R turns the clipboard).</summary>
@@ -235,24 +248,12 @@ public sealed partial class ShaperPanel
             parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(at);
             if (draft.Operation == "wedge") { panel.ResolveWedgeAtClick(parameters); shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing); }
             SelectionWire? footprint = null;
-            if (draft.Operation == "brush" || ShapeChoices.All.Any(s => s.Id == draft.Operation))
+            // The ghost's own rule (the lift is in the cell already), so what is sent is what the player saw.
+            var rule = KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift: 0);
+            if (rule.Kind != KilnShaper.Preview.AimShapeKind.Point)
             {
-                int radius = Math.Clamp(Radius(parameters), 1, BrushPreset.MaxSize);
-                int height = int.TryParse(parameters.GetValueOrDefault("height", "8"), out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
-                bool column = draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "wedge" or "arch";
-                try
-                {
-                    footprint = new(SelectionShape.Cuboid, new CellBox(checked(at.X - radius), checked(at.Y - (column ? 0 : radius)), checked(at.Z - radius),
-                        checked(2 * radius + 1), column ? height : checked(2 * radius + 1), checked(2 * radius + 1)), 1, []);
-                }
-                catch (OverflowException) { return false; }
-            }
-            else if (draft.Operation == "clearcube")
-            {
-                int size = ClearSize(parameters);
-                bool centered = parameters.GetValueOrDefault("anchor") is "center" or "centre";
-                try { footprint = new(SelectionShape.Cuboid, Ops.ClearCubeOperation.CubeBox(at, size, size, centered), 1, []); }
-                catch (OverflowException) { return false; }
+                if (rule.Box(at) is not { } box) return false;
+                footprint = new(SelectionShape.Cuboid, box, 1, []);
             }
             if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
             last = at; previewId = panel.State.PreviewId;

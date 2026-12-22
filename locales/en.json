@@ -407,7 +407,9 @@
       "copies": "Copies",
       "move_cells": "Move by cells",
       "place": "Place a copy in the world",
-      "copying": "Copying the area. {0} pastes it."
+      "copying": "Copying the area. {0} pastes it.",
+      // {0} what was copied ("Copied 120 cells and 3 objects."), {1} the paste key
+      "done": "{0} {1} pastes it."
     },
     "area": {
       "pages": {
@@ -464,7 +466,7 @@
       "move": "Move the area"
     },
     "history": {
-      "intro": "Your changes on this server. They are lost when the server restarts.",
+      "intro": "Your changes on this server. The list is emptied when the server restarts.",
       "undo": "Undo",
       "redo": "Redo",
       "empty": "Nothing yet. Your changes show here.",
@@ -867,7 +869,7 @@
     "job": {
       // a running change's progress line
       "waiting": "Waiting to start",
-      "cancelling": "Stopping and putting it back"
+      "cancelling": "Stopping"
     },
     // the narrow card's menu of the admin pills
     "world_tools_menu": "World tools…",

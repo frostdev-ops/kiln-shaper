@@ -28,6 +28,11 @@ public sealed partial class ShaperPanel
         HelpProgress.Player = (steam.Flags & SteamMessagesFlags.HasIdentity) != 0 ? steam.LocalSteamId : 0;
         _ = HelpProgress.Visible; // Load on the client tick, never during drawing.
         ObserveHelpUse();
+        if (UiGameLook.Available && Clock() - cardScaleReadAt >= 1000)
+        {
+            cardScaleReadAt = Clock();
+            ReadCardScale(KilnMatchesGameScale());
+        }
         if (Clock() >= retryHelpSaveAt)
         {
             try { HelpProgress.Flush(); }
@@ -37,6 +42,22 @@ public sealed partial class ShaperPanel
                 retryHelpSaveAt = Clock() + 30_000;
             }
         }
+    }
+
+    // Kiln's "Match the game's UI scale" decides which scale the cards draw at. An open card says so itself (PlaceCard); with
+    // none open the side panel, which keeps clear of where the cards open, goes by the setting (a switch showed only once a
+    // card had opened).
+    private long cardScaleReadAt = long.MinValue / 2;
+    internal bool CardsAtDpi => sideCardsAtDpi;
+    /// <param name="matches">Kiln's setting; null: this Kiln doesn't say (what the last card showed stays).</param>
+    internal void ReadCardScale(bool? matches)
+    {
+        lock (gate) if (matches is { } on && (!State.Open || Palette.Open)) sideCardsAtDpi = !on;
+    }
+    private static bool? KilnMatchesGameScale()
+    {
+        try { return Config.Find("game-look-client")?.Get("matchGameUiScale") as bool?; }
+        catch (KeyNotFoundException) { return null; }
     }
 
     internal void ObserveHelpUse()

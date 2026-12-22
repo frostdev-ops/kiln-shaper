@@ -160,7 +160,7 @@ public sealed partial class ShaperPanel
         if (!toWorld && !disabled)
         {
             FeelDraw.Glow(ui, it.MinX, it.MinY, it.MaxX, it.MaxY, .3f + .7f * ShaperUiMotion.Breathe(now, FeelLook.BreatheMs), Gold);
-            if (it.Hovered && VariantOf(job) is { } current && EnterLineFor(current) is { Ready: true } ready) Hint(ready.Text);
+            if (Pointed(k, it) && VariantOf(job) is { } current && EnterLineFor(current) is { Ready: true } ready) Hint(ready.Text);
         }
         else if (disabled && FeelDraw.PointerIn(ui, it.MinX, it.MinY, it.MaxX, it.MaxY))
         {
@@ -169,7 +169,7 @@ public sealed partial class ShaperPanel
             var c = ui.Cursor;
             k.Tip(it.MinX, it.MinY - k.U(34), why, c.ScreenX + c.AvailWidth);
         }
-        if (footerButtons[2].Hovered) Hint(ShaperLocale.Get("panel.feel.hint.undo"));
+        if (Pointed(k, footerButtons[2])) Hint(ShaperLocale.Get("panel.feel.hint.undo"));
     }
 
     private readonly Dictionary<string, long> slotShown = [];
@@ -253,7 +253,7 @@ public sealed partial class ShaperPanel
                 // Plan View waits while the card is open: entering it hands the world back.
                 if (plan.Toggle() && plan.Enabled) Close();
             });
-        if (ui.LastItem.Hovered) Hint(ShaperLocale.Get("panel.settings.plan_note"));
+        if (Pointed(k, ui.LastItem)) Hint(ShaperLocale.Get("panel.settings.plan_note"));
         if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.plan_note"));
     }
 }

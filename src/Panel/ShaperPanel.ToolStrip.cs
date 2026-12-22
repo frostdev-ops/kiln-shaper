@@ -54,7 +54,7 @@ public sealed partial class ShaperPanel
     /// ready for Enter, being placed, placed, refused), and the keys. It slides in and out; a tool change sweeps gold across.</summary>
     private void DrawToolStrip(RenderDraw d, float width, float height, ShaperUiLayout? layout = null)
     {
-        layout ??= new(width, height, ShaperHints.Scale(width, height), ShaperTextScale.Current);
+        layout ??= LayoutFor(width, height);
         long now = Clock();
         float u = layout.HudUnit, alpha = motion.Strip.At(now);
         // Kiln's Text size: the words grow and the strip with them (ShaperUiLayout makes it taller, never shorter than 100 %).
@@ -86,9 +86,16 @@ public sealed partial class ShaperPanel
         DrawStripLight(d, cx, cy, u, now, status, result, alpha);
 
         // The key legends get their own column on the right, as wide as they measure; the title and the settings fit in the rest.
-        string settingsKey = ShaperLocale.Get("panel.strip.settings_key", ShaperLocale.Key("settings"));
-        string toolsKey = ShaperLocale.Get("panel.strip.tools_key", ShaperLocale.Key("tools"));
-        float legend = Math.Max(d.MeasureText(settingsKey, 15 * ts * u).Width, showTips ? d.MeasureText(toolsKey, 12 * ts * u).Width : 0) + 14 * u;
+        // Read and measured once a second (a rebound key, another language, a font that has just loaded), not every frame.
+        ReadFooterWords(now);
+        if (stripKeys.Settings is null || stripKeys.At != footerWordsAt || stripKeys.Size != ts * u)
+        {
+            string settingsWords = ShaperLocale.Get("panel.strip.settings_key", ShaperLocale.Key("settings"));
+            string toolsWords = ShaperLocale.Get("panel.strip.tools_key", ShaperLocale.Key("tools"));
+            stripKeys = (footerWordsAt, ts * u, settingsWords, toolsWords, d.MeasureText(settingsWords, 15 * ts * u).Width, d.MeasureText(toolsWords, 12 * ts * u).Width);
+        }
+        string settingsKey = stripKeys.Settings, toolsKey = stripKeys.Tools;
+        float legend = Math.Max(stripKeys.SettingsWidth, showTips ? stripKeys.ToolsWidth : 0) + 14 * u;
         float room = Math.Max(0, b.Right - legend - 16 * u - textX);
         // The title slides in from the right as the old one slides out to the left.
         float titleWidth = 0;
@@ -97,7 +104,7 @@ public sealed partial class ShaperPanel
             float slide = (t.Text == title ? 1 - t.Alpha : -(1 - t.Alpha)) * RingLook.StripTitleSlideUnits * u;
             string shown = FitPixels(d, t.Text, 16 * ts * u, room);
             d.Text(textX + slide, b.Y + 8 * g * u, shown, Show(Gold, t.Alpha), 16 * ts * u);
-            if (t.Text == title) titleWidth = d.MeasureText(shown, 16 * ts * u).Width;
+            if (t.Text == title && status == StripStatus.Ready) titleWidth = d.MeasureText(shown, 16 * ts * u).Width;
         }
         if (status == StripStatus.Ready && titleWidth > 0)
         {
@@ -132,6 +139,8 @@ public sealed partial class ShaperPanel
         }
         else motion.Meter.Snap(0);
     }
+
+    private (long At, float Size, string Settings, string Tools, float SettingsWidth, float ToolsWidth) stripKeys;
 
     /// <summary>A soft gold band crossing the strip (left to right as <paramref name="t"/> goes 0 → 1), in a few steps.</summary>
     private static void DrawStripSweep(RenderDraw d, ShaperRect b, float u, float t, float alpha)
@@ -219,12 +228,30 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             var tool = armedTool ?? featureTool;
-            string title = tool?.Name ?? (VariantOf(job) is { } v && KindOf(v) == JobKind.Area ? ShaperLocale.Get("panel.strip.marked_area", AreaToolLabel(v)) : ShaperLocale.Get("badge.select"));
-            string settings = tool?.Summary ?? (HasPreview ? Message : WedgeAreaReadout() ?? Selections.AreaGuide.Strip(session.Area.Chosen));
+            string title = tool?.Name ?? (VariantOf(job) is { } v && KindOf(v) == JobKind.Area ? StripAreaTitle(v) : ShaperLocale.Get("badge.select"));
+            string settings = (tool is BrushDabTool brush ? StripBrushWords(brush) : tool?.Summary) ?? (HasPreview ? Message : WedgeAreaReadout() ?? Selections.AreaGuide.Strip(session.Area.Chosen));
             if (armedTool is null && tool is not null && settings == title) settings = tool.ClickHint; // a feature's tool: its click
             else if (tool is not null && StartsWithTitle(settings, title)) settings = AfterTitle(title, settings);
             return (title, settings);
         }
+    }
+
+    // "Walls · marked area", and a brush's settings in words: made when the tool, its settings or the language change.
+    private (JobVariant? Of, bool Repair, int Words, string? Text) stripArea;
+    private string StripAreaTitle(JobVariant v)
+    {
+        bool repair = FragmentRepair(v);
+        if (stripArea.Text is null || !ReferenceEquals(stripArea.Of, v) || stripArea.Repair != repair || stripArea.Words != footerWords)
+            stripArea = (v, repair, footerWords, ShaperLocale.Get("panel.strip.marked_area", AreaToolLabel(v)));
+        return stripArea.Text;
+    }
+    private (object? Settings, int Words, string? Text) stripBrush;
+    private string StripBrushWords(BrushDabTool brush)
+    {
+        var settings = brush.Settings; // never edited in place: a change is another dictionary
+        if (stripBrush.Text is null || !ReferenceEquals(stripBrush.Settings, settings) || stripBrush.Words != footerWords)
+            stripBrush = (settings, footerWords, brush.Summary);
+        return stripBrush.Text;
     }
 
     // The strip's settings line without the tool's name in front, kept while the words stay the same: the strip is drawn
@@ -255,32 +282,35 @@ public sealed partial class ShaperPanel
         PanelLayout.Note(ui, ShaperLocale.Get("panel.strip.brush_settings", brush.Name));
         if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.footer.world", ShaperLocale.Key("settings")) + "##external.world")) Close();
         PanelLayout.Note(ui, ShaperLocale.Get("panel.strip.brush_help", ShaperLocale.Key("settings"), ShaperLocale.Key("tools"), ShaperLocale.Key("size_pair"), ShaperLocale.Key("strength_pair")));
-        var values = new Dictionary<string, string>(brush.Settings);
+        var values = brush.Settings; // read only; the first change below makes a copy
+        Dictionary<string, string>? edited = null;
+        Dictionary<string, string> Edit() => edited ??= new(values);
         float size = (float)ShaperToolText.Number(values, "radius", ShaperToolText.Number(values, "size", 4));
         float power = (float)ShaperToolText.Number(values, "strength", 1) * 100;
-        bool changed = ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_size"), ref size, 0, Math.Max(64, size), .5f, "%.1f");
-        if (changed) values["radius"] = values["size"] = size.ToString("R", CultureInfo.InvariantCulture);
+        if (ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_size"), ref size, 0, Math.Max(64, size), .5f, "%.1f"))
+            Edit()["radius"] = Edit()["size"] = size.ToString("R", CultureInfo.InvariantCulture);
         if (ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_strength"), ref power, 0, 100, 1, "%.0f%%"))
-        { values["strength"] = (power / 100d).ToString("R", CultureInfo.InvariantCulture); changed = true; }
+            Edit()["strength"] = (power / 100d).ToString("R", CultureInfo.InvariantCulture);
         foreach (var (id, label) in new[] { ("none", ShaperLocale.Get("panel.ground.edge.none")), ("linear", ShaperLocale.Get("panel.ground.edge.linear")), ("smooth", ShaperLocale.Get("panel.ground.edge.smooth")) })
             if (Chip(ui, "external.edge." + id, label, values.GetValueOrDefault("falloff", "none") == id))
-            { values["falloff"] = id; changed = true; }
+                Edit()["falloff"] = id;
         ui.SectionDivider(ShaperLocale.Get("panel.material.heading"));
         if (Chip(ui, "external.ground", ShaperLocale.Get("panel.strip.ground_material"), !values.ContainsKey("pattern") && !values.ContainsKey("material")))
-        { values.Remove("pattern"); values.Remove("material"); changed = true; }
+        { Edit().Remove("pattern"); Edit().Remove("material"); }
         var c = ui.Cursor;
         float side = k.U(48), gap = k.U(8);
-        int cols = Math.Max(1, (int)(c.AvailWidth / (side + gap))), i = 0;
-        foreach (var choice in Materials.Choices)
+        int cols = Math.Max(1, (int)(c.AvailWidth / (side + gap))), count = Materials.Choices.Count;
+        var rows = PanelLayout.RowsInView(c.ScreenY, side + gap, (count + cols - 1) / cols, c.WindowY, c.WindowY + c.WindowHeight);
+        for (int i = rows.First * cols; i < count && i < rows.End * cols; i++)
         {
+            var choice = Materials.Choices[i];
             float x = c.ScreenX + i % cols * (side + gap), y = c.ScreenY + i / cols * (side + gap);
             string id = choice.Material.ToString(CultureInfo.InvariantCulture);
             var (click, item) = FeelDraw.Slot(k, "##external.material." + id, x, y, x + side, y + side, Ui.ItemImage(choice.Icon), values.GetValueOrDefault("material") == id || values.GetValueOrDefault("pattern") == id);
-            if (item.Hovered) k.Tip(x, y, choice.Name, c.ScreenX + c.AvailWidth);
-            if (click) { values["material"] = id; values.Remove("pattern"); changed = true; }
-            i++;
+            if (Pointed(k, item)) k.Tip(x, y, choice.Name, c.ScreenX + c.AvailWidth);
+            if (click) { Edit()["material"] = id; Edit().Remove("pattern"); }
         }
-        if (i > 0) PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + ((i + cols - 1) / cols) * (side + gap));
-        if (changed) incoming.Enqueue(() => brush.Use(values));
+        if (count > 0) PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + ((count + cols - 1) / cols) * (side + gap));
+        if (edited is { } next) incoming.Enqueue(() => brush.Use(next));
     }
 }

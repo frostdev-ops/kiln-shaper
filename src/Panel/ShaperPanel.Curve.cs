@@ -11,6 +11,15 @@ namespace KilnShaper.Panel;
 public sealed partial class ShaperPanel
 {
     private readonly CurveSliders curveSliders = new();
+    /// <summary>The Curve part's sliders (the host tests).</summary>
+    internal CurveSliders CurveThickness => curveSliders;
+
+    /// <summary>Panel's tick: sends a thickness that waits. Not in the card's draw, or the last value of a slider let go just
+    /// before the card closed would be sent only when it opens again. Before the tick empties the queue, so it goes out now.</summary>
+    private void TickCurve()
+    {
+        if (session.Connected && curveSliders.Due(Environment.TickCount64) is { } send) RequestFromUi("curve", send);
+    }
 
     private void DrawCurveArea(UiDraw ui, UiKit k)
     {
@@ -44,7 +53,6 @@ public sealed partial class ShaperPanel
                 curveSliders.Change("radius", MathF.Round(r * 2) / 2, now);
         }
         if (cellSize > 0) PanelLayout.Note(ui, CurveLook.Metres(look.Flat, curveSliders.Radius, curveSliders.Width, curveSliders.Height, cellSize));
-        if (curveSliders.Due(now) is { } send) RequestFromUi("curve", send);
         ui.SectionDivider(ShaperLocale.Get("panel.curve.points_heading"));
         int points = held?.Points.Count ?? 0;
         bool closed = held?.Closed == true;
@@ -132,6 +140,9 @@ public sealed class CurveSliders
         waiting[key] = value;
         changedAt = now;
     }
+
+    /// <summary>Drops a change not sent yet (another world).</summary>
+    public void Forget() => waiting.Clear();
 
     /// <summary>The <c>curve</c> arguments to send now, or null (nothing changed, or the last send was too recent).</summary>
     public ShaperArgs? Due(long now)

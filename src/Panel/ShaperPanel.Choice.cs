@@ -176,7 +176,7 @@ public sealed partial class ShaperPanel
             OpenPanel();
             switch (j.Id)
             {
-                case "history": RefreshHistory(); break;
+                case "history": AskHistory(); break;
                 case "settings": RefreshKept(); break;
                 case "blueprints": RefreshBlueprints(); break;
             }
@@ -211,11 +211,12 @@ public sealed partial class ShaperPanel
     private bool Choose(ShaperJob j, JobVariant v, bool close = true, bool runAction = true)
     {
         if (disposed || !Allowed(j)) return false;
-        if (!ShaperJobs.Allowed(v, session.Grant)) { Message = ShaperJobs.Why(j, session.Grant); return false; }
+        if (!ShaperJobs.Allowed(v, session.Grant)) { Message = WhyVariant(v, session.Grant); return false; }
         SyncArmedSettings();
         var kind = KindOf(v);
         if (runAction || kind != JobKind.Action) session.PutOtherToolsAway();
-        if (job != j) FoldMoreOptionsOnSwitch();
+        bool switched = job != j;
+        if (switched) FoldMoreOptionsOnSwitch();
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
         ForgetOtherToolsMessage(v);
         Drop(); debounce.Cancel();
@@ -226,7 +227,10 @@ public sealed partial class ShaperPanel
             case JobKind.Area: Changed(); break;
             case JobKind.Aimed: Arm(MakeDraft(v), v.Label, 0, close); break;
             case JobKind.Brush: Arm(MakeDraft(v), v.Label, 0, close); break;
-            case JobKind.Action when runAction: RunAction(v); break;
+            case JobKind.Action when runAction:
+                // Undo or Redo picked on the ring opens the History card without OpenJob: its list is read here.
+                if (switched && j.Id == "history") RefreshHistoryQuietly();
+                RunAction(v); break;
         }
         if (runAction)
         {
@@ -306,6 +310,9 @@ public sealed partial class ShaperPanel
     /// <summary>The fold's one-off temporary switch, as its toggle sets it (the host tests).</summary>
     internal void SetTemporaryOnce(bool on) { lock (gate) temporaryOnce = on; }
 
+    /// <summary>The fold's "include protected" switch (admins), as its toggle sets it (the host tests).</summary>
+    internal void SetIncludeProtected(bool on) { lock (gate) { includeProtected = on; OptionsChanged(); } }
+
     /// <summary>Whether More options is open (the host tests).</summary>
     internal bool MoreOptionsOpen { get { lock (gate) return moreOpen; } }
 
@@ -355,8 +362,8 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (value == 0) return;
-            material = value; water = air = false;
-            if (Materials.Choices.FirstOrDefault(c => c.Material == value) is { } c) PatternColour = c.Swatch;
+            material = value; water = air = false; mix.Clear(); // one material picked: it is what the change uses, not an older mix
+            if (Materials.Of(value) is { } c) PatternColour = c.Swatch;
             recent.Remove(value); recent.Insert(0, value); if (recent.Count > 5) recent.RemoveAt(5);
             Signals.Raise(UiSignal.MaterialPicked, Clock(), value.ToString(System.Globalization.CultureInfo.InvariantCulture));
             OptionsChanged();
@@ -405,6 +412,7 @@ public sealed partial class ShaperPanel
             return new(ShaperLocale.Get("panel.enter.corners"), "", true);
         switch (KindOf(v))
         {
+            case JobKind.Brush when v.Value == "replace" && fromMaterial is null: return new("", ShaperLocale.Get("panel.enter.pick_from"), false);
             case JobKind.Brush: return new(ShaperLocale.Get("panel.enter.brush"), "", true);
             case JobKind.Aimed:
                 if (v.Op == "paste" && (siteFit || SitePreview is not null))
@@ -420,13 +428,13 @@ public sealed partial class ShaperPanel
         if (v.Op == "path" && s.Selection?.Shape != SelectionShape.Curve)
             return new("", ShaperLocale.Get("panel.enter.need_curve"), false);
         if (s.Selection is null) return new("", ShaperLocale.Get("panel.enter.mark_area"), false);
-        string Name(int? id) => id is { } m ? Materials.Choices.FirstOrDefault(c => c.Material == m)?.Name ?? ShaperLocale.Get("panel.enter.the_material") : "";
+        string Name(int? id) => id is { } m ? Materials.Of((byte)m)?.Name ?? ShaperLocale.Get("panel.enter.the_material") : "";
         if (WaterBlocked(v) is { } why) return new("", why, false);
         if (v.NeedsMaterial && (material == 0 && !water && !air || v.Op == "path" && air)) return new("", ShaperLocale.Get("panel.enter.pick_material"), false);
         if (v.Op == "replace" && fromMaterial is null) return new("", ShaperLocale.Get("panel.enter.pick_from"), false);
         string label = v.Op == "excavate" ? ShaperLocale.Get("tools.fill.variants.excavate") : AreaToolLabel(v);
         string cells = ShaperLocale.Get("panel.enter.cells", label, s.Cells);
-        string into = air ? AirName : water ? WaterName : Name(material);
+        string into = air ? AirName : water ? WaterName : mix.Count > 0 ? MixWords() : Name(material);
         return v.Op switch
         {
             "replace" => new(ShaperLocale.Get("panel.enter.replace", cells, Name(fromMaterial), into), "", true),
@@ -436,6 +444,24 @@ public sealed partial class ShaperPanel
         };
     }
 
+    /// <summary>The mix in words ("Stone ×2 · Sand ×1"): the card's mix line and what Enter will use. Kept while the mix and the
+    /// names are the same (the card reads it every frame).</summary>
+    private string MixWords()
+    {
+        if (mixWords is { } kept && ReferenceEquals(kept.Names, Materials) && SameMix(kept.Mix)) return kept.Text;
+        string text = string.Join(" · ", mix.OrderBy(x => x.Key).Select(x =>
+            $"{Materials.Of(x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}"));
+        mixWords = (Materials, new(mix), text);
+        return text;
+    }
+    private bool SameMix(Dictionary<byte, int> other)
+    {
+        if (other.Count != mix.Count) return false;
+        foreach (var (m, weight) in mix) if (!other.TryGetValue(m, out int had) || had != weight) return false;
+        return true;
+    }
+    private (MaterialPicker Names, Dictionary<byte, int> Mix, string Text)? mixWords;
+
     // ---- drafts ----
 
     internal PanelDraft DraftFor(JobVariant v) { lock (gate) return MakeDraft(v); }
@@ -443,6 +469,14 @@ public sealed partial class ShaperPanel
     /// <summary>The draft for a bare operation name ("replace", "brush"): its first variant in the ring.</summary>
     private PanelDraft BuildDraft(string op) => MakeDraft(ShaperJobs.Ring.SelectMany(j => j.Variants).FirstOrDefault(v => v.Op == op)
         ?? new JobVariant(op, "", op, JobKind.Area, "more") { Text = PlainOperation(op) });
+
+    /// <summary>The strength <paramref name="v"/> is sent with: a brush may be turned down to 0 %, but Smooth area and Level area
+    /// (whose slider starts at 1 %) are refused at 0, so a brush's 0 counts as 1 % there.</summary>
+    private int StrengthFor(JobVariant v) => v.Op is "smooth" or "flatten" ? Math.Max(1, strength) : strength;
+
+    /// <summary>The radius <paramref name="v"/> is sent with: a brush goes down to 0 (one cell), a shape is at least 1, as its
+    /// slider and its ghost say.</summary>
+    private int RadiusFor(JobVariant v) => IsShape(v) ? Math.Max(1, radius) : radius;
 
     private PanelDraft MakeDraft(JobVariant v)
     {
@@ -460,8 +494,8 @@ public sealed partial class ShaperPanel
         var p = new Dictionary<string, string>
         {
             [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),
-            [ShaperToolIds.Radius] = N(radius), [ShaperToolIds.Size] = N(radius), [ShaperToolIds.Height] = N(height),
-            [ShaperToolIds.Thickness] = N(thickness), [ShaperToolIds.Strength] = (strength / 100d).ToString("R", CultureInfo.InvariantCulture),
+            [ShaperToolIds.Radius] = N(RadiusFor(v)), [ShaperToolIds.Size] = N(RadiusFor(v)), [ShaperToolIds.Height] = N(height),
+            [ShaperToolIds.Thickness] = N(thickness), [ShaperToolIds.Strength] = (StrengthFor(v) / 100d).ToString("R", CultureInfo.InvariantCulture),
             [ShaperToolIds.Count] = N(repeats), [ShaperToolIds.Cells] = N(amount), [ShaperToolIds.Direction] = Direction(false),
             [ShaperToolIds.Merge] = merge ? "1" : "0", [ShaperToolIds.Air] = includeAir ? "1" : "0", [ShaperToolIds.Props] = includeProps ? "1" : "0",
         };

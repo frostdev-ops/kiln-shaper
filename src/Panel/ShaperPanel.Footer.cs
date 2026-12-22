@@ -62,7 +62,7 @@ public sealed partial class ShaperPanel
     /// <summary>The footer's layout this frame, for a card <paramref name="width"/> pixels wide: the last one while nothing it
     /// depends on changed.</summary>
     internal CardFooterLayout FooterLayout(float width, float scale, float fontSize, float textScale, bool compact, IFooterMeasure measure,
-        float kilnTextScale = 1)
+        float kilnTextScale = 1, float room = 0)
     {
         lock (gate)
         {
@@ -78,7 +78,7 @@ public sealed partial class ShaperPanel
             var input = new FooterInput(width, scale, compact, active, footerApply, footerApplyShort,
                 active ? null : footerEsc, active ? null : footerEscShort, active ? null : footerUndo, Message, active ? null : hoverHint,
                 CardFooterLayout.TextSizeFor(compact, scale, textScale), fontSize, active ? MeterPixels(scale, fontSize) : 0, footerWords,
-                kilnTextScale, measure.ButtonHeight(false));
+                kilnTextScale, measure.ButtonHeight(false), room, textScale);
             if (footerLayout is null || footerLayout.Input != input) footerLayout = CardFooterLayout.Build(input, measure);
             return footerLayout;
         }
@@ -182,12 +182,8 @@ public sealed partial class ShaperPanel
     {
         string shown = hint ?? Message ?? "";
         var c = ui.Cursor;
-        float x = c.ScreenX, y = c.ScreenY, wrap = foot.Wrap, size = foot.Input.TextSize, block = foot.LineHeight;
-        if (squeezed)
-        {
-            wrap = Math.Max(1, Math.Min(wrap, c.AvailWidth - k.U(2)));
-            if (shown.Length > 0) block = Math.Max(block, ui.MeasureText(shown, size, wrap).Height);
-        }
+        float x = c.ScreenX, y = c.ScreenY, size = foot.TextSize;
+        var (wrap, block) = squeezed ? foot.SqueezedLine(shown, c.AvailWidth, footerMeasure.For(ui, k)) : (foot.Wrap, foot.LineHeight);
         var ink = foot.Input.Compact && hint is null ? k.TokenColor(UiToken.Sub) : k.TokenColor(UiToken.Ink);
         foreach (var layer in footerText.Sample(shown, now))
         {
