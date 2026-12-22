@@ -321,8 +321,9 @@ paints outside Shaper mode too.
 **Several brushes.** There are up to eight: **Shaper Brush**, **Shaper Brush 2** and so on, each with its own colour and
 its own tool, size, strength, edge, material and mask. Put them side by side on the hotbar, say one that digs only one
 material and one that smooths. To get another, type `//brush new` with what it should do (`//brush new dig 2 mask=stone`),
-or hold something else and use the card's button. Holding a brush, `//brush` and **Set up Shaper Brush 2 like this** on
-the card change that one. The setup is yours, so a brush you give away works with the other player's own setup.
+or hold the Shaper Wand and use the card's button. Holding a brush, `//brush` and **Set up Shaper Brush 2 like this** on
+the card change that one. The setup is yours, so a brush you give away works with the other player's own setup. The server and your game both need a Kiln Shaper that has
+them: with an older one on either side, only the first **Shaper Brush** works.
 
 - **Smooth** moves ground from bumps into the dips beside them, so let the brush cover the low spot too. Level ground
   stays as it is. For a flat cut, use **Level**.

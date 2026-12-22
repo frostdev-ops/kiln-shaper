@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Up to eight Shaper Brushes: Shaper Brush, Shaper Brush 2 and so on. Each keeps its own tool, size, strength and material, so you can have them side by side on your hotbar. `//brush new` gets you another, and so does the card's button when you hold no brush. Server and games have to be updated together.
+- Up to eight Shaper Brushes: Shaper Brush, Shaper Brush 2 and so on. Each keeps its own tool, size, strength and material, so you can have them side by side on your hotbar. `//brush new` gets you another, and so does the card's button while you hold the Shaper Wand. For Shaper Brush 2 to 8, the server and your game both need this version. With an older one on either side you can still join, and only the first Shaper Brush works.
 - A brush's circle lies on the ground itself, over every bump, edge and wall, where it was a flat circle before. This needs Kiln 0.2.0-dev.33.27 or newer in your game and one of the game's upscalers (DLSS, FSR, ...) on. Without them you see the flat, tilted circle of 1.8.1.
 
 ## 1.8.1 — Brushes lie on slopes and walls
