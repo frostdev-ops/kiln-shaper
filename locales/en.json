@@ -536,6 +536,8 @@
       "level_note": "Levels to the height of the area's first corner.",
       "brush_item": "Get it as a Shaper Brush",
       "brush_item_hint": "Puts a Shaper Brush set up like this in your bag. It works outside Shaper mode too.",
+      // the same button where "Get it as a Shaper Brush" has no room (big text)
+      "brush_item_short": "Get this brush",
       // {0} the brush in the hand (ops.items.shaper_brush.*)
       "brush_set_up": "Set up {0} like this",
       "brush_set_up_hint": "Hold the Shaper Wand instead to get another brush.",

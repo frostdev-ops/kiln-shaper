@@ -207,7 +207,7 @@ public sealed class BrushClientTests
         int shown = can == ServerCan.None ? 0 : inHand;
         Assert.Equal(label, panel.BrushItemButton(shown).Label);
         var brief = panel.BrushItemButton(shown, brief: true);
-        Assert.Equal(shown == 0 ? label : "Set up this brush", brief.Label);
+        Assert.Equal(shown == 0 ? "Get this brush" : "Set up this brush", brief.Label);
         if (shown == 2) Assert.StartsWith("This is Shaper Brush 2.", brief.Hint);
         panel.GiveBrushItem();
         panel.Tick();

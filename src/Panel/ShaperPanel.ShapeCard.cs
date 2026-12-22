@@ -140,13 +140,13 @@ public sealed partial class ShaperPanel
     private (int Number, int Words, string Label, string Hint) brushButton = (-1, -1, "", ""), brushButtonShort = (-1, -1, "", "");
 
     /// <summary>The card's button for the item, and what it does, with <paramref name="inHand"/> in the player's hand.
-    /// <paramref name="brief"/>: where the brush's name has no room (<see cref="BrushButtonIsBrief"/>); the hint then names it.</summary>
+    /// <paramref name="brief"/>: where the whole label has no room (<see cref="BrushButtonIsBrief"/>); the hint then names the brush.</summary>
     internal (string Label, string Hint) BrushItemButton(int inHand, bool brief = false)
     {
-        brief &= inHand > 0;
         ref var kept = ref brief ? ref brushButtonShort : ref brushButton;
         if (kept.Number != inHand || kept.Words != footerWords)
-            kept = inHand <= 0 ? (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_item"), ShaperLocale.Get("panel.ground.brush_item_hint"))
+            kept = inHand <= 0 ? (inHand, footerWords, brief ? ShaperLocale.Get("panel.ground.brush_item_short") : ShaperLocale.Get("panel.ground.brush_item"),
+                    ShaperLocale.Get("panel.ground.brush_item_hint"))
                 : brief ? (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_set_up_short"), ShaperLocale.Get("panel.ground.brush_set_up_short_hint", Tools.ShaperBrushItem.Name(inHand)))
                 : (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_set_up", Tools.ShaperBrushItem.Name(inHand)), ShaperLocale.Get("panel.ground.brush_set_up_hint"));
         return (kept.Label, kept.Hint);

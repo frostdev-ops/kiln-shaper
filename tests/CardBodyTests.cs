@@ -65,17 +65,18 @@ public sealed class CardBodyTests
     [InlineData("ko", 1f)]
     [InlineData("ko", 1.2f)]
     [InlineData("ko", 1.4f)]
-    public void The_brush_s_set_up_button_leaves_room_for_More_options_and_how_many_are_on(string language, float text)
+    public void The_brush_s_button_leaves_room_for_More_options_and_how_many_are_on(string language, float text)
     {
         string more = ShaperLocale.In(language, "panel.options.more");
-        for (int n = 1; n <= KilnShaper.Tools.ShaperBrushItem.Count; n++)
+        for (int n = 0; n <= KilnShaper.Tools.ShaperBrushItem.Count; n++) // 0: no brush in the hand, the button gets one
             foreach (int on in new[] { 0, 6 })
             {
-                string set = ShaperLocale.In(language, "panel.ground.brush_set_up", KilnShaper.Tools.ShaperBrushItem.NameIn(language, n));
+                string set = n == 0 ? ShaperLocale.In(language, "panel.ground.brush_item")
+                    : ShaperLocale.In(language, "panel.ground.brush_set_up", KilnShaper.Tools.ShaperBrushItem.NameIn(language, n));
                 float count = on == 0 ? 0 : Wide(ShaperLocale.In(language, "panel.options.on_count", on), CardBody.Text * text);
                 bool brief = ShaperPanel.BrushButtonIsBrief(Wide(set, CardBody.ButtonText * text), Wide(more, CardBody.ButtonText * text), count, Room);
-                if (text == 1) Assert.False(brief, set); // the brush's name shows at the usual text size
-                if (brief) set = ShaperLocale.In(language, "panel.ground.brush_set_up_short");
+                if (text == 1) Assert.False(brief, set); // the whole label shows at the usual text size
+                if (brief) set = ShaperLocale.In(language, n == 0 ? "panel.ground.brush_item_short" : "panel.ground.brush_set_up_short");
                 var row = Buttons(null, text, set, more);
                 Assert.Equal((1, 1f), (row.Lines, row.Words)); // one row, the words at their full size
                 float end = row.X[^1] + row.Width[^1] + (on == 0 ? 0 : 2 * CardBody.Gap + count);

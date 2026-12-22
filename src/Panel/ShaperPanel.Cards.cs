@@ -263,10 +263,10 @@ public sealed partial class ShaperPanel
             inHand = BrushOnButton;
             var (label, hint) = BrushItemButton(inHand);
             float words = Sz(k, CardBody.ButtonText);
-            bool brief = inHand > 0 && BrushButtonIsBrief(WordsWidth(k, label, GameTextStyle.UiButton, words), WordsWidth(k, more.Label, GameTextStyle.UiButton, words),
+            bool brief = BrushButtonIsBrief(WordsWidth(k, label, GameTextStyle.UiButton, words), WordsWidth(k, more.Label, GameTextStyle.UiButton, words),
                 on.Count > 0 ? WordsWidth(k, on.Number, GameTextStyle.UiControl, size) : 0, c.AvailWidth / k.Scale);
             if (brief) (label, hint) = BrushItemButton(inHand, brief: true);
-            hit = ButtonRow(ui, k, "more.brush", [new(ChipLabel(label, "brush.item"), Hint: hint), more], version: brief ? -inHand : inHand);
+            hit = ButtonRow(ui, k, "more.brush", [new(ChipLabel(label, "brush.item"), Hint: hint), more], version: brief ? -1 - inHand : inHand);
         }
         else hit = ButtonRow(ui, k, "more", [more]);
 

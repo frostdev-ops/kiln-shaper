@@ -453,6 +453,7 @@
       "level_note": "영역의 첫 모서리 높이에 맞춥니다.",
       "brush_item": "셰이퍼 브러시로 받기",
       "brush_item_hint": "이 설정의 셰이퍼 브러시를 가방에 넣습니다. 셰이퍼 모드 밖에서도 쓸 수 있습니다.",
+      "brush_item_short": "브러시 받기",
       "brush_set_up": "이 설정을 {0}에 적용",
       "brush_set_up_hint": "다른 브러시를 받으려면 셰이퍼 지팡이를 드세요.",
       "brush_set_up_short": "이 브러시에 적용",
