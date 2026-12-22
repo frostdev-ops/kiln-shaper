@@ -2,6 +2,7 @@ using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using KilnShaper.Server;
 using KilnShaper.Tests.Fakes;
 using Xunit;
@@ -19,12 +20,13 @@ public sealed class KernelTests
     private readonly FakeReplies replies = new();
     private readonly OperationRegistry registry = new();
     private readonly ShaperServerSettings settings = new();
+    private readonly FakeGuard guard = new();
     private readonly RequestPipeline pipe;
     private uint nextId = 1;
 
     public KernelTests()
     {
-        var services = new ShaperServices(world, new FakeGuard(), new FakeLocator(), () => settings, registry);
+        var services = new ShaperServices(world, guard, new FakeLocator(), () => settings, registry);
         registry.Discover(services);
         ShaperStubs.RegisterMissing(registry);
         pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), replies);
@@ -448,6 +450,53 @@ public sealed class KernelTests
         PreviewMatchesApply(await PreviewThenApply("ellipsoid", 3, $"{Plank}", "radius=2", "height=9"));
     }
 
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2 + 1)] // an even thickness reaches as far as the odd one above it, thinner at its corners
+    [InlineData(5, 5)]
+    public async Task A_level_thick_line_is_as_thick_as_asked(int thickness, int across)
+    {
+        // UXB-1: both corners in one row.
+        await Select(40, 20, 40, 60, 20, 40);
+        var r = await PreviewThenApply("line", 1, $"{Plank}", $"thickness={thickness}");
+        PreviewMatchesApply(r);
+        var middle = r.Applied.Keys.Where(c => c.X == 50).ToArray();
+        Assert.Equal((across, across), (middle.Max(c => c.Y) - middle.Min(c => c.Y) + 1, middle.Max(c => c.Z) - middle.Min(c => c.Z) + 1));
+        Assert.Equal((20, 40), ((middle.Max(c => c.Y) + middle.Min(c => c.Y)) / 2, (middle.Max(c => c.Z) + middle.Min(c => c.Z)) / 2));
+    }
+
+    [Fact]
+    public async Task A_thick_line_is_checked_over_everything_it_reaches()
+    {
+        settings.Find("builder")!.MaxSelectionCells = 100;
+        async Task<OperationOutcome> Line(EntityId who, params string[] words)
+        {
+            var p = KilnShaper.CommandLine.ShaperCommandLine.Parse([$"{Plank}", .. words], "line", false, out _)!;
+            foreach (var (op, at) in new[] { ("pos1", "40,20,40"), ("pos2", "60,20,40") })
+                Assert.True((await pipe.Submit(new ShaperCaller(who, "p"), new ShaperRequest(nextId++, op, null, new ShaperArgs().Set("pos", at), RequestFlags.None))).Ok);
+            return await pipe.Submit(new ShaperCaller(who, "p"), new ShaperRequest(nextId++, p.Op, null, p.Args, RequestFlags.Preview));
+        }
+        // The group's size limit counts the line's own area (21 cells marked, 25 x 5 x 5 changed at most).
+        Assert.True((await Line(Ada)).Ok);
+        Assert.Equal(RefusalCode.TooLarge, (await Line(Ada, "thickness=5")).Code);
+        // An altar well outside the marked row, inside a very thick line.
+        guard.Protected.Add((new CellBox(50, 38, 40, 1, 1, 1), new GuardedObject(new EntityId(99), "Flame Altar", new WorldPosition(25, 19, 20))));
+        Assert.True((await Line(Root, "thickness=5")).Ok);
+        Assert.Equal(RefusalCode.Protected, (await Line(Root, "thickness=41")).Code);
+        // Too thick to count: refused, never a small wrong number the limits let through.
+        Assert.Equal(RefusalCode.BadArguments, (await Line(Root, "thickness=1000000000")).Code);
+    }
+
+    [Fact]
+    public async Task Any_other_marked_shape_still_cuts_a_thick_line()
+    {
+        await Select(40, 20, 40, 60, 40, 60);
+        var ball = SelectionFactory.TryCreate(new SelectionWire(SelectionShape.Ellipsoid, new CellBox(40, 20, 40, 21, 21, 21), 1, []), out _)!;
+        pipe.StateOf(Root).SetSelection(ball);
+        var r = await PreviewThenApply("line", 1, $"{Plank}", "thickness=9");
+        PreviewMatchesApply(r);
+        Assert.All(r.Applied.Keys, c => Assert.True(ball.Contains(c)));
+    }
     [Fact]
     public async Task A_sphere_of_radius_r_is_2r_plus_1_wide_around_the_selection_centre()
     {
