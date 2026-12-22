@@ -402,6 +402,20 @@ public sealed class LineOperation : GenerateOperation
     {
         var given = Given(ctx);
         var ends = given ?? Ends(ctx, b);
+    /// <inheritdoc/>
+    /// <remarks>A line that goes in parts is never planned whole, so its cells are counted for the group's limit before the
+    /// first part is written; any other is counted when it is planned.</remarks>
+    public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
+    {
+        if (ctx.Grant.MaxCells > 0 && Given(ctx) is not null && EffectiveSelection(ctx) is ShapeArea line && SafeCells.Count(line.Bounds) > KernelStream.PartCells(ctx))
+        {
+            long cells = await ctx.OffTick("shaper.line.count", line.Count);
+            if (cells > ctx.Grant.MaxCells)
+                return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "errors.too_many_cells", cells, ctx.Grant.MaxCells));
+        }
+        return await base.RunAsync(ctx);
+    }
+
         if (given is not null || ctx.Selection is CuboidSelection) _ = Around(ends, thickness);
         return Between(ends, thickness);
     }
@@ -413,7 +427,7 @@ public sealed class LineOperation : GenerateOperation
     private static (CellPos A, CellPos Z)? Given(OperationContext ctx) =>
         ctx.Args.GetCell(Ids.Start) is { } a && ctx.Args.GetCell(Ids.End) is { } z ? (a, z) : null;
 
-    // The line's own cells. How many is about its length times its cross-section; the exact number is counted when it is planned.
+    // The line's own cells. How many is about its length times its cross-section; RunAsync counts them.
     // Planning looks through the whole box, so in a group with a size limit a far too big one counts in full.
     private static ShapeArea Along((CellPos A, CellPos Z) ends, int thickness, ShaperGrant grant)
     {

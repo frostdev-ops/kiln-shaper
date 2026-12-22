@@ -380,3 +380,14 @@ public sealed class ArchAndLineTests
         Assert.Equal(RefusalCode.TooLarge, (await f.RunAs(Ada, "line", $"{Brick}", "start=0,20,0", "end=60,80,60")).Code);
     }
 }
+        // One as thick as it is long is far more than its length times its cross-section, and too big to plan in one piece.
+        f.Settings.EditPartCells = 32_768;
+        f.Settings.Find("builder")!.MaxSelectionCells = 24_000;
+        string[] fat = [$"{Brick}", "thickness=25", "start=0,40,0", "end=40,40,0"];
+        f.World.Written.Clear();
+        Assert.Equal(RefusalCode.TooLarge, (await f.RunAs(Ada, "line", fat)).Code);
+        Assert.Empty(f.World.Written);
+        f.Settings.Find("builder")!.MaxSelectionCells = 30_000;
+        Assert.True((await f.RunAs(Ada, "line", fat)).Ok);
+        Assert.InRange(f.World.Written.Count, 24_001, 30_000);
+        f.Settings.Find("builder")!.MaxSelectionCells = 1000;
