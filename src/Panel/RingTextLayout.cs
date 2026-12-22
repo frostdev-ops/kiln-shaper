@@ -265,39 +265,34 @@ internal static class RingTextLayout
     /// <summary>The centre card: <paramref name="caption"/> (drawn in capitals: pass it so), <paramref name="title"/>,
     /// <paramref name="description"/> (a locked tool's reason, when <paramref name="locked"/>), and under them the number key's
     /// cap (<paramref name="key"/>, empty for none) or the padlock.
-    /// <paramref name="shortCaption"/>: a shorter caption saying the same (a group's tools: "AREA" for "GROUND · AREA"), shown
-    /// only where the caption itself doesn't fit the disc.
     /// The description reads whole (HadToRegister, 1.6.1 and 1.7.0), in <see cref="CentreFewLines"/> lines where it can: the
     /// key's cap gives way for that. A longer one takes up to <see cref="CentreLines"/> lines, and the caption gives way last.
     /// Only a text too long for the disc even then is cut with "…".</summary>
     public static CentreLayout Centre(string caption, string title, string description, string key, bool locked,
-        float textScale, Func<string, float, (float Width, float Height)> measure, string? shortCaption = null)
+        float textScale, Func<string, float, (float Width, float Height)> measure)
     {
         float ts = ShaperTextScale.Of(textScale);
         var titles = new List<string[]> { new[] { title } };
         if (RingWords.TwoLines(title, CentreTitleAt(ts), measure) is { } two) titles.Add(two);
-        var captions = caption.Length > 0 && shortCaption is { Length: > 0 } && shortCaption != caption ? new[] { caption, shortCaption } : [caption];
         foreach (int most in new[] { CentreFewLines, CentreLines })
         {
-            // Whole words first: the name on one line, then two; the description in as few lines as it needs (with the short
-            // caption where the caption is what doesn't fit).
-            foreach (var shownCaption in captions)
-                foreach (var t in titles)
-                    for (int lines = 1; lines <= most; lines++)
-                        if (TryCentre(shownCaption, t, description, lines, key, locked, ts, 1, measure, cut: false) is { } fit) return fit;
+            // Whole words first: the name on one line, then two; the description in as few lines as it needs.
+            foreach (var t in titles)
+                for (int lines = 1; lines <= most; lines++)
+                    if (TryCentre(caption, t, description, lines, key, locked, ts, 1, measure, cut: false) is { } fit) return fit;
             // The description still whole: the key's cap gives way, and for a long one the caption as well.
             if (description.Trim().Length > 0)
-                foreach (var shownCaption in most == CentreLines && caption.Length > 0 ? captions.Append("") : captions)
+                foreach (string shownCaption in most == CentreLines && caption.Length > 0 ? new[] { caption, "" } : [caption])
                     foreach (var t in titles)
                         for (int lines = 1; lines <= most; lines++)
                             if (TryCentre(shownCaption, t, description, lines, "", locked, ts, 1, measure, cut: false) is { } fit)
                                 return shownCaption.Length < caption.Length ? fit with { Shortened = true } : fit;
         }
-        // Then the most description lines that fit, cut with "…", then no description, then the short caption, then no
-        // caption. The name and the caption are never cut (the name is where a slice's or tile's cut name shows whole); only a
-        // name too long for the disc on two lines shrinks the centre.
+        // Then the most description lines that fit, cut with "…", then no description, then no caption. The name and the caption
+        // are never cut (the name is where a slice's or tile's cut name shows whole); only a name too long for the disc on two
+        // lines shrinks the centre.
         for (float scale = 1; scale > .05f; scale -= .05f)
-            foreach (var shownCaption in caption.Length > 0 ? captions.Append("") : [""])
+            foreach (string shownCaption in caption.Length > 0 ? new[] { caption, "" } : [""])
                 for (int lines = CentreLines; lines >= 0; lines--)
                     foreach (var t in titles)
                         if (TryCentre(shownCaption, t, description, lines, key, locked, ts, scale, measure, cut: true) is { } fit)

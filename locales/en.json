@@ -835,8 +835,6 @@
       "group_tools": "{0} tools",
       // the tile that leads from an open group back to the section's groups
       "back": "Back",
-      // the ring's centre caption over a tool inside a group: {0} the section, {1} the group ("Ground · Area")
-      "in_group": "{0} · {1}",
       // the ring's middle over MARK AREA's tiles, above the shape's name
       "area_shape": "Area shape",
       "mark_area": "Choose the shape your two clicks mark.",
@@ -1150,10 +1148,10 @@
         "clear": "Fill & clear",
         "walls": "Walls & floors"
       },
-      // the ring's centre under each group: its tools are separate ones, for the whole area or only part of it
+      // the ring's middle over each group: what it is for, two lines at most at Text size 140 % (its tools do one of these each)
       "group_summaries": {
-        "clear": "Separate tools: whole area",
-        "walls": "Separate tools: only part"
+        "clear": "Fill, empty or recolour an area.",
+        "walls": "Fill only its sides, floor or edges."
       },
       "variants": {
         "set": "Fill",
@@ -1180,10 +1178,10 @@
         "solids": "Solids",
         "rooms": "Rooms"
       },
-      // the ring's centre over each group and its tools
+      // the ring's middle over each group
       "group_summaries": {
-        "solids": "Place a solid shape where you aim.",
-        "rooms": "Place a room where you aim."
+        "solids": "Place a ball, ramp or arch.",
+        "rooms": "Place walls, floors or blocks."
       },
       "variants": {
         // the Shapes tiles
@@ -1212,10 +1210,10 @@
         "brushes": "Brushes",
         "area": "Area"
       },
-      // the ring's centre over each group and its tools: the brushes work where you aim, the area tools on the whole marked area
+      // the ring's middle over each group: the brushes work where you aim, the area tools on the whole marked area
       "group_summaries": {
-        "brushes": "Shape the ground where you aim.",
-        "area": "Change the ground in the whole marked area."
+        "brushes": "Shape or paint where you aim.",
+        "area": "Change the whole marked area."
       },
       // the whole-area tools' names inside the Area group, which already says the kind
       "in_group": {

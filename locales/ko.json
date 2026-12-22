@@ -697,7 +697,6 @@
       "ready": "준비됨",
       "group_tools": "도구 {0}개",
       "back": "뒤로",
-      "in_group": "{0} · {1}",
       "area_shape": "영역 모양",
       "mark_area": "클릭 두 번으로 표시할 모양을 고르세요.",
       "does": {
@@ -964,12 +963,12 @@
       "name": "채우기·바꾸기",
       "summary": "채우기, 바꾸기, 비우기.",
       "groups": {
-        "clear": "채우기·지우기",
+        "clear": "채우기·비우기",
         "walls": "벽·바닥"
       },
       "group_summaries": {
-        "clear": "영역 전체용 개별 도구",
-        "walls": "영역 일부용 개별 도구"
+        "clear": "영역을 채우거나 비우거나 칠합니다.",
+        "walls": "옆면, 바닥, 모서리만 채웁니다."
       },
       "variants": {
         "set": "채우기",
@@ -990,14 +989,14 @@
     },
     "shapes": {
       "name": "도형",
-      "summary": "조준한 곳에 공, 원기둥, 아치, 방을 배치합니다.",
+      "summary": "조준한 곳에 구, 원기둥, 아치, 방을 놓습니다.",
       "groups": {
         "solids": "입체",
         "rooms": "방"
       },
       "group_summaries": {
-        "solids": "조준한 곳에 입체 도형을 배치합니다.",
-        "rooms": "조준한 곳에 방을 배치합니다."
+        "solids": "구, 경사면, 아치를 놓습니다.",
+        "rooms": "벽, 바닥, 블록을 놓습니다."
       },
       "variants": {
         "sphere": "구",
@@ -1025,8 +1024,8 @@
         "area": "영역"
       },
       "group_summaries": {
-        "brushes": "조준한 곳의 땅 모양을 바꿉니다.",
-        "area": "표시한 전체 영역의 땅 모양을 바꿉니다."
+        "brushes": "조준한 곳을 바꾸거나 칠합니다.",
+        "area": "표시한 영역 전체를 바꿉니다."
       },
       "in_group": {
         "area_smooth": "다듬기",
