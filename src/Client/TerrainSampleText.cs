@@ -66,9 +66,6 @@ internal static class TerrainSampleText
     public static string BannerFor(string tool, string name) =>
         Text(ShaperLocale.Get("sample.banner_for", tool, name), "sample.banner_for", "{0} · {1}", tool, name);
 
-    public static string PanelHintTool(string key) =>
-        Text(ShaperLocale.Get("sample.panel_hint_tool", key), "sample.panel_hint_tool", "{0}: take the material you aim at.", key);
-
     /// <summary>level-grass: a sample switched the tool to Paint. <paramref name="backKey"/> is the back key's cap ("Esc"; null
     /// or empty: unbound), <paramref name="from"/> the tool before the sample.</summary>
     public static string Switched(string name, string? backKey, string from) => string.IsNullOrWhiteSpace(backKey)
@@ -87,9 +84,6 @@ internal static class TerrainSampleText
 
     public static string ReplaceMix(string name) =>
         Text(ShaperLocale.Get("sample.replace_mix", name), "sample.replace_mix", "Replace mix with {0}", name);
-
-    public static string PanelHint(string key) =>
-        Text(ShaperLocale.Get("sample.panel_hint", key), "sample.panel_hint", "{0}: sample terrain material into Paint.", key);
 
     private static string Text(string localized, string key, string fallback, params object?[] args) =>
         localized == key ? (args.Length == 0 ? fallback : JsonLocale.Fill(fallback, args)) : localized;

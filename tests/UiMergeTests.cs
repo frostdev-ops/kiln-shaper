@@ -33,15 +33,16 @@ public sealed class UiMergeTests
     [Fact]
     public void History_does_not_call_applied_edits_kept_areas()
     {
-        Assert.Contains("Badge = h.Undone ? ShaperLocale.Get(\"panel.history.undone\") : ShaperLocale.Get(\"panel.history.applied\")", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        // a row says how long ago the change was, and "Undone" once it was taken back
+        Assert.Contains("ShaperLocale.Get(\"panel.history.undone\")", Source("src/Panel/ShaperPanel.HistoryCard.cs"));
+        Assert.DoesNotContain("Kept", Source("src/Panel/ShaperPanel.HistoryCard.cs"));
         Assert.Equal("Undone", ShaperLocale.Get("panel.history.undone"));
-        Assert.Equal("Applied", ShaperLocale.Get("panel.history.applied"));
     }
 
     [Fact]
     public void All_sides_explains_why_moving_the_area_is_unavailable()
     {
-        Assert.Contains("ShaperLocale.Get(\"panel.area.all_sides_note\")", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        Assert.Contains("ShaperLocale.Get(\"panel.area.all_sides_note\")", Source("src/Panel/ShaperPanel.AreaCard.cs"));
         Assert.Equal("Choose one side to move the area. All sides only grows or shrinks it.", ShaperLocale.Get("panel.area.all_sides_note"));
     }
 
@@ -152,7 +153,7 @@ public sealed class UiMergeTests
         int[] order = [.. new[] { "\"tuning.tier\"", "\"tuning.field\"", "\"tuning.value\"", "\"tuning.preview_value\"", "\"tuning.keys\"" }.Select(part => tuning.IndexOf(part, StringComparison.Ordinal))];
         Assert.DoesNotContain(-1, order);
         Assert.Equal(order.Order(), order);
-        Assert.Contains("ShaperLocale.Get(\"panel.area.pages.resize\")", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        Assert.Contains("ShaperLocale.Get(\"panel.area.pages.resize\")", Source("src/Panel/ShaperPanel.AreaCard.cs"));
         Assert.Equal("Resize or move", ShaperLocale.Get("panel.area.pages.resize"));
     }
 

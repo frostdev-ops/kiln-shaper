@@ -381,7 +381,7 @@ public sealed partial class ShaperPanel
 
     /// <summary>Whether a material tile fills "Change" (Swap material only). The rule is the middle click's, "Change" first, then
     /// "Into", so the lit slot is also the one a middle click fills.</summary>
-    private bool SideFillsChange => sideTool.Replace && sideSeenVariant is { } swap && ChangeComesNext(swap);
+    private bool SideFillsChange => sideTool.Replace && sideSeenVariant is { } swap && !ChangeFilled(swap);
     /// <summary>What the panel's material part shows (tests): the lit slot, both slots' names, and a mix's tiles with their shares.</summary>
     internal (bool FillsChange, string Change, string Into, string[] Mix) SideMaterialState
     { get { lock (gate) return (SideFillsChange, sideChange.Name, sideInto.Name, sideMixParts.Select((parts, i) => sideMaterials[i].Name + " " + parts).ToArray()); } }

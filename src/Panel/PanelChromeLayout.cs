@@ -5,10 +5,14 @@ namespace KilnShaper.Panel;
 internal static class PanelChromeLayout
 {
     /// <summary>The gap between the card and the material picker, and the least margin to the screen's edge, in pixels.</summary>
-    private const float Gap = 24;
+    internal const float Gap = 24;
 
     /// <summary>The card's margin to the screen's edge in UI units, where the screen has room for it.</summary>
     internal const float SideMargin = 96;
+
+    /// <summary>How far Kiln's status box at the top right reaches from the screen's edge, with a gap, in HUD units (its lower end:
+    /// <see cref="ShaperPanel.TopRightHudBottom"/>).</summary>
+    internal const float StatusBox = 272 + 8;
 
     /// <summary>The card and the material picker in their own place: at the side across from the side panel
     /// (<paramref name="dock"/>: the panel's edge), so the change in the middle of the screen stays in view, tops lined up, the
@@ -29,6 +33,9 @@ internal static class PanelChromeLayout
         float margin = Math.Min(SideMargin * u, width / 2 - Gap - cw);
         if (flyout) margin = Math.Min(margin, width - Gap - cw - Gap - fw);
         margin = Math.Clamp(margin, Math.Min(Gap, Math.Max(0, (width - cw) / 2)), Math.Max(Gap, SideMargin * u));
+        // On the right it stands beside Kiln's status box, where that leaves the crosshair (and the picker) their room.
+        float clear = StatusBox * new ShaperUiLayout(width, height, scale).HudUnit;
+        if (dock == SideDock.Left && clear <= width / 2 - Gap - cw && (!flyout || clear <= width - Gap - cw - Gap - fw)) margin = Math.Max(margin, clear);
         ShaperRect Place(float fromEdge, float w, float h) => new(dock == SideDock.Right ? fromEdge : width - fromEdge - w, top, w, h);
         var card = Place(margin, cw, Math.Min(cardHeight * u, maxHeight));
         return (card, flyout ? Place(margin + cw + Gap, fw, Math.Min(520 * u, maxHeight)) : default);

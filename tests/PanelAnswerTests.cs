@@ -395,14 +395,18 @@ public sealed class PanelAnswerTests
         Assert.Equal(2, p.History.Entries.Count(e => e.Undone));
     }
 
-    [Fact] public void Refresh_says_its_summary_even_while_a_quiet_reading_is_on_its_way()
+    [Fact] public void The_History_card_says_why_it_cannot_read_the_list_and_leaves_its_summary_to_the_list()
     {
         var (session, panel, _) = Rig();
         using var p = panel;
         Assert.True(p.Choose("history", "history.undo"));    // reads the list without a word
         p.OpenJob("history"); p.Tick();
+        string before = p.Message;
         session.AnswerAs(session.Sent.Last(s => s.Op == "history").Id, "history", 0, "You can undo 3 changes."); p.Tick();
-        Assert.Equal("You can undo 3 changes.", p.Message);
+        Assert.Equal(before, p.Message);                     // the rows say it, and the card says once that a restart empties them
+        p.OpenJob("fill"); p.OpenJob("history"); p.Tick();
+        session.Refuse(session.Sent.Last(s => s.Op == "history").Id, RefusalCode.WorldRefused, "The list can't be read now."); p.Tick();
+        Assert.Equal("The list can't be read now.", p.Message);
     }
 
     // ---- another server ----

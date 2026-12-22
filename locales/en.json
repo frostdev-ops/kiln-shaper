@@ -132,6 +132,7 @@
       "raise": "Raise it",
       "lower": "Lower it",
       "cut": "Cut it",
+      "copy": "Copy it",
       "stack": "Repeat it",
       "move": "Move it",
       "undo": "Undo it",
@@ -250,6 +251,7 @@
     }
   },
   "panel": {
+    "tool_locked": "{0} (locked)",
     // the mode key's name in the game's key bindings
     "mode_key": "Shaper mode: select and shape the world",
     // a button that asks the server again
@@ -311,17 +313,6 @@
       "plan_note": "An overhead camera: aim and click with the mouse instead of the crosshair. The card closes while you use it."
     },
     "feel": {
-      // the card's status chip, beside what Enter will do
-      "status": {
-        "needs": "Not ready yet",
-        "building": "Building preview",
-        // {0} the key that makes the change (Enter)
-        "ready": "{0} to place",
-        // {0} how much is done (45%)
-        "applying": "Placing · {0}",
-        "done": "Done",
-        "refused": "Turned down"
-      },
       // why the button that makes the change can't be clicked yet (shown when it is hovered)
       "why": {
         "building": "The preview is still building.",
@@ -333,7 +324,7 @@
         "recent": "Use {0} again",
         "pick_material": "Opens the material picker.",
         "pick_from": "Pick what to change: opens the picker.",
-        "undo": "Preview undoing your last change."
+        "undo": "Takes your last change back at once."
       }
     },
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
@@ -406,23 +397,34 @@
       }
     },
     "context": {
-      // {0} {1} {2} the marked area's size in cells, {3} panel.context.metres or nothing
-      "area": "Area {0} × {1} × {2} cells{3}",
-      "metres": " · {0:0.#} × {1:0.#} × {2:0.#} m",
+      "cells": "{0} × {1} × {2} cells",
+      "metres": "· {0:0.#} × {1:0.#} × {2:0.#} m",
       // clears the marked area
-      "clear": "Clear",
-      "no_area": "No area marked yet: left click one corner, right click the opposite corner.",
-      // after what Enter will do
-      "preview_ready": "  ◆ Preview ready",
-      "preview_building": "  · Building the preview…"
+      "clear": "Unmark",
+      "no_area": "No area marked yet: left click one corner, right click the opposite corner."
+    },
+    "row": {
+      "area": "Area",
+      "size": "Size",
+      "height": "Height",
+      "width": "Width",
+      "depth": "Depth",
+      "strength": "Strength",
+      "thickness": "Thickness",
+      "wall": "Wall",
+      "brush": "Brush",
+      "edge": "Edge",
+      "distance": "Distance",
+      "metres": "{0:0.#} m"
     },
     "material": {
       // the material slots: Replace changes one material into another
-      "change_into": "Change → Into",
       "heading": "Material",
       "change": "Change",
       "into": "Into",
       "pick_one": "Pick one",
+      "grounds_own": "The ground's own material",
+      "all": "All",
       // {0} the mixed materials, "Stone ×2 · Clay ×1"
       "mix": "Mix: {0}",
       "unnamed": "Material",
@@ -439,9 +441,12 @@
       "mask_blocks": "Blocks only",
       "temporary_note": "Your changes are temporary: they go at the next restart (Settings).",
       "temporary_once": "Temporary: this change goes at the next restart",
-      "include_protected": "Include protected objects in this change",
+      "include_protected": "Include protected objects and zones",
       // under that switch: it is for one change only
-      "include_protected_once": "Turns off after each change."
+      "include_protected_once": "Turns off after each change.",
+      // admins, where a preview leaves chests alone: a switch for this one change. {0} how many; some of them can't be looked into, so not all are sure to hold items
+      "also_chests": "Also take chests that may hold items ({0})",
+      "also_chests_note": "For this one change. Protected objects and zones in the area go along too."
     },
     "footer": {
       "cancel": "Cancel",
@@ -450,19 +455,27 @@
       // the card's footer buttons; G, Enter and Esc are key caps
       // {0} the word for making it (hand.make.*), {1} the key
       "make": "{0} · {1}",
+      "ready_both": "{0} and {1}",
+      "ready": "{0}. Nothing is made yet.",
+      // after "784 cells. Nothing is made yet.": chests the change leaves alone; {0} how many
+      "chests_stay_one": "{0:N0} chest that may hold items stays.",
+      "chests_stay_other": "{0:N0} chests that may hold items stay.",
+      // the same for players without the admins' switch: what they can do
+      "chests_empty_one": "{0:N0} chest that may hold items stays. Empty it first to take it along.",
+      "chests_empty_other": "{0:N0} chests that may hold items stay. Empty them first to take them along.",
       "world_short": "World · {0}",
-      "world": "Back to world · {0}",
+      "world": "Back to the world · {0}",
       "undo": "Undo",
       "esc": {
         // the footer's Esc button: what the next Esc does (Esc is the key cap)
-        "close_picker": "{0} · Close picker",
+        "close_picker": "Close picker · {0}",
         // with a group of the tool ring open (Shapes → Solids): back to the section's groups
-        "groups": "{0} · Back to groups",
-        "close_tools": "{0} · Close tools",
-        "fewer_options": "{0} · Fewer options",
-        "put_tool_away": "{0} · Put tool away",
-        "drop_preview": "{0} · Drop preview",
-        "close": "{0} · Close"
+        "groups": "Back to groups · {0}",
+        "close_tools": "Close tools · {0}",
+        "fewer_options": "Fewer options · {0}",
+        "put_tool_away": "Put tool away · {0}",
+        "drop_preview": "Drop preview · {0}",
+        "close": "Close · {0}"
       },
       "esc_short": {
         // the same steps where the long words don't fit the footer's one row
@@ -474,20 +487,17 @@
       }
     },
     "direction": {
-      "look": "Side you look at",
+      "left": "Left",
+      "right": "Right",
+      "away": "Away",
+      "towards": "Towards me",
       "up": "Up",
       "down": "Down",
       "all": "All sides"
     },
     "shapes": {
-      "wall_thickness": "Wall thickness in cells",
       "fit_area": "Fit the marked area",
-      "fit_area_note": "The shape fills your marked area. Nothing changes outside it.",
-      "radius": "Size: cells from the middle",
-      "across": "{0} cells across.",
-      "height": "Height in cells",
-      "thickness": "Thickness in cells",
-      "place": "Place it in the world",
+      "arch_open": "Open the wall",
       // the Wedge's card: which side is low
       "wedge_low_side": "Low side",
       "wedge_face_me": "Face me",
@@ -503,40 +513,44 @@
       "wedge_degrees": "{0}°",
       "wedge_free_note": "Free: the back wall is the full height, so a taller or shorter wedge makes the slope steeper or gentler.",
       "wedge_angle_note": "The slope rises at this angle and runs flat to the back once it reaches the top.",
-      // {0} the up/down key with the wheel ("Q + wheel")
-      "wedge_sink_note": "To sink it into the ground, move it down with {0} before you place it.",
-      // {0} the height key (Q)
-      "wedge_wheel": "{0} + wheel",
       // a toast after R turns the aimed Wedge: {0} the side (North)
       "wedge_turned": "Low side: {0}"
     },
     "ground": {
       "brush": "Brush",
       "whole_area": "Whole area",
+      "level_note": "Levels to the height of the area's first corner.",
+      "brush_item": "Get it as a Shaper Brush",
+      "brush_item_hint": "Puts a Shaper Brush set up like this in your bag. It works outside Shaper mode too.",
       "level_row": "Level: cell row from the bottom",
       "move_cells": "Cells to move the ground",
-      "strength": "Strength (%)",
-      "start": "Start shaping",
-      "size": "Brush size in cells",
       "edge": {
-        "none": "Firm edge",
-        "linear": "Fading edge",
-        "smooth": "Soft edge"
-      },
-      "help": "Hold left click to shape. {0}: size · {1}: strength. Each stroke is one undo step."
+        "none": "Firm",
+        "linear": "Fading",
+        "smooth": "Soft"
+      }
     },
     "copy": {
       "heading": "Your copy",
-      "turn": "Turn the clipboard by",
-      "mirror_east_west": "Mirror east–west",
-      "mirror_north_south": "Mirror north–south",
+      "none": "Nothing copied yet. Mark an area and copy it.",
+      "turn_left": "Turn left",
+      "turn_right": "Turn right",
+      "mirror": "Mirror",
+      "with_key": "{0} ({1})",
+      "lands": "When it lands",
+      "fit_ground": "Fit it to the ground",
+      "bring_props": "Bring its objects along",
+      "where_copied": "Back where it was copied",
+      "in_a_row": "{0} in a row, with the original.",
       "upside_down": "Upside down",
-      "merge": "Keep existing blocks",
-      "include_air": "Copy empty space too",
       "include_props": "Copy objects too",
+      "replaces": {
+        "label": "It replaces",
+        "touches": "What it touches",
+        "box": "Its whole box",
+        "nothing": "Nothing"
+      },
       "copies": "Copies",
-      "move_cells": "Move by cells",
-      "place": "Place a copy in the world",
       "copying": "Copying the area. {0} pastes it.",
       // {0} what was copied ("Copied 120 cells and 3 objects."), {1} the paste key
       "done": "{0} {1} pastes it."
@@ -546,14 +560,10 @@
         "mark": "Mark area",
         "resize": "Resize or move"
       },
-      // {0} {1} {2} the size in cells, {3} how many cells it holds
-      "size": "{0} × {1} × {2} cells · {3:N0} cells",
-      "metres": "{0:0.#} × {1:0.#} × {2:0.#} metres",
-      "clear": "Clear the area",
       "centre_here": "Centre where I aim",
       "edge_here": "Edge where I aim",
-      "point_here": "Add a point where I aim",
-      "finish": "Finish the outline",
+      "point_here": "Point where I aim",
+      "finish": "Finish",
       "undo_point": "Remove the last point",
       "corner1": "Corner 1 where I aim",
       "corner2": "Corner 2 where I aim",
@@ -589,19 +599,21 @@
         "outline_note": "{0} removes the last point. It is as tall as the points reach; {1} makes it taller or shorter."
       },
       "resize_heading": "Grow, shrink or move",
-      "cells": "Cells",
       "all_sides_note": "Choose one side to move the area. All sides only grows or shrinks it.",
       "grow": "Grow",
       "shrink": "Shrink",
-      "move": "Move the area"
+      "move": "Move"
     },
     "history": {
-      "intro": "Your changes on this server. The list is emptied when the server restarts.",
-      "undo": "Undo",
+      "intro": "The list is emptied when the server restarts.",
+      "line": "{0} · {1}",
+      "just_now": "just now",
+      "minutes_ago": "{0} min ago",
+      "hours_ago": "{0} h ago",
+      "days_ago": "{0} days ago",
       "redo": "Redo",
       "empty": "Nothing yet. Your changes show here.",
       "undone": "Undone",
-      "applied": "Applied",
       "redo_to_here": "Redo up to here",
       "undo_to_here": "Undo back to here",
       // a change without a name of its own
@@ -770,7 +782,7 @@
       "brush_strength": "Strength",
       "ground_material": "Use the ground's own material",
       // the Wedge's slope while sizing: {0} whole degrees, {1} cells it rises per cell along ("0.5")
-      "slope": "Slope {0}° · rises {1} per block"
+      "slope": "Slope {0}° · rises {1} m per metre"
     },
     "fragments": {
       // Smooth area's repair option
@@ -785,11 +797,6 @@
       "shape_heading": "Shape",
       "round": "Round tube",
       "flat": "Flat road or wall",
-      "width": "Width (cells)",
-      "height": "Height (cells)",
-      "radius": "Radius (cells)",
-      "points_heading": "Points",
-      "no_points": "No points yet. {0} returns to the world so you can draw. A loop needs at least 3 points.",
       "one_more": "Add 1 more point to close a loop.",
       "more": "Add {0} more points to close a loop.",
       "open_loop": "Open the loop",
@@ -800,37 +807,28 @@
       "status": "{0} · {1} · {2:N0} cells",
       "state_loop": "a loop",
       "state_open": "open",
-      "metres_flat": "{0:0.##} m wide and {1:0.##} m tall",
-      "metres_round": "{0:0.##} m across",
-      "path_heading": "Follow-ground path",
       "path_note": "Paints a path along the curve, as wide as the curve. The ground keeps its shape.",
       // the curve only marks where: how to build the road or wall, and a button that opens Fill
       "build_heading": "Build it",
       "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it:",
       "fill_it": "Fill it with a material",
       // admins only: where the switch for Flame Altars and full chests is (panel.options.more, panel.options.include_protected)
-      "protected_note": "Flame Altars and chests with items are left alone. To change them too, open \"More options\" on the Fill card and tick \"Include protected objects in this change\".",
-      "make_path": "Make path along ground"
+      "protected_note": "Flame Altars and chests with items are left alone. To change them too, open \"More options\" on the Fill card and tick \"Include protected objects and zones\".",
+      "make_path": "Make a path"
     },
     "path": {
-      "note": "Paints a path along a curve, as wide as the curve. The ground keeps its shape.",
+      "limit": "Your group can make a path up to {0:0} m long at this size.",
       "edit_curve": "Edit path points",
-      "depth": "Path depth (cells)",
-      "clear_above": "Clear above (cells)"
+      "clear_above": "Clear above"
     },
     "clearcube": {
-      "note": "Point and clear a cube in one step—no corners needed. Click once to preview, click again or press {0} to clear. {1} resizes; Undo takes it back.",
       "preset_small": "Small 4 m",
       "preset_medium": "Medium 8 m",
       "preset_large": "Large 16 m",
       "preset_huge": "Huge 24 m",
-      "size": "Cube edge (cells)",
-      // {0} edge in cells, {1} edge in metres
-      "metres": "{0} × {0} × {0} cells ({1:0.#} m cube)",
       "anchor_bottom": "From aim up",
       "anchor_center": "Centered",
-      "props": "Also clear loose objects",
-      "arm": "Aim & clear"
+      "props": "Also clear loose objects"
     },
     "pick_tool": "Pick a tool",
     "help": {
@@ -1649,7 +1647,7 @@
       "and_more": "{0} and {1} more",
       // {0} what is in the way. Says where the admin's switch is: its words are panel.options.more and
       // panel.options.include_protected
-      "in_the_way_admin": "{0} is protected. To change it, tick \"Include protected objects in this change\" in \"More options\" (turns off after each change).",
+      "in_the_way_admin": "{0} is protected. To change it, tick \"Include protected objects and zones\" in \"More options\" (turns off after each change).",
       // the same for an admin's typed command: -p is the command's word for the switch (players type it as is)
       "in_the_way_admin_typed": "{0} is protected. To change it, add -p to the command.",
       "in_the_way": "{0} is protected and in the way.",
@@ -4042,13 +4040,10 @@
     "into": "Changes {0} into {1}.",
     // {0} the tool, or "Change" or "Into"; {1} the material
     "banner_for": "{0} · {1}",
-    // {0} the sample key; on the card of a tool that has a material
-    "panel_hint_tool": "{0}: take the material you aim at.",
     "banner": "Paint · {0}",
     "mix_kept": "Sampled {0} — active mix kept. Clear the mix to paint with it.",
     "mix_kept_banner": "{0} · mix kept",
     "replace_mix": "Replace mix with {0}",
-    "panel_hint": "{0}: sample terrain material into Paint.",
     // level-grass: a sample switched the tool to Paint. {0} the material, {1} the back key's cap ("Esc"), {2} the tool before
     // the sample ("Raise", "Select")
     "switched": "Now on Paint with {0}. {1}: back to {2}.",

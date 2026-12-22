@@ -36,9 +36,9 @@ public sealed class AimedShapeTests
         panel.SetMaterials([new(9, "Stone Block", "Blocks", new(77), new(1, 2, 3, 4))]);
         panel.SetGrid(.5, default);
         panel.SetMaterial(9);
+        Assert.True(panel.Choose("shapes", variant));
         panel.SideNumber("size", radius);        // the fields the card's sliders set
         panel.SideNumber("level", height);
-        Assert.True(panel.Choose("shapes", variant));
         var tool = panel.ArmedTool!;
         bool line = v.Op == "line";   // its first click says where it starts, its second where it ends
         if (line) tool.Primary(new(new(At.X - 2 * radius, At.Y - height + 1, At.Z - 3), false, KeyMods.None, false));
@@ -144,6 +144,7 @@ public sealed class AimedShapeTests
         Assert.Equal("0", panel.DraftFor(ShaperJobs.ById("ground")!.Variants.First(v => v.Op == "brush")).Parameters!["radius"]);
         foreach (var v in ShaperJobs.ById("shapes")!.Variants) Assert.Equal("1", panel.DraftFor(v).Parameters!["radius"]);
         Assert.True(panel.Choose("shapes", "shapes.sphere"));
+        panel.SideNumber("size", 0);
         panel.ArmedTool!.Primary(new(At, false, KeyMods.None, false));
         var sent = session.Sent.Last(s => s.Op == "sphere");
         Assert.Equal(("1", 3), (sent.Args.GetString("radius"), sent.Selection!.Bounds.SizeX));

@@ -946,7 +946,7 @@ public sealed class TerrainSampleTests
             Assert.Equal((byte)12, rig.Panel.CurrentMaterial);
             Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
 
-            // From Dig (no material of its own) with wheel-adjusted radius/strength -> Paint preserves wheel adjustments!
+            // From Dig (no material of its own) -> Paint, with Paint's own size; what the wheel set stays Dig's.
             rig.Panel.Choose("ground", "ground.dig");
             var digTool = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
             Assert.True(digTool.TryWheel(3, KeyMods.Shift, vertical: false)); // radius 4 -> 7
@@ -956,8 +956,10 @@ public sealed class TerrainSampleTests
             Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
             Assert.Equal("paint", paintTool.Settings["kind"]);
             Assert.Equal("15", paintTool.Settings["material"]);
-            Assert.Equal("7", paintTool.Settings["radius"]);
-            Assert.Equal("0.6", paintTool.Settings["strength"]);
+            Assert.Equal(("4", "1"), (paintTool.Settings["radius"], paintTool.Settings["strength"]));
+            rig.Panel.Choose("ground", "ground.dig");
+            digTool = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+            Assert.Equal(("7", "0.6"), (digTool.Settings["radius"], digTool.Settings["strength"]));
 
             // Fill + Air and Fill + Water take it themselves: no longer Air or Water.
             rig.Panel.Choose("fill", "fill.set");
@@ -1831,9 +1833,14 @@ public sealed class TerrainSampleTests
                 Assert.False(brush.Settings.ContainsKey(ShaperToolIds.Pattern), id);
             }
 
-            // Raise and Paint show the material slot in their card, so they still use the material the player sees there.
-            foreach (string id in new[] { "ground.add", "ground.paint", "ground.area.raise" })
-                Assert.True(rig.Panel.DraftFor(V(id)).Parameters!.ContainsKey(ShaperToolIds.Pattern), id);
+            // Paint uses the material in its row, and so does Raise once "The ground's own material" is off.
+            Assert.True(rig.Panel.DraftFor(V("ground.paint")).Parameters!.ContainsKey(ShaperToolIds.Pattern));
+            foreach (bool grounds in new[] { true, false })
+            {
+                rig.Panel.GroundsOwn = grounds;
+                foreach (string id in new[] { "ground.add", "ground.area.raise" })
+                    Assert.Equal(!grounds, rig.Panel.DraftFor(V(id)).Parameters!.ContainsKey(ShaperToolIds.Pattern));
+            }
         });
     }
 
