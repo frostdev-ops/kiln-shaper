@@ -226,6 +226,23 @@ public sealed class SaveBlueprintTests : IDisposable
         Assert.False(panel.SavesMarkedArea);
     }
 
+    /// <summary>With nothing marked and nothing copied the gold button could be pressed, and only the server's refusal said why not.</summary>
+    [Fact]
+    public void Save_says_what_it_waits_for_while_there_is_nothing_to_save()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = new Bridge() };
+        Assert.Null(panel.NothingToSave); // the marked area
+        panel.SaveFromCopy(true);
+        Assert.Equal("Nothing copied yet. Mark an area and copy it.", panel.NothingToSave);
+        session.Selection = session.Selection with { Selection = null };
+        Assert.Equal("Mark an area first.", panel.NothingToSave);
+        session.Copy = new(0, 0, 0, 3, 3, 3);
+        Assert.Null(panel.NothingToSave);
+        session.Copy = null; session.ServerCan = ServerCan.None; // 1.7.2 never says whether there is a copy
+        Assert.Null(panel.NothingToSave);
+    }
+
     private static async Task TickUntil(ShaperPanel panel, Func<bool> done)
     {
         var watch = Stopwatch.StartNew();

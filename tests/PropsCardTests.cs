@@ -2,6 +2,7 @@ using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Panel;
 using KilnShaper.Props;
+using KilnShaper.Selections;
 using Xunit;
 
 namespace KilnShaper.Tests;
@@ -122,5 +123,42 @@ public sealed class PropsCardTests
             Assert.Contains(ShaperLocale.Get("props.panel.walls_note"), notes);
             Assert.Same(notes, panel.SettingNotes());
         });
+    }
+
+    /// <summary>Moving chosen objects speaks of left, right and away, as the Copy & Paste card does. Turning around changes the words
+    /// for the way, never the way itself.</summary>
+    [Fact]
+    public void The_way_objects_move_is_said_as_the_player_sees_it()
+    {
+        // looking north (the player is on the south side), east is to the right
+        Assert.Equal((2f, 0f), SideChoice.InWorld(2, 0, ShaperFace.South));
+        Assert.Equal((0f, 3f), SideChoice.InWorld(0, 3, ShaperFace.South));
+        Assert.Equal((2f, 0f), SideChoice.InWorld(2, 0, null)); // no camera: as if looking north
+        // looking south, the same way goes to the left and towards the player
+        Assert.Equal((-2f, -3f), SideChoice.Seen(2, 3, ShaperFace.North));
+        foreach (var from in new[] { ShaperFace.North, ShaperFace.East, ShaperFace.South, ShaperFace.West })
+        {
+            var (east, north) = SideChoice.InWorld(1.5f, -4, from);
+            Assert.Equal((1.5f, -4f), SideChoice.Seen(east, north, from));
+            // one step along each slider goes where the Copy & Paste card's button goes
+            var right = SideChoice.Side("right", from).Step();
+            Assert.Equal((right.X, right.Z), SideChoice.InWorld(1, 0, from));
+            var away = SideChoice.Side("away", from).Step();
+            Assert.Equal((away.X, away.Z), SideChoice.InWorld(0, 1, from));
+            var still = SideChoice.Seen(0, 0, from);
+            Assert.False(float.IsNegative(still.Right) || float.IsNegative(still.Away)); // "0.0", not "-0.0"
+        }
+    }
+
+    /// <summary>Clockwise on the card and R do the same to a prop that is set down: it stays there and is shown turned.</summary>
+    [Fact]
+    public void Turning_on_the_card_keeps_a_prop_where_it_was_set_down()
+    {
+        var tool = new PropsToolSettings();
+        var turned = PropTurn.By(tool, 0, 15);
+        Assert.NotEqual(tool, turned);
+        Assert.False(PropsPanelTab.TurnEndsPreview(ofChosen: false, tool, turned));
+        Assert.True(PropsPanelTab.TurnEndsPreview(ofChosen: true, tool, turned)); // the chosen objects: made with the old angle
+        Assert.False(PropsPanelTab.TurnEndsPreview(ofChosen: true, tool, tool));
     }
 }

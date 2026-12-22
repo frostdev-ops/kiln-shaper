@@ -37,6 +37,13 @@ public sealed partial class ShaperPanel
         lock (gate) { blueprintSaveCopyOver = copy ? session.Selection.Selection : null; ForgetSaveAsk(); }
     }
 
+    /// <summary>What Save Blueprint waits for: an area, or a copy. Null: there is something to save. A server up to 1.7.2 doesn't say
+    /// whether the player has a copy, so there it is only known once it answers.</summary>
+    internal string? NothingToSave => SavesMarkedArea || MayHaveCopy ? null
+        : session.Selection.Selection is null ? ShaperLocale.Get("toasts.select_first") : ShaperLocale.Get("panel.copy.none");
+
+    private bool MayHaveCopy => session.Copy is not null || !AimsShapes;
+
     /// <summary>The Save button: saves under a free name; a taken one only asks, and the press after that replaces it. The second half
     /// of a double click is no such press: the button said "Save" when it began.</summary>
     internal bool PressSaveBlueprint()
@@ -182,12 +189,12 @@ public sealed partial class ShaperPanel
         if (ui.TextBox("##blueprint.save.name", ref blueprintSaveName, "my_build", maxBytes: 64, new() { Width = left >= 150 ? Math.Min(320, left) : room }))
         { blueprintSaveTyped = true; ForgetSaveAsk(); }
         var kind = blueprintSaveAsks is null ? UiButtonKind.Primary : UiButtonKind.Destructive;
-        if (foot is null ? CardRows.Button(ui, k, save, kind, disabled: BridgeBusy(actions), beside: true)
-            : foot.Press(save, BridgeBusy(actions) ? actions.Status : null, kind, shorter))
+        string? wait = BridgeBusy(actions) ? actions.Status : NothingToSave;
+        if (foot is null ? CardRows.Button(ui, k, save, kind, disabled: wait is not null, beside: true) : foot.Press(save, wait, kind, shorter))
             PressSaveBlueprint();
         bool marked = session.Selection.Selection is not null;
         int picked = CardRows.Choice(ui, k, "blueprint.save.source", source, [ShaperLocale.Get("panel.save.from_area"), ShaperLocale.Get("panel.save.from_clipboard")],
-            SavesMarkedArea ? 0 : 1, disabled: marked ? 0u : 1u, column);
+            SavesMarkedArea ? 0 : 1, disabled: (marked ? 0u : 1u) | (MayHaveCopy ? 0u : 2u), column);
         if (picked >= 0) SaveFromCopy(picked == 1);
         if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.save.include_terrain"), "blueprint.save.terrain"), ref blueprintSaveTerrain)
             | CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.save.include_props"), "blueprint.save.props"), ref blueprintSaveProps, beside: true))

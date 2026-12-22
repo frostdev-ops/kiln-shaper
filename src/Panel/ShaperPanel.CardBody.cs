@@ -81,6 +81,7 @@ public sealed partial class ShaperPanel
     private void Sentence(UiDraw ui, UiKit k, string? text, UiToken ink = UiToken.Sub)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
+        text = DrawnWords.Of(text);
         var c = ui.Cursor;
         float size = k.U(Sz(k, CardBody.Text)), wrap = Math.Max(1, c.AvailWidth - k.U(2));
         float height = ui.MeasureText(text, size, wrap).Height;

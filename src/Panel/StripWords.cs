@@ -83,8 +83,7 @@ public sealed partial class ShaperPanel
         long at = Signals.At(latest);
         if (Clock() - at >= StripDoneMs || Signals.At(UiSignal.ToolPicked) > at) return null;
         return latest == UiSignal.Refused ? ShaperLocale.Get("panel.strip.state.refused")
-            : lastMade is "undo" or "redo" or "excavate" or "clearcube" or "cut" or "drain" or "smooth" or "flatten" or "lower" ? ShaperLocale.Get("panel.strip.state.done")
-            : ShaperLocale.Get("panel.strip.state.made");
+            : HandWords.Builds(lastMade) ? ShaperLocale.Get("panel.strip.state.made") : ShaperLocale.Get("panel.strip.state.done");
     }
 
     private StripWords MakeStrip(in StripFor now)
@@ -227,6 +226,7 @@ public sealed partial class ShaperPanel
             case HandKind.AreaTool: return marked ? ShaperLocale.Get("panel.strip.state.on_area") : ShaperLocale.Get("panel.strip.state.needs_area");
             case HandKind.Outline: return ShaperLocale.Get("panel.strip.state.outline");
             case HandKind.Curve: return ShaperLocale.Get("panel.strip.state.curve");
+            case HandKind.Brush when tool.WantsChange: return ShaperLocale.Get("panel.enter.pick_from");
             case HandKind.Brush when tool.Id != "brush":
                 return held.Aim is HandAim.None or HandAim.InAir ? ShaperLocale.Get("panel.strip.state.no_ground")
                     : tool.Id == "brush.flatten" ? ShaperLocale.Get("panel.strip.state.level") : ShaperLocale.Get("panel.strip.state.brush");

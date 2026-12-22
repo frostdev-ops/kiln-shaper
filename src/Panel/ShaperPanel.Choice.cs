@@ -405,6 +405,16 @@ public sealed partial class ShaperPanel
     /// <summary>The card's second context row: what Enter will do, or why not yet.</summary>
     internal PanelEnterLine EnterLine() { lock (gate) return VariantOf(job) is { } v ? EnterLineFor(v) : new("", ShaperLocale.Get("panel.enter.pick_tool"), false); }
 
+    /// <summary>The material the tool still needs, in one sentence; null: none.</summary>
+    private string? MaterialMissing(JobVariant v) =>
+        v.NeedsMaterial && !UsesGroundsOwn(v) && (material == 0 && !water && !air || v.Op == "path" && air) ? ShaperLocale.Get("panel.enter.pick_material")
+        : v.Op == "replace" && fromMaterial is null ? ShaperLocale.Get("panel.enter.pick_from") : null;
+
+    /// <summary>The footer of an area tool says why its button is grey where the card's rows don't: only the pointer's tip told it, and a
+    /// controller has none. (Without an area, or without a Curve for a path, the Area row says it.)</summary>
+    private string? AreaToolMisses() => HasPreview || Job.Active || session.Selection.Selection is null || VariantOf(job) is not { } v || KindOf(v) != JobKind.Area
+        || !ShaperJobs.Allowed(v, session.Grant) || WaterTool(v) ? null : MaterialMissing(v);
+
     private PanelEnterLine EnterLineFor(JobVariant v)
     {
         if (!ShaperJobs.Allowed(v, session.Grant)) return new("", ShaperLocale.Get("panel.enter.group_cant"), false);
@@ -431,8 +441,7 @@ public sealed partial class ShaperPanel
         if (s.Selection is null) return new("", ShaperLocale.Get("panel.enter.mark_area"), false);
         string Name(int? id) => id is { } m ? Materials.Of((byte)m)?.Name ?? ShaperLocale.Get("panel.enter.the_material") : "";
         if (WaterBlocked(v) is { } why) return new("", why, false);
-        if (v.NeedsMaterial && !UsesGroundsOwn(v) && (material == 0 && !water && !air || v.Op == "path" && air)) return new("", ShaperLocale.Get("panel.enter.pick_material"), false);
-        if (v.Op == "replace" && fromMaterial is null) return new("", ShaperLocale.Get("panel.enter.pick_from"), false);
+        if (MaterialMissing(v) is { } missing) return new("", missing, false);
         string label = v.Op == "excavate" ? ShaperLocale.Get("tools.fill.variants.excavate") : AreaToolLabel(v);
         bool counted = s.Cells > 0; // a shape whose count was stopped has none
         string cells = counted ? ShaperLocale.Get("panel.enter.cells", label, s.Cells) : label;
@@ -553,7 +562,9 @@ public sealed partial class ShaperPanel
         AddMarkedHeights(p, v);
         // Level goes to the height of the area's first corner (a cell of the world), not to a row of the area.
         if (v.Op == "flatten" && session.Selection.Selection is { } level) { p.Remove(ShaperToolIds.Height); p["y"] = N(LevelHeight(level)); }
-        return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
+        // the server refuses a fitted copy that is temporary, and with "include protected" it doesn't look for protected objects: what
+        // another tool left on isn't on the fitted copy's card, so it never goes with it unseen
+        return new(v.Op, temporary || temporaryOnce && !Fitted(v), unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected && OffersProtected(v));
     }
 
     /// <summary>Level and Smooth (brush and whole area): they reshape the ground with its own material and offer no material

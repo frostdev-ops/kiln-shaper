@@ -24,10 +24,11 @@ public sealed partial class ShaperPanel : IPreviewHost
         get
         {
             lock (gate)
-                return !Job.Active || !Job.CanCancel ? null : State.Draft is not { } draft ? HandWords.Place
-                    : HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material), draft.Parameters?.GetValueOrDefault("fragments"));
+                return !Job.Active || !Job.CanCancel ? null : State.Draft is not { } draft ? HandWords.Place : IdOf(draft);
         }
     }
+    private static string IdOf(PanelDraft draft) => HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material),
+        draft.Parameters?.GetValueOrDefault("fragments"), draft.Parameters?.GetValueOrDefault("action"));
     public void StopChange() => CancelJob();
     /// <summary>Puts the tool away, and its preview with it: Enter must not make what is no longer in the hand.</summary>
     public void Disarm()
@@ -81,7 +82,8 @@ public sealed partial class ShaperPanel : IPreviewHost
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond, job?.Id == "blueprints");
             if (close) Close();
             Signals.Raise(UiSignal.ToolArmed, Clock(), name);
-            Message = draft.Operation == "brush" ? ShaperLocale.Get("panel.messages.brush_armed")
+            Message = KilnShaper.Preview.BrushLook.WantsChange(draft.Operation == "brush" ? snapshot.Parameters : null) ? ShaperLocale.Get("panel.enter.pick_from")
+                : draft.Operation == "brush" ? ShaperLocale.Get("panel.messages.brush_armed")
                 : ShaperLocale.Get("panel.messages.tool_armed", ShaperLocale.Key("confirm"));
             return true;
         }
@@ -226,7 +228,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         public HandTool? InHand => Said();
         // What the tool says of itself (the Wedge with its slope readout), made when the draft, the lift, the player's copy, their keys or
         // the language change (never per tick). One reference, so no thread sees one draft with another's words.
-        private sealed record Line(PanelDraft Of, int Lift, CellBox? Copy, ShortcutMap Keys, string Language, bool Turns, HandTool Is);
+        private sealed record Line(PanelDraft Of, int Lift, CellBox? Copy, ShortcutMap Keys, string Language, bool Turns, bool Takes, HandTool Is);
         private Line? line;
         private HandTool Said()
         {
@@ -236,11 +238,13 @@ public sealed partial class ShaperPanel : IPreviewHost
             var keys = ShaperShortcuts.Display;
             string language = HandWords.Language;
             bool turns = now.Operation == "wedge" || now.Operation == "arch" && panel.AimsShapes;
-            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && kept.Copy == copy && ReferenceEquals(kept.Keys, keys) && kept.Language == language && kept.Turns == turns)
+            bool takes = (panel.session.Grant.Tabs & ShaperTabs.Brush) != 0; // the middle button's own right
+            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && kept.Copy == copy && ReferenceEquals(kept.Keys, keys) && kept.Language == language && kept.Turns == turns && kept.Takes == takes)
                 return kept.Is;
             var made = Describe(now) with { Click = ClickHint, Lift = lift, Extent = copy };
             if (turns) made = made with { Keys = made.Keys | HandKeys.Turn };
-            Volatile.Write(ref line, new(now, lift, copy, keys, language, turns, made));
+            if (takes && made.Material.Kind != HandMaterialKind.None) made = made with { Keys = made.Keys | HandKeys.TakeMaterial };
+            Volatile.Write(ref line, new(now, lift, copy, keys, language, turns, takes, made));
             return made;
         }
         private HandTool Describe(PanelDraft shown)

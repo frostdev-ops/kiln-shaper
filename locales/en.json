@@ -136,6 +136,10 @@
       "move": "Move it",
       "undo": "Undo it",
       "redo": "Redo it",
+      // a kept area: its temporary changes go
+      "release": "Release it",
+      // a zone's, an altar's, a chest's or a game tool's settings
+      "save": "Save it",
       // anything else
       "other": "Make it"
     }
@@ -283,7 +287,7 @@
       "kept_note": "Your changes stay after a restart. Objects outside a base don't: the game removes them.",
       "default_note": "This is the default for your next edits. It doesn't change edits you already made.",
       "undo_heading": "Undo",
-      "undo_note": "The server keeps your newest {0:N0} undo steps. They are lost at a restart, even for kept changes.",
+      "undo_note": "The server keeps your newest {0:N0} undo steps. They are gone when you leave or the server restarts, even for kept changes.",
       "survival_heading": "Survival material costs",
       "survival_note": "This world uses materials from your backpack and linked base Magic chests when building. Clearing to air is free, and Creative mode builds free.",
       "kept_refresh": "Refresh kept areas",
@@ -298,6 +302,9 @@
       // An admin's second step, after "Preview releasing this area" was stopped by something protected.
       "release_anyway": "Preview releasing it anyway",
       "release_protected_admin": "Something protected is in this area. Releasing it anyway changes the protected part too, for this one release.",
+      // {0} what is protected and where ("Large Chest with items in it (about 12 m north)")
+      "release_protected_what_admin": "{0} is protected. Releasing this area anyway changes the protected part too, for this one release.",
+      "release_protected_what": "{0} is protected, so this area can't be released. An admin can release it anyway.",
       // {0}: the server's sentence about what is protected ("The zone "Town" is protected and in the way.").
       "release_protected": "{0} An admin can release this area anyway.",
       "hologram": "Show what the brush will change",
@@ -610,7 +617,7 @@
       "move": "Move"
     },
     "history": {
-      "intro": "The list is emptied when the server restarts.",
+      "intro": "The list is gone when you leave or the server restarts.",
       "line": "{0} · {1}",
       "just_now": "just now",
       "minutes_ago": "{0} min ago",
@@ -712,7 +719,6 @@
       "no_server": "Can't reach the server. Try again.",
       "preparing": "Preparing your preview",
       "waiting": "Waiting for the server",
-      "preview_ready": "Preview ready: {0} makes it, {1} drops it.",
       "preview_too_big": "Too big to preview. Mark a smaller area.",
       "brush_armed": "Hold left click on the ground.",
       "tool_armed": "Click for a preview, then {0} makes it."
@@ -730,7 +736,6 @@
       // a tool that uses the marked area, in one line; {0} the tool
       "marked_area": "{0} · marked area",
       // beside the key cap of the tool ring, on the strip
-      "pick_tools": "Pick tools",
       // the strip's name for the marked area, with its size after it
       "area": "Area",
       "metres": "{0:0.#} × {1:0.#} × {2:0.#} m",
@@ -762,7 +767,7 @@
         "making_percent": "Making it · {0}%",
         // the change is in the world
         "made": "Made.",
-        // the same for undo, Clear, Cut, Drain, Smooth and Level
+        // the same where nothing new stands there: undo, Clear, Replace, Smooth, a moved prop
         "done": "Done.",
         // the server turned it down; the toast says why
         "refused": "Nothing was changed.",
@@ -1133,8 +1138,6 @@
       "waiting": "Waiting to start",
       "cancelling": "Stopping"
     },
-    // the narrow card's menu of the admin pills
-    "world_tools_menu": "World tools…",
     // the server's answer when the panel asks for the material list
     "catalog_ready": "Materials ready"
   },
@@ -1677,6 +1680,8 @@
       // {0} what is in the way. Says where the admin's switch is: its words are panel.options.more and
       // panel.options.include_protected
       "in_the_way_admin": "{0} is protected. To change it, tick \"Include protected objects and zones\" in \"More options\" (turns off after each change).",
+      // the same with a brush: the switch stays on (panel.options.include_protected_brush)
+      "in_the_way_admin_brush": "{0} is protected. To change it, tick \"Include protected objects and zones\" in \"More options\" (it stays on until you turn it off).",
       // the same for an admin's typed command: -p is the command's word for the switch (players type it as is)
       "in_the_way_admin_typed": "{0} is protected. To change it, add -p to the command.",
       // the same for the object tools, whose cards have no "More options": the switch comes to their card with this refusal
@@ -3579,7 +3584,7 @@
     },
     "tool": {
       "name": "Props",
-      "free_hammer": "Free hammer placement",
+      "free_hammer": "Build in the air",
       // {0} the object's name
       "copying": "Copying {0}",
       "moving": "Moving {0}",
@@ -3692,9 +3697,10 @@
       "preview_removal": "Preview removal",
       // {0}: the tool "Remove objects"; {1}: its group "Fill & clear".
       "remove_all": "To take every object out of an area, use {0} under {1}.",
-      "move_x": "Move east or west (metres)",
-      "move_y": "Move up or down (metres)",
-      "move_z": "Move north or south (metres)",
+      // the slider's left end is the first word, its right end the second, as the player looks now
+      "move_side": "Left or right (metres)",
+      "move_up": "Down or up (metres)",
+      "move_away": "Towards me or away (metres)",
       "load_materials": "Load hammer materials",
       "own_material": "Use the hammer's own material",
       "search_materials": "Search hammer materials",
@@ -3923,9 +3929,9 @@
       "edit": "This changes {0} ({1}, {2}). It can't be undone. To do it: {3}",
       "remove": "This removes {0} ({1}, {2}). It can't be undone. To do it: {3}"
     },
-    "preview_remove": "Remove this zone? Press Enter to confirm. Nothing has changed yet.",
-    "preview_replace": "{0} already exists. Press Enter to replace its area and rules with this. Nothing has changed yet.",
-    "preview": "Zone preview. Press Enter to save it.",
+    "preview_remove": "Zone preview. This removes the zone.",
+    "preview_replace": "Zone preview. {0} already exists: this replaces its area and rules.",
+    "preview": "Zone preview.",
     "removed": "Zone removed. This can't be undone.",
     "saved_note": "Zone saved. Edit or remove it to change it again.",
     // {0} {1} {2} where the altar is (metres)
@@ -3951,7 +3957,7 @@
       // {0} the altar (zones.altar_at…), {1} what changes (zones.altars.choices.*), {2} the command to type (keep it as it is)
       "confirm": "This changes {0}: {1}. It can't be undone. To do it: {2}",
       // {0} zones.room.*
-      "preview": "Altar preview. Press Enter to confirm. {0}",
+      "preview": "Altar preview. {0}",
       "preview_changed": "The aimed altar or its switches changed. Preview it again.",
       // {0} zones.room.*
       "saved_room": "Altar saved. {0}"
@@ -4006,7 +4012,7 @@
       "no_terraforming": "No ground changes",
       "no_glider": "No gliding",
       "no_respawn": "No respawning",
-      "visitors_only": "Visit without taking"
+      "visitors_only": "Visitors can't take things"
     },
     // what a player stopped by a zone reads; {0} the zone's name
     "notices": {
@@ -4207,9 +4213,9 @@
     },
     "panel": {
       // {0} confirm key
-      "apply_site": "Place it ({0})",
+      "apply_site": "Place it · {0}",
       // {0} confirm key, {1} material cost summary
-      "apply_with_cost": "Place it ({0}) · {1}",
+      "apply_with_cost": "Place it · {0} · {1}",
       "clear_auto": "Rooms and doorways",
       "clear_enclosed": "Rooms only",
       "clear_none": "Nothing",
@@ -4223,31 +4229,25 @@
       "exterior_safe_note": "What stands around it stays. Only its own blocks, the rooms inside and the supports change the world.",
       // {0} W,H,D footprint, {1} additions, {2} clearances, {3} supports
       "footprint": "Size: {0} · {1:N0} cells added · {2:N0} cleared · {3:N0} in supports",
-      "heading": "Rooms and supports",
-      "include_terrain": "Include terrain",
-      "legacy_note": "Off: it's placed as it is, without supports.",
+      "include_terrain": "Bring its ground along",
       // {0} material bill summary
       "material_bill": "Needs: {0}",
-      "max_drop": "Deepest supports (cells)",
+      "max_drop": "Deepest supports",
       "mode_legacy": "Placed as it is",
       "mode_site": "Fit it to the ground",
       "pick_support_material": "Pick a support material",
       // {0} count, {1} description of obstructing props
       "props_risk": "Objects in the way ({0}): {1}",
-      // {0} exact refusal message
-      "refusal_reason": "Why: {0}",
       "replace_buildings": "Replace buildings in the way",
       "reset": "Reset these settings",
       "summary_heading": "Preview",
       "support_all": "Whole floor",
       "support_corners": "Corners",
-      // {0} chosen material name
-      "support_material_label": "Support: {0}",
+      "support_material": "Support material",
       "support_none": "None",
       "support_perimeter": "Floor's edge",
       "support_picker_caption": "SUPPORT MATERIAL",
       "supports_heading": "Supports under the floor",
-      "toggle": "Fit it to the ground",
       // {0} explanation of unsupported columns
       "unsupported_span": "Too deep: {0}"
     },

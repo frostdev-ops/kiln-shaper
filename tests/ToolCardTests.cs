@@ -1,6 +1,8 @@
+using System.Reflection;
 using Kiln;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
+using KilnShaper.Site;
 using KilnShaper.Selections;
 using KilnShaper.Tools;
 using Xunit;
@@ -273,6 +275,50 @@ public sealed class ToolCardTests
         r.Panel.SetSiteFit(true);
         Assert.False(r.Panel.OffersProtected(Variant("copy.paste")));
         Assert.True(r.Panel.OffersProtected(Variant("fill.set")));
+        // left on by another tool: its card doesn't show it, so it doesn't go with the copy either
+        r.Panel.SetIncludeProtected(true);
+        Assert.False(r.Panel.DraftFor(Variant("copy.paste")).IncludeProtected);
+        Assert.True(r.Panel.DraftFor(Variant("fill.set")).IncludeProtected);
+        r.Panel.SetSiteFit(false);
+        Assert.True(r.Panel.DraftFor(Variant("copy.paste")).IncludeProtected);
+    }
+
+    [Fact]
+    public void A_copy_fitted_to_the_ground_goes_without_the_options_its_card_no_longer_shows()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.Choose("copy", "copy.paste"));
+        typeof(ShaperPanel).GetField("maskSurface", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(r.Panel, true);
+        r.Panel.SetTemporaryOnce(true);
+        Assert.Equal(2, r.Panel.OptionsOn(Variant("copy.paste")).Count);
+        Assert.True(r.Panel.DraftFor(Variant("copy.paste")).Temporary);
+
+        r.Panel.SetSiteFit(true); // the server refuses it as temporary, and takes no notice of what may change
+        Assert.Equal(0, r.Panel.OptionsOn(Variant("copy.paste")).Count);
+        Assert.False(r.Panel.DraftFor(Variant("copy.paste")).Temporary);
+        Assert.Equal(2, r.Panel.OptionsOn(Variant("fill.set")).Count); // still on for the tools that have them
+    }
+
+    [Fact]
+    public void Resetting_a_fitted_copy_is_offered_only_when_something_was_changed()
+    {
+        using var r = new Rig();
+        r.Panel.SetSiteFit(true);
+        Assert.True(r.Panel.SiteAtDefaults);
+        r.Panel.SetSiteMaxDrop(3);
+        Assert.False(r.Panel.SiteAtDefaults);
+        r.Panel.ResetSiteFit();
+        Assert.True(r.Panel.SiteAtDefaults);
+        r.Panel.SetSiteReplaceBuildings(true);
+        Assert.False(r.Panel.SiteAtDefaults);
+    }
+
+    [Fact]
+    public void What_the_ground_needs_is_said_in_lines_of_their_own()
+    {
+        var sp = SitePreviewState.Parse(new ShaperArgs().Set(SiteArgs.ResultMode, 1).Set(SiteArgs.ResultOk, 1)
+            .Set(SiteArgs.ResultFootprint, "14,7,8").Set(SiteArgs.ResultAddWrites, 784).Set(SiteArgs.ResultDeepest, 5), .5, default)!;
+        Assert.Equal(["Size: 14 × 7 × 8 · 784 cells added · 0 cleared · 0 in supports", "Deepest support: 5 cells"], ShaperPanel.SiteWords(sp));
     }
 
     [Fact]

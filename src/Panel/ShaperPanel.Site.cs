@@ -122,17 +122,19 @@ public sealed partial class ShaperPanel
             siteClearPreset = SiteClearancePreset.InteriorAndDoors;
             siteSupportPreset = SiteSupportPreset.FloorPerimeter;
             siteMaxDrop = SiteArgs.DefaultDrop;
-            // the default the card starts with, not the first block of a list sorted by name (another one in every language)
-            siteSupportMaterial = Materials.Choices.Any(m => m.Material == SiteArgs.DefaultSupportMaterial) ? SiteArgs.DefaultSupportMaterial
-                : Materials.Choices.FirstOrDefault(m => m.Material >= 128)?.Material
-                ?? Materials.Choices.FirstOrDefault()?.Material
-                ?? SiteArgs.DefaultSupportMaterial;
+            siteSupportMaterial = DefaultSiteSupport();
             siteIncludeTerrain = true;
             siteReplaceBuildings = false;
             DropStaleSitePreview();
             OptionsChanged();
         }
     }
+
+    /// <summary>The support the card starts with, not the first block of a list sorted by name (another one in every language).</summary>
+    private byte DefaultSiteSupport() => Materials.Of(SiteArgs.DefaultSupportMaterial) is not null ? SiteArgs.DefaultSupportMaterial
+        : Materials.Choices.FirstOrDefault(m => m.Material >= 128)?.Material
+        ?? Materials.Choices.FirstOrDefault()?.Material
+        ?? SiteArgs.DefaultSupportMaterial;
 
     /// <summary>Confirmation readout showing the active mode and material costs (or blocked refusal).</summary>
     public string SiteConfirmationLabel()
@@ -216,105 +218,107 @@ public sealed partial class ShaperPanel
         return compact ? make : ShaperLocale.Get("panel.footer.make", make, ShaperLocale.Key("confirm"));
     }
 
+    /// <summary>Whether this tool puts the copy down fitted to the ground.</summary>
+    private bool Fitted(JobVariant v) => siteFit && v.Op == "paste";
+
+    /// <summary>What a copy fitted to the ground does with its rooms and with the gap under its floor: its More options.</summary>
     private void DrawSiteControls(UiDraw ui, UiKit k)
     {
-        ui.SectionDivider(ShaperLocale.Get("site.panel.heading"));
-        bool fit = siteFit;
-        if (ui.Toggle(ShaperLocale.Get("site.panel.toggle"), ref fit)) SetSiteFit(fit);
-        if (!siteFit)
-        {
-            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.legacy_note"));
-            DrawSiteSummary(ui);
-            return;
-        }
-
-        PanelLayout.Note(ui, ShaperLocale.Get("site.panel.exterior_safe_note"));
-
-        // Interior clearance preset chips
-        PanelLayout.Note(ui, ShaperLocale.Get("site.panel.clearance_heading"));
-        (SiteClearancePreset Preset, string Key)[] clearChoices =
+        // what the player asks before letting it clear anything: what stands around it stays
+        string stays = ShaperLocale.Get("site.panel.exterior_safe_note");
+        int clear = ButtonRow(ui, k, "site.clear",
         [
-            (SiteClearancePreset.InteriorAndDoors, "site.panel.clear_auto"),
-            (SiteClearancePreset.Enclosed, "site.panel.clear_enclosed"),
-            (SiteClearancePreset.None, "site.panel.clear_none"),
-        ];
-        for (int i = 0; i < clearChoices.Length; i++)
-        {
-            var (preset, key) = clearChoices[i];
-            if (Chip(ui, "site.clear." + i, ShaperLocale.Get(key), siteClearPreset == preset, beside: i > 0)) // text-keys: site.panel.clear_*
-                SetSiteClearPreset(preset);
-        }
+            new(ChipLabel(ShaperLocale.Get("site.panel.clear_auto"), "site.clear.auto"), siteClearPreset == SiteClearancePreset.InteriorAndDoors, Hint: stays),
+            new(ChipLabel(ShaperLocale.Get("site.panel.clear_enclosed"), "site.clear.enclosed"), siteClearPreset == SiteClearancePreset.Enclosed, Hint: stays),
+            new(ChipLabel(ShaperLocale.Get("site.panel.clear_none"), "site.clear.none"), siteClearPreset == SiteClearancePreset.None),
+        ], ShaperLocale.Get("site.panel.clearance_heading"));
+        if (clear >= 0) SetSiteClearPreset(clear switch { 0 => SiteClearancePreset.InteriorAndDoors, 1 => SiteClearancePreset.Enclosed, _ => SiteClearancePreset.None });
 
-        // Bottom-layer support preset chips
-        PanelLayout.Note(ui, ShaperLocale.Get("site.panel.supports_heading"));
-        (SiteSupportPreset Preset, string Key)[] supportChoices =
+        int support = ButtonRow(ui, k, "site.support",
         [
-            (SiteSupportPreset.FloorPerimeter, "site.panel.support_perimeter"),
-            (SiteSupportPreset.FloorAll, "site.panel.support_all"),
-            (SiteSupportPreset.FloorCorners, "site.panel.support_corners"),
-            (SiteSupportPreset.None, "site.panel.support_none"),
-        ];
-        for (int i = 0; i < supportChoices.Length; i++)
-        {
-            var (preset, key) = supportChoices[i];
-            if (Chip(ui, "site.support." + i, ShaperLocale.Get(key), siteSupportPreset == preset, beside: i > 0)) // text-keys: site.panel.support_*
-                SetSiteSupportPreset(preset);
-        }
+            new(ChipLabel(ShaperLocale.Get("site.panel.support_perimeter"), "site.support.perimeter"), siteSupportPreset == SiteSupportPreset.FloorPerimeter),
+            new(ChipLabel(ShaperLocale.Get("site.panel.support_all"), "site.support.all"), siteSupportPreset == SiteSupportPreset.FloorAll),
+            new(ChipLabel(ShaperLocale.Get("site.panel.support_corners"), "site.support.corners"), siteSupportPreset == SiteSupportPreset.FloorCorners),
+            new(ChipLabel(ShaperLocale.Get("site.panel.support_none"), "site.support.none"), siteSupportPreset == SiteSupportPreset.None),
+        ], ShaperLocale.Get("site.panel.supports_heading"));
+        if (support >= 0)
+            SetSiteSupportPreset(support switch { 0 => SiteSupportPreset.FloorPerimeter, 1 => SiteSupportPreset.FloorAll, 2 => SiteSupportPreset.FloorCorners, _ => SiteSupportPreset.None });
 
         if (siteSupportPreset != SiteSupportPreset.None)
         {
-            string dropLabel = ShaperLocale.Get("site.panel.max_drop");
-            float drop = siteMaxDrop;
-            if (TabCardControls.Number(ui, k, dropLabel, dropLabel, ref drop, 0, ClipboardSite.MaxAllowedDrop, 1, "%.0f"))
-            {
-                int next = Math.Clamp((int)MathF.Round(drop), 0, ClipboardSite.MaxAllowedDrop);
-                if (next != siteMaxDrop) SetSiteMaxDrop(next);
-            }
-
-            // Visual material slot (reuses native material tile flyout — no typed material IDs)
-            var c = ui.Cursor;
-            float side = k.U(56);
-            var choice = Materials.Choices.FirstOrDefault(m => m.Material == siteSupportMaterial);
-            var (clicked, item) = k.Hit("##site.support.material", c.ScreenX, c.ScreenY, c.ScreenX + side, c.ScreenY + side);
-            k.ItemSlot(c.ScreenX, c.ScreenY, c.ScreenX + side, c.ScreenY + side,
-                choice is null ? null : Ui.ItemImage(choice.Icon), flyoutOpen && siteSupportSlot, item);
-            string caption = choice?.Name ?? ShaperLocale.Get("site.panel.pick_support_material");
-            blueprintTexts.Begin(k);
-            var label = blueprintTexts.Fit(ShaperLocale.Get("site.panel.support_material_label", caption), GameTextStyle.UiControl, Sz(k, 14),
-                Math.Min(Sz(k, 14), 11), c.AvailWidth - side - k.U(12), side, 3);
-            BlueprintTexts.Draw(k, label, c.ScreenX + side + k.U(12),
-                c.ScreenY + (side - label.Lines.Count * k.LineHeight(GameTextStyle.UiControl, label.Size)) / 2, GameTextStyle.UiControl);
-            PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + side + k.U(6));
-            if (clicked) OpenSiteSupportFlyout();
+            int drop = siteMaxDrop;
+            if (CellsRow(ui, k, "site.drop", ShaperLocale.Get("site.panel.max_drop"), ref drop, 0, ClipboardSite.MaxAllowedDrop)) SetSiteMaxDrop(drop);
+            SupportMaterialRow(ui, k);
         }
 
-        bool incTerrain = siteIncludeTerrain;
-        if (ui.Toggle(ShaperLocale.Get("site.panel.include_terrain"), ref incTerrain)) SetSiteIncludeTerrain(incTerrain);
-        bool replaceBld = siteReplaceBuildings;
-        if (ui.Toggle(ShaperLocale.Get("site.panel.replace_buildings"), ref replaceBld)) SetSiteReplaceBuildings(replaceBld);
-
-        if (Chip(ui, "site.reset", ShaperLocale.Get("site.panel.reset")))
-            ResetSiteFit();
-
-        DrawSiteSummary(ui);
+        bool ground = siteIncludeTerrain;
+        if (Switch(ui, ChipLabel(ShaperLocale.Get("site.panel.include_terrain"), "site.ground"), ref ground)) SetSiteIncludeTerrain(ground);
+        bool replace = siteReplaceBuildings;
+        if (Switch(ui, ChipLabel(ShaperLocale.Get("site.panel.replace_buildings"), "site.replace"), ref replace)) SetSiteReplaceBuildings(replace);
+        // only while there is something to put back
+        if (!SiteAtDefaults && SmallLine(ui, k, "site.reset", ShaperLocale.Get("site.panel.reset"))) ResetSiteFit();
     }
 
-    private void DrawSiteSummary(UiDraw ui)
+    /// <summary>Whether <see cref="ResetSiteFit"/> would change nothing.</summary>
+    internal bool SiteAtDefaults => siteClearPreset == SiteClearancePreset.InteriorAndDoors && siteSupportPreset == SiteSupportPreset.FloorPerimeter &&
+        siteMaxDrop == SiteArgs.DefaultDrop && (siteSupportMaterial == SiteArgs.DefaultSupportMaterial || siteSupportMaterial == DefaultSiteSupport()) && siteIncludeTerrain && !siteReplaceBuildings;
+
+    /// <summary>What the supports are made of, as a swap's rows show a material: its picture, a caption over its name, and the button that
+    /// opens the picker.</summary>
+    private void SupportMaterialRow(UiDraw ui, UiKit k)
     {
-        if (SitePreview is not { } sp) return;
-        ui.SectionDivider(ShaperLocale.Get("site.panel.summary_heading"));
-        PanelLayout.Note(ui, SiteConfirmationLabel());
+        var c = ui.Cursor;
+        float size = Sz(k, CardBody.Text), small = Sz(k, CardBody.Caption), text = Client.ShaperTextScale.Of(k), width = MathF.Floor(c.AvailWidth / k.Scale);
+        string caption = ShaperLocale.Get("site.panel.support_material"), more = ChipLabel(ShaperLocale.Get("side_panel.more_materials"), "site.support.all_materials");
+        var choice = Materials.Of(siteSupportMaterial);
+        string name = choice?.Name ?? ShaperLocale.Get("panel.material.pick_one");
+        float line = k.LineHeight(GameTextStyle.UiControl, size), captionHigh = k.LineHeight(GameTextStyle.UiCaption, small);
+        float moreWide = WordsWidth(k, more, GameTextStyle.UiButton, Sz(k, CardBody.ButtonText)) + CardBody.ButtonPad;
+        float nameWide = WordsWidth(k, name, GameTextStyle.UiControl, size), captionWide = WordsWidth(k, caption, GameTextStyle.UiCaption, small);
+        var row = MaterialRowLayout.Build(width, MaterialRowLayout.SwapSlot, Math.Max(nameWide, captionWide), Math.Max(LongestWord(k, name, size), captionWide), 0, moreWide);
+        float wrap = k.U(row.NameWidth), px = k.U(size), side = k.U(MaterialRowLayout.SwapSlot);
+        bool oneLine = nameWide <= row.NameWidth, open = flyoutOpen && siteSupportSlot;
+        float nameHigh = oneLine ? line : ui.MeasureText(name, px, wrap).Height, high = Math.Max(side, captionHigh + nameHigh);
+        float x = c.ScreenX, y = c.ScreenY, top = y + (high - side) / 2, at = y + (high - captionHigh - nameHigh) / 2, nx = x + k.U(row.Name);
+        long now = Clock();
+        if (MaterialShown("site.support", siteSupportMaterial)) PanelFeel.Ui.Get("##site.support.material", now).PickAt = Math.Max(1, now);
+        var (clicked, item) = FeelDraw.Slot(k, "##site.support.material", x, top, x + side, top + side, choice is null ? null : Ui.ItemImage(choice.Icon), open, now: now, badge: false);
+        k.Text(nx, at, caption, GameTextStyle.UiCaption, small);
+        var ink = open ? UiToken.Gold : UiToken.Ink;
+        if (oneLine) k.Text(nx, at + captionHigh, name, GameTextStyle.UiControl, size, ink);
+        else ui.DrawText(UiLayer.Window, nx, at + captionHigh, name, k.TokenColor(ink), px, wrap);
+        if (Pointed(k, item)) Hint(ShaperLocale.Get("panel.feel.hint.pick_material"));
+        clicked |= SmallButton(ui, k, more, x + k.U(width - moreWide), y + (high - k.U(CardBody.ButtonAt(text))) / 2, moreWide);
+        EndRow(ui, k, x, y, x + c.AvailWidth, y + high);
+        if (clicked) OpenSiteSupportFlyout();
+    }
+
+    /// <summary>What the preview found: its size and what it needs, and anything in its way. The footer says why it can't go there. False
+    /// without a preview.</summary>
+    private bool DrawSiteSummary(UiDraw ui, UiKit k)
+    {
+        if (SitePreview is not { } sp) return false;
+        if (!ReferenceEquals(sp, siteWordsFor) || siteWordsIn != footerWords) (siteWords, siteWordsFor, siteWordsIn) = (SiteWords(sp), sp, footerWords);
+        if (siteWords.Length == 0) return false;
+        Section(ui, k, ShaperLocale.Get("site.panel.summary_heading"));
+        foreach (string words in siteWords) Sentence(ui, k, words);
+        return true;
+    }
+
+    // The preview's lines, made when it comes in or the language changes.
+    private string[] siteWords = [];
+    private SitePreviewState? siteWordsFor;
+    private int siteWordsIn;
+
+    internal static string[] SiteWords(SitePreviewState sp)
+    {
+        List<string> lines = [];
         if (!string.IsNullOrWhiteSpace(sp.Footprint))
-            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.footprint", sp.Footprint.Replace(",", "×"), sp.Additions, sp.Clearances, sp.Supports));
-        if (!string.IsNullOrWhiteSpace(sp.MaterialBill))
-            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.material_bill", sp.MaterialBill));
-        if (sp.DeepestColumn > 0)
-            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.deepest_column", sp.DeepestColumn));
-        if (sp.UnsupportedColumns > 0 && !string.IsNullOrWhiteSpace(sp.UnsupportedNote))
-            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.unsupported_span", sp.UnsupportedNote));
-        if (sp.PropsAtRisk > 0 && !string.IsNullOrWhiteSpace(sp.PropsRiskNote))
-            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.props_risk", sp.PropsAtRisk, sp.PropsRiskNote));
-        if (sp.Blocked && !string.IsNullOrWhiteSpace(sp.Refusal))
-            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.refusal_reason", sp.Refusal));
+            lines.Add(ShaperLocale.Get("site.panel.footprint", sp.Footprint.Replace(",", " × "), sp.Additions, sp.Clearances, sp.Supports));
+        if (!string.IsNullOrWhiteSpace(sp.MaterialBill)) lines.Add(ShaperLocale.Get("site.panel.material_bill", sp.MaterialBill));
+        if (sp.DeepestColumn > 0) lines.Add(ShaperLocale.Get("site.panel.deepest_column", sp.DeepestColumn));
+        if (sp.UnsupportedColumns > 0 && !string.IsNullOrWhiteSpace(sp.UnsupportedNote)) lines.Add(ShaperLocale.Get("site.panel.unsupported_span", sp.UnsupportedNote));
+        if (sp.PropsAtRisk > 0 && !string.IsNullOrWhiteSpace(sp.PropsRiskNote)) lines.Add(ShaperLocale.Get("site.panel.props_risk", sp.PropsAtRisk, sp.PropsRiskNote));
+        return [.. lines];
     }
 }

@@ -8,11 +8,16 @@ internal static class AnywayWords
     /// <summary>Where a sentence made for <see cref="Named"/> has its name.</summary>
     internal const string Gap = "\u0001";
 
-    /// <summary>What a refusal made from errors.protected.in_the_way_admin in <paramref name="language"/> names, or null for other
-    /// words.</summary>
-    internal static string? Named(string text, string? language) => Between(text, ShaperLocale.In(language, "errors.protected.in_the_way_admin", Gap));
+    /// <summary>What a refusal made from errors.protected.in_the_way_admin (or a brush's) in <paramref name="language"/> names, or null
+    /// for other words.</summary>
+    internal static string? Named(string text, string? language) => Between(text, ShaperLocale.In(language, "errors.protected.in_the_way_admin", Gap))
+        ?? Between(text, ShaperLocale.In(language, "errors.protected.in_the_way_admin_brush", Gap));
 
-    private static string? Between(string text, string sentence)
+    /// <summary>What a refusal of a change without a card of its own (a kept area's release) says is protected, or null for other words.</summary>
+    internal static string? Protected(string text) => Between(text, ShaperLocale.Get("errors.protected.in_the_way_admin_typed", Gap))
+        ?? Between(text, ShaperLocale.Get("errors.protected.in_the_way", Gap));
+
+    internal static string? Between(string text, string sentence)
     {
         int at = sentence.IndexOf(Gap, StringComparison.Ordinal);
         if (at < 0) return null;

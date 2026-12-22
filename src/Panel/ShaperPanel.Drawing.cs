@@ -477,7 +477,7 @@ public sealed partial class ShaperPanel
         if (tab is null) { PanelLayout.Note(ui, ShaperJobs.Why(job!, session.Grant)); return; }
         // The card is as tall as the tab makes it, so the tab isn't told the height of now.
         var area = k.ContentArea;
-        tab.Build(new(session, new PanelTabContainer(ui, k, TabCardControls.BodyRoom is { } room ? area with { Height = Math.Min(area.Height, room) } : area, Stage, Drop) { Foot = pageFoot, Anyway = this }));
+        tab.Build(new(session, new PanelTabContainer(ui, k, TabCardControls.BodyRoom is { } room ? area with { Height = Math.Min(area.Height, room) } : area, Stage, Drop) { Foot = pageFoot, Anyway = this, ToViewer = SafeWedgeLook() }));
     }
 
     // ---- the material flyout ----
@@ -504,7 +504,9 @@ public sealed partial class ShaperPanel
             ReadFooterWords(now);
             var tabs = PickerTabs();
             flyoutCategory = Math.Clamp(flyoutCategory, 0, tabs.Names.Length - 1);
-            ui.TabStrip("##shaper.material.tabs", tabs.Names, ref flyoutCategory);
+            // buttons, as on the Props page: they go on a second line where big letters need one. Kiln's tabs run past the picker's
+            // edge there, and nobody would know that there is a Water tab.
+            using (CardRows.Begin(ui, k)) CardRows.Pages(ui, k, "shaper.material.tabs", tabs.Names, ref flyoutCategory);
             var page = PickerPageNow();
             var list = page.List;
             bool showWater = page.Water, showAir = page.Air;
