@@ -63,6 +63,7 @@ public sealed class ScreenPicturesTests
             ("02-one-corner", false, s => { s.ModeOn(); s.LookAt(ScreenStage.CornerA); s.Click(ShaperInput.Left); s.LookAt(new(2.5f, 20, 14)); }),
             ("03-ring-fill", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.HoldTab(); s.PointAtSection(0); s.OpenGroup(); }),
             ("03b-ring-section", false, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.HoldTab(); s.PointAtSection(0); }),
+            ("03c-ring-tool", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.HoldTab(); s.PointAtSection(0); s.OpenGroup(); s.PointAtTool(0, 0, "fill.objects"); }),
             ("04-fill-card", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); }),
             ("05-material-picker", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(600); s.OpenPicker(); }),
             ("06-ball-in-hand", true, s => { s.ModeOn(); s.Calm(); s.Pick("shapes", "shapes.sphere"); }),
@@ -81,6 +82,7 @@ public sealed class ScreenPicturesTests
             ("19-history", true, s => { s.Edits(); s.ModeOn(); s.Calm(); s.Open("history"); }),
             ("20-settings", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); }),
             ("21-refusal", false, s => { s.Altar(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(600); s.Build(); }),
+            ("21b-refusal-no-card", true, s => { s.Altar(); s.ModeOn(); s.Calm(); s.Pick("shapes", "shapes.sphere"); s.LookAt(new(.5f, 20, 12.5f)); s.Run(600); s.Click(ShaperInput.Left); s.Run(600); s.Click(ShaperInput.Left); }),
             // the card at the size a player gave theirs, to compare text and button widths with their screenshot; last, because Shaper keeps the size
             ("99-check-player-size", false, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); s.Run(600); s.Widen(793, 1005); }),
         ];
@@ -310,6 +312,16 @@ internal sealed unsafe class ScreenStage : IDisposable
         Run(150);
         On(() => typeof(ShaperPanel).GetMethod("Handle", ScreenLibrary.Any)!.Invoke(Panel, [Panel.Palette.Click(Panel.Palette.Hover)]));
         Run(300);
+    }
+
+    /// <summary>The pointer to a tool's tile in the open group.</summary>
+    public void PointAtTool(int section, int group, string variant)
+    {
+        var layout = new ShaperUiLayout(ScreenLibrary.Width, ScreenLibrary.Height, ShaperHints.Scale(ScreenLibrary.Width, ScreenLibrary.Height), ShaperTextScale.Current);
+        int tile = Enumerable.Range(0, RingBands.Count(section, group)).First(i => RingBands.Tile(section, group, i) is { Kind: BandTileKind.Tool } t && ShaperJobs.Ring[section].Fan[t.Index].Id == variant);
+        var (x, y) = PaletteGeometry.Point((PaletteGeometry.ToolInnerRadius + PaletteGeometry.ToolOuterRadius) / 2, RingBands.Arc(section, group, tile).CentreDegrees);
+        ScreenLibrary.Mouse(layout.CentreX + x * layout.Unit, layout.CentreY + y * layout.Unit, false);
+        Run(500);
     }
 
     public void Open(string job) => On(() => log.AppendLine($"  card {job}: {Panel.OpenJob(job)}"));
