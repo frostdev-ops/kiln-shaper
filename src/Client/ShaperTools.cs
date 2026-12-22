@@ -36,6 +36,10 @@ public interface IShaperTool
 
     /// <summary>s7-curve: the tool's own hint row words (null: Shaper's usual "Shape"/"Place" on the left button).</summary>
     IReadOnlyList<ShaperHint>? Hints => null;
+
+    /// <summary>What the tool is, with its values and keys, for the badge, the strip and the hint row (<see cref="HandState"/>).
+    /// Read every tick: keep it until a value changes. Null: it is read by its type.</summary>
+    HandTool? InHand => null;
 }
 
 /// <summary>Where a tool click lands.</summary>

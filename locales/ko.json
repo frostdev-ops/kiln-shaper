@@ -52,6 +52,35 @@
       }
     }
   },
+  "hand": {
+    "make": {
+      "place": "놓기",
+      "set": "채우기",
+      "replace": "바꾸기",
+      "walls": "벽 만들기",
+      "floor": "바닥 만들기",
+      "ceiling": "천장 만들기",
+      "outline": "외곽선 만들기",
+      "excavate": "비우기",
+      "clearcube": "비우기",
+      "hollow": "속 비우기",
+      "drain": "배수",
+      "overlay": "윗면 덮기",
+      "path": "길 만들기",
+      "tapestry": "색 바꾸기",
+      "smooth": "다듬기",
+      "fragments": "조각 지우기",
+      "flatten": "평탄화",
+      "raise": "높이기",
+      "lower": "낮추기",
+      "cut": "잘라내기",
+      "stack": "반복 쌓기",
+      "move": "이동",
+      "undo": "실행 취소",
+      "redo": "다시 실행",
+      "other": "만들기"
+    }
+  },
   "shortcuts": {
     "tools": "도구 원형 메뉴(길게 누르기) 또는 도구 패널(짧게 누르기)",
     "settings": "도구 설정 열기",
