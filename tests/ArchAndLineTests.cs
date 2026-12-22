@@ -200,6 +200,17 @@ public sealed class ArchAndLineTests
         ShaperRequest request = new(900, "arch", new(Selections.SelectionShape.Cuboid, new(40, 20, 40, 11, 7, 11), 1, []),
             new ShaperArgs().Set("#0", $"{Brick}").Set("radius", 4).Set("height", 5).Set("open", "1"), RequestFlags.None, 1);
         Assert.Equal(RefusalCode.TooLarge, (await f.Pipe.Submit(new(Ada, "builder"), request)).Code);
+        // A size after such a word is still the size, with a mask too.
+        await Arch("open=yes");
+        var sized = Built();
+        foreach (string[] words in new[] { new[] { "confirm", "4", "5" }, ["4", "noprops", "5"], ["noprops", "4", "5", "mask=solid"] })
+        {
+            f.World.Cells.Clear(); f.World.Written.Clear();
+            Solid(new(38, 18, 38, 15, 12, 15));
+            done = await f.Run("arch", [$"{Brick}", "open=yes", .. words]);
+            Assert.True(done.Ok, done.Text);
+            Assert.Equal(sized, Built());
+        }
         Assert.Empty(f.World.Written);
     }
 

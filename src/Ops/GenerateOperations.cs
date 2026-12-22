@@ -51,7 +51,8 @@ public abstract class GenerateOperation : KernelOperation
     /// <param name="Shape">The shape, in its place.</param>
     /// <param name="Pattern">What it is made of.</param>
     /// <param name="Mask">The cells it may change.</param>
-    protected sealed record Made(Generation Shape, ICellPattern Pattern, CellMask Mask);
+    /// <param name="Sized">Whether it has a size of its own; without one it fills the area.</param>
+    protected sealed record Made(Generation Shape, ICellPattern Pattern, CellMask Mask, bool Sized);
 
     /// <summary>Reads the request; null with <paramref name="refusal"/> when something in it can't be used.</summary>
     protected Made? Read(OperationContext ctx, out OperationOutcome? refusal)
@@ -65,12 +66,10 @@ public abstract class GenerateOperation : KernelOperation
         var pattern = KernelArgs.Pattern(ctx, 0, out var error);
         var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
         string radiusKey = ctx.Args.Has(Ids.Radius) ? Ids.Radius : Ids.Size;
-        // A shape that takes objects also takes the words about them (confirm, noprops), wherever they stand.
-        int At(int index) => EmptiesArea(ctx) && AreaObjects.Word(ctx.Args.Positional(index)) is null ? -1 : index;
-        bool sized = ctx.Args.Has(radiusKey) || ctx.Args.Positional(1) is not null && At(1) > 0;
+        bool sized = ctx.Args.Has(radiusKey) || ctx.Args.Positional(SizeWord(ctx, 1)) is not null;
         int radius = 0, height = 0, thickness = 1;
-        if (error is null) KernelArgs.Int(ctx, radiusKey, At(1), 4, 0, MaxRadius, out radius, out error);
-        if (error is null) KernelArgs.Int(ctx, Ids.Height, At(2), area.SizeY, 1, int.MaxValue / 2, out height, out error);
+        if (error is null) KernelArgs.Int(ctx, radiusKey, SizeWord(ctx, 1), 4, 0, MaxRadius, out radius, out error);
+        if (error is null) KernelArgs.Int(ctx, Ids.Height, SizeWord(ctx, 2), area.SizeY, 1, int.MaxValue / 2, out height, out error);
         if (error is null) KernelArgs.Int(ctx, Ids.Thickness, -1, 1, 1, KernelArgs.NoMax, out thickness, out error);
         error ??= BadOption(ctx);
         if (pattern is null || mask is null || error is not null)
@@ -78,7 +77,7 @@ public abstract class GenerateOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
-        try { return new(Shape(ctx, area, sized, radius, height, thickness), pattern, mask); }
+        try { return new(Shape(ctx, area, sized, radius, height, thickness), pattern, mask, sized); }
         catch (Exception e) when (e is ArgumentException or OverflowException)
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops." + OperationText.KeyOf(Id) + ".doesnt_fit")); // text-keys: ops.*.doesnt_fit
@@ -90,8 +89,8 @@ public abstract class GenerateOperation : KernelOperation
     /// <remarks>A shape with a size of its own can be bigger than the marked area it stands in: the answer says it was cut.
     /// Looked up before the change is made: a cancel after it would lose the answer to a change that stands.</remarks>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
-        bool cut = await Cut(ctx);
     {
+        bool cut = await Cut(ctx);
         var done = await base.RunAsync(ctx);
         return done.Ok && cut ? done with { Text = done.Text + " " + ShaperLocale.In(ctx.Language, "ops.kernel.cut_at_edge") } : done;
     }
@@ -99,12 +98,11 @@ public abstract class GenerateOperation : KernelOperation
     private Task<bool> Cut(OperationContext ctx)
     {
         // A thick line runs from corner to corner of its area, so its ends always stand out of it a little.
-        if (Kind == GenerateKind.Line || EffectiveSelection(ctx) is not { } area || Read(ctx, out _) is not { Shape: { } shape }) return Task.FromResult(false);
+        if (Kind == GenerateKind.Line || EffectiveSelection(ctx) is not { } area || Read(ctx, out _) is not { Shape: { } shape } made) return Task.FromResult(false);
         var box = shape.Bounds;
         if (box.Intersect(area.Bounds.ToCore()) != box) return Task.FromResult(true); // every side of the box has a cell of the shape
         // Within the bounds, only a round or drawn area can still cut it; a shape without a size of its own fills such an area.
-        if (area is CuboidSelection or ShapeArea || !(ctx.Args.Has(Ids.Radius) || ctx.Args.Has(Ids.Size) || ctx.Args.Positional(1) is not null))
-            return Task.FromResult(false);
+        if (area is CuboidSelection or ShapeArea || !made.Sized) return Task.FromResult(false);
         return ctx.OffTick("shaper.shape.cut", cancel =>
         {
             for (int y = box.Y; y < box.Y + box.SizeY; y++)
@@ -120,6 +118,9 @@ public abstract class GenerateOperation : KernelOperation
 
     /// <summary>The box the shape is made in: the marked area's, or null when nothing is marked.</summary>
     protected virtual CellBox? Area(OperationContext ctx) => ctx.Selection?.Bounds;
+
+    /// <summary>Which typed word is the <paramref name="nth"/> size (1 the radius, 2 the height).</summary>
+    protected virtual int SizeWord(OperationContext ctx, int nth) => nth;
 
     /// <summary>What is wrong with the shape's own options, in the player's language, or null.</summary>
     protected virtual string? BadOption(OperationContext ctx) => null;
@@ -308,6 +309,17 @@ public sealed class ArchOperation : GenerateOperation
     }
 
     /// <inheritdoc/>
+    /// <remarks>An arch that opens also takes the words about objects (confirm, noprops), wherever they stand.</remarks>
+    protected override int SizeWord(OperationContext ctx, int nth)
+    {
+        if (!ArchOptions.TryOpen(ctx.Args, out bool open) || !open) return nth;
+        int at = 1;
+        for (int sizes = 0; ctx.Args.Positional(at) is { } word; at++)
+            if (AreaObjects.Word(word) is not null && ++sizes == nth) break;
+        return at;
+    }
+
+    /// <inheritdoc/>
     protected override string? BadOption(OperationContext ctx)
     {
         if (!WedgeOptions.TryFacing(ctx.Args.Get(ArchOptions.Facing), out _))
@@ -391,18 +403,6 @@ public sealed class LineOperation : GenerateOperation
     }
 
     /// <inheritdoc/>
-    protected override CellBox? Area(OperationContext ctx) => Given(ctx) is { } ends ? new CellBox(ends.A.X, ends.A.Y, ends.A.Z, 1, 1, 1) : base.Area(ctx);
-
-    /// <inheritdoc/>
-    protected override string? BadOption(OperationContext ctx) =>
-        (ctx.Args.Has(Ids.Start) || ctx.Args.Has(Ids.End)) && Given(ctx) is null ? ShaperLocale.In(ctx.Language, "ops.line.bad_ends") : null;
-
-    /// <inheritdoc/>
-    protected override Generation Shape(OperationContext ctx, CellBox b, bool sized, int radius, int height, int thickness)
-    {
-        var given = Given(ctx);
-        var ends = given ?? Ends(ctx, b);
-    /// <inheritdoc/>
     /// <remarks>A line that goes in parts is never planned whole, so its cells are counted for the group's limit before the
     /// first part is written; any other is counted when it is planned.</remarks>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
@@ -416,6 +416,18 @@ public sealed class LineOperation : GenerateOperation
         return await base.RunAsync(ctx);
     }
 
+    /// <inheritdoc/>
+    protected override CellBox? Area(OperationContext ctx) => Given(ctx) is { } ends ? new CellBox(ends.A.X, ends.A.Y, ends.A.Z, 1, 1, 1) : base.Area(ctx);
+
+    /// <inheritdoc/>
+    protected override string? BadOption(OperationContext ctx) =>
+        (ctx.Args.Has(Ids.Start) || ctx.Args.Has(Ids.End)) && Given(ctx) is null ? ShaperLocale.In(ctx.Language, "ops.line.bad_ends") : null;
+
+    /// <inheritdoc/>
+    protected override Generation Shape(OperationContext ctx, CellBox b, bool sized, int radius, int height, int thickness)
+    {
+        var given = Given(ctx);
+        var ends = given ?? Ends(ctx, b);
         if (given is not null || ctx.Selection is CuboidSelection) _ = Around(ends, thickness);
         return Between(ends, thickness);
     }
