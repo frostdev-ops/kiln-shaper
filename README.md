@@ -737,7 +737,7 @@ All of them are in Kiln 0.2.0-dev.33.7 (mod API 0.2.63), the oldest version Shap
 | `ToolInput`, `GameInput.HeldItem`, `KeyBindings`, `KeyInput` | Shaper mode's mouse and keys, what is in your hand, the Keys page |
 | `Render`, `Crosshair`, `Camera`, `Hud` | Previews, the aim point, Plan View, the hint row and messages |
 | `Ui` | The ring, the cards and the side panel |
-| `BuildCursor`, `HammerMaterials`, `WorldTables` | Free hammer placement, any material on the hammer, the bigger pieces |
+| `BuildCursor`, `HammerMaterials`, `WorldTables` | Build in the air, any material on the hammer, the bigger pieces |
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 
