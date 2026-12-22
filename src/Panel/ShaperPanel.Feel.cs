@@ -75,7 +75,7 @@ public sealed partial class ShaperPanel
             var c = ui.Cursor;
             k.Tip(it.MinX, it.MinY - k.U(34), why, c.ScreenX + c.AvailWidth);
         }
-        if (Pointed(k, footerButtons[2])) Hint(ShaperLocale.Get("panel.feel.hint.undo"));
+        if (session.Grant.HistoryEntries > 0 && Pointed(k, footerButtons[2])) Hint(ShaperLocale.Get("panel.feel.hint.undo"));
     }
 
     private readonly Dictionary<string, long> slotShown = [];
