@@ -3527,10 +3527,13 @@
     "preview_remove": "Remove this zone? Press Enter to confirm. Nothing has changed yet.",
     "preview": "Zone preview. Press Enter to save it.",
     "removed": "Zone removed. This can't be undone.",
+      // {0} the zone that is there now, {1} its rules, {2} the new name, {3} the new rules, {4} its size, {5} the command
+      "replace": "{0} already exists. This replaces its area and rules ({1}) with {2} ({3}, {4}). It can't be undone. To do it: {5}",
     "saved_note": "Zone saved. Edit or remove it to change it again.",
     // {0} {1} {2} where the altar is (metres)
     "altar_at": "Flame Altar at {0:0.#}, {1:0.#}, {2:0.#}",
     // {0} {1} {2} where the altar is, {3} how far from the player (metres)
+    "preview_replace": "{0} already exists. Press Enter to replace its area and rules with this. Nothing has changed yet.",
     "altar_at_away": "Flame Altar at {0:0.#}, {1:0.#}, {2:0.#} ({3:0} m away)",
     "altars": {
       "unavailable": "Architect altars aren't available in this world yet.",

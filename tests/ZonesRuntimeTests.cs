@@ -5,6 +5,7 @@ using KilnShaper.Client;
 using KilnShaper.Operations;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using KilnShaper.Server;
 using KilnShaper.Tests.Fakes;
 using KilnShaper.Zones;
@@ -118,6 +119,51 @@ public sealed class ZonesRuntimeTests
             ShaperGrant.None, null, null, null, CancellationToken.None);
         var op = new ZoneOperation(z); var r = await op.RunAsync(C(true)); Assert.True(r.Ok, r.Text); Assert.Empty(z.Removes);
         args.Set("preview.token", r.Data!.GetString("preview.token")); r = await op.RunAsync(C(false)); Assert.True(r.Ok, r.Text); Assert.Equal("gone", Assert.Single(z.Removes));
+    }
+    // OBJ-I: the panel shows only its own previews' answers.
+    [Theory]
+    [InlineData(true, "Moved to the zone.")]
+    [InlineData(false, "You couldn't be moved there.")]
+    public void Where_a_jump_went_or_why_not_shows_on_the_tab(bool ok, string text)
+    {
+        var s = new PanelSessionTests.Session(); var model = new ZonesViewModel();
+        if (ok) model.Enqueue(new ShaperResult(9, "zone.jump", true, 0, 0, text, new ShaperArgs()));
+        else model.Enqueue(new ShaperRefusal(9, "zone.jump", RefusalCode.WorldRefused, text));
+        model.ReadReplies(s, 1000); Assert.Equal(text, model.Note);
+    }
+    // OBJ-F: the list is asked for while someone looks at the zones, not by everyone in Shaper mode.
+    [Fact] public void The_zone_list_is_asked_for_only_while_someone_looks_at_it()
+    {
+        var model = new ZonesViewModel();
+        Assert.False(model.Watched(admin: false, mode: true, 10_000));
+        Assert.True(model.Watched(admin: true, mode: true, 10_000));
+        Assert.False(model.Watched(admin: true, mode: false, 10_000));
+        model.Seen(10_000);
+        Assert.True(model.Watched(admin: false, mode: true, 10_100));
+        Assert.False(model.Watched(admin: false, mode: true, 10_600));
+    }
+    // DATA-14
+    [Fact] public async Task Setting_a_zone_that_exists_says_that_it_is_replaced()
+    {
+        var z = new ZoneFake(); var grid = new FakeWorld(); var state = new PlayerShaperState(new(3));
+        var area = new CuboidSelection(new(0, 0, 0, 8, 8, 8));
+        OperationContext C(string? word, RequestFlags flags = 0)
+        {
+            var args = new ShaperArgs().Set("#0", "set").Set("#1", "spawn").Set("noBuilding", "on");
+            if (word is not null) args.Set("#2", word);
+            return new(new(new(3), "Player") { FromCommand = true }, new(1, "zone", null, args, flags), state, grid, ShaperGrant.None, area, null, null, CancellationToken.None);
+        }
+        var op = new ZoneOperation(z);
+        Assert.StartsWith("This creates spawn (No building", (await op.RunAsync(C(null))).Text);
+        z.Entries.Add(ZoneGeometry.Entry("spawn", "kiln-shaper", new() { Name = "Spawn town", Min = new(0, 0, 0), Max = new(2, 2, 2),
+            Rules = ZoneRules.NoGlider }, 1, true, ZoneRules.NoGlider, ""));
+        var asked = await op.RunAsync(C(null));
+        Assert.StartsWith("Spawn town already exists. This replaces its area and rules (No gliding) with spawn (No building", asked.Text);
+        Assert.Contains("It can't be undone.", asked.Text);
+        Assert.Empty(z.Sets);
+        Assert.StartsWith("Spawn town already exists.", (await op.RunAsync(C(null, RequestFlags.Preview))).Text);
+        Assert.True((await op.RunAsync(C("confirm"))).Ok);
+        Assert.Equal("spawn", Assert.Single(z.Sets).Key);
     }
     [Fact] public void Clearing_a_pending_fallback_choice_rejects_its_late_reply()
     {

@@ -127,7 +127,7 @@ public sealed class ZonesClientRuntime : IShaperClientFeature
                 return;
             }
             model.ReadReplies(session, Environment.TickCount64);
-            if (modeActive()) model.Refresh(session, Environment.TickCount64);
+            if (model.Watched(session.Grant.Admin, modeActive(), Environment.TickCount64)) model.Refresh(session, Environment.TickCount64);
             if (!session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Zones) == 0) model.Clear();
         }
         // Notices are for the affected player, not only editor users or people with Shaper mode on.
@@ -140,9 +140,9 @@ public sealed class ZonesClientRuntime : IShaperClientFeature
         lock (model.Gate)
         {
             var plan = ZonesDrawing.Plan(model.Zones, session.Grant.Admin, modeActive(), frame.Camera.Position);
+            if (plan.Count == 0) return;
             ZonesDrawing.Draw(frame.World, plan);
-            var winner = ZoneGeometry.Winner(model.Zones, frame.Camera.Position);
-            if (plan.Count > 0 && winner is { } z) frame.World.Label(ZoneGeometry.Mid(z.Min, z.Max), ShaperLocale.Get("zones.here", z.DisplayName, ZonesText.Rules(z.Zone.Rules)), ZonesText.Colour(z.Zone.Rules));
+            if (ZoneGeometry.Winner(model.Zones, frame.Camera.Position) is { } z) frame.World.Label(ZoneGeometry.Mid(z.Min, z.Max), ShaperLocale.Get("zones.here", z.DisplayName, ZonesText.Rules(z.Zone.Rules)), ZonesText.Colour(z.Zone.Rules));
         }
     }
     public void Dispose()

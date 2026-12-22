@@ -148,7 +148,11 @@ public sealed class KilnZonesWorld : IZonesWorld, IAltarRoomSource
         catch (ArgumentException) { return ZoneWriteResult.Said(false, TextRef.Of("zones.write.altar_invalid")); }
     }
     public async Task<ZoneWriteResult> Jump(EntityId player, WorldPosition position)
-    { var r = await Teleport.To(player, position); return ZoneWriteResult.Said(r.Moved, r.Moved ? TextRef.Of("zones.jump.done") : TextRef.Of("zones.jump.failed")); }
+    {
+        // The middle of a zone can be in the air or under the ground: land on the ground there, as a jump to a chest does.
+        var r = await Teleport.To(player, position, new TeleportOptions { FindGround = true });
+        return ZoneWriteResult.Said(r.Moved, r.Moved ? TextRef.Of("zones.jump.done") : TextRef.Of("zones.jump.failed"));
+    }
     internal static ZoneEntry Map(RuleZoneInfo z) => new(z.Key, z.Owner, z.Zone, z.Order, z.Active, z.Enforced,
         !z.Active ? ZoneReasons.Inactive : (z.Zone.Rules & ~z.Enforced) != 0 ? ZoneReasons.Waiting : "",
         z.Min, z.Max, z.Volume);
