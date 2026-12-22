@@ -156,6 +156,17 @@ public sealed class ZonesRuntimeTests
         Assert.False(result.Ok);
         Assert.Equal("That zone isn't here. Refresh the list.", result.Text);
     }
+    [Theory]
+    [InlineData(true, TeleportFlags.None, "zones.jump.done")]
+    [InlineData(true, TeleportFlags.OffTarget, "zones.jump.done")]
+    [InlineData(true, TeleportFlags.OffTarget | TeleportFlags.RawTarget, "zones.jump.no_ground")]
+    [InlineData(false, TeleportFlags.TimedOut, "zones.jump.failed")]
+    public void A_jump_says_when_there_was_no_ground_to_land_on(bool moved, TeleportFlags flags, string key)
+    {
+        var answer = KilnZonesWorld.JumpAnswer(moved, flags);
+        Assert.Equal(moved, answer.Ok);
+        Assert.Equal(ShaperLocale.In("en", key), answer.TextIn("en"));
+    }
     // DATA-14
     [Fact] public async Task Setting_a_zone_that_exists_says_that_it_is_replaced()
     {
