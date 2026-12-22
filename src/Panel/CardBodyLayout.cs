@@ -102,7 +102,7 @@ internal sealed class ButtonRowLayout
 /// all at the right end. The name comes first: with a long name fewer of the last ones show.</summary>
 internal readonly record struct MaterialRowLayout(float Name, float NameWidth, float Recent, int Recents, float All)
 {
-    public const float Slot = 60, SmallSlot = 38, SmallGap = 8, Gap = 10;
+    public const float Slot = 60, SwapSlot = 44, SmallSlot = 38, SmallGap = 8, Gap = 10;
     public const int MostRecent = 3;
 
     /// <param name="name">The name's words in one line.</param>

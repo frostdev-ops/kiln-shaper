@@ -161,20 +161,21 @@ public sealed class BrushClientTests
     }
 
     [Fact]
-    public void Start_shaping_also_sets_the_shaper_brush_up_and_says_the_answer()
+    public void A_brush_on_the_card_hands_out_a_shaper_brush_only_when_asked_and_says_the_answer()
     {
         var session = new PanelSessionTests.Session();
         using var panel = new ShaperPanel(session);
         var said = new List<string>();
         panel.Say = said.Add;
-        var draft = new PanelDraft("brush", Parameters: new Dictionary<string, string>
-        {
-            ["kind"] = "smooth", ["radius"] = "6", ["size"] = "6", ["strength"] = "0.5", ["falloff"] = "smooth", ["material"] = "0",
-            ["height"] = "8", ["merge"] = "0",
-        });
-        typeof(ShaperPanel).GetMethod("StartShaping", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(panel, [draft, "Brush: Smooth"]);
+        Assert.True(panel.Choose("ground", "ground.smooth"));
+        panel.SideNumber("size", 6);
+        panel.SideNumber("strength", 50);
+        panel.Confirm();                 // "Back to the world" with the brush in hand
+        panel.Tick();
         Assert.NotNull(panel.ArmedTool); // Shaper mode's brush, as before
+        Assert.DoesNotContain(session.Sent, s => s.Op == "brush"); // and no Shaper Brush in the bag for it
+        panel.GiveBrushItem();
+        panel.Tick();
         var setUp = Assert.Single(session.Sent);
         Assert.Equal("brush", setUp.Op);
         Assert.Equal("1", setUp.Args.Get(Ops.BrushPreset.SetKey));

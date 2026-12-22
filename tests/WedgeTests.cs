@@ -168,7 +168,7 @@ public sealed class WedgeTests
     {
         foreach (var language in new[] { ShaperLocale.English, "ko" })
             foreach (var key in new[] { "ops.wedge.name", "ops.wedge.usage", "ops.wedge.doesnt_fit", "ops.wedge.bad_facing", "ops.wedge.bad_angle",
-                "tools.shapes.variants.wedge", "panel.strip.slope", "panel.shapes.wedge_face_me", "panel.shapes.wedge_sink_note" })
+                "tools.shapes.variants.wedge", "panel.strip.slope", "panel.shapes.wedge_face_me" })
                 Assert.NotEqual(key, ShaperLocale.In(language, key));
         Assert.Equal(new WedgeOperation().Usage, ShaperLocale.In(ShaperLocale.English, "ops.wedge.usage"));
         Assert.Contains("wedge", ShaperLocale.In(ShaperLocale.English, "ops.wedge.doesnt_fit"));
@@ -240,7 +240,7 @@ public sealed class WedgeTests
         Assert.Equal((30, "0.58"), WedgeReadout.Numbers(8, 4, 30));
         Assert.Equal((60, "1.73"), WedgeReadout.Numbers(3, 9, 60));
         Assert.Equal((32, "0.62"), WedgeReadout.Numbers(13, 8, 0));
-        Assert.Equal("Slope 27° · rises 0.5 per block", WedgeReadout.Text(8, 4, 0));
+        Assert.Equal("Slope 27° · rises 0.5 m per metre", WedgeReadout.Text(8, 4, 0));
         Assert.Equal("", WedgeReadout.Text(0, 4, 0));
         // Made once for the same numbers (the strip and card ask every frame).
         var readout = new WedgeReadout();
@@ -372,9 +372,9 @@ public sealed class WedgeTests
         Assert.True(p.Choose("shapes", "shapes.wedge"));
         p.Hold();
         var (_, settings) = p.StripText();
-        Assert.Equal("Slope 27° · rises 0.5 per block", settings);
+        Assert.Equal("Slope 27° · rises 0.5 m per metre", settings);
         Assert.Same(settings, p.StripText().Settings);
         p.SetWedge("north", 0); // along z the run is 3: atan(4/3)
-        Assert.Equal("Slope 53° · rises 1.33 per block", p.StripText().Settings);
+        Assert.Equal("Slope 53° · rises 1.33 m per metre", p.StripText().Settings);
     }
 }

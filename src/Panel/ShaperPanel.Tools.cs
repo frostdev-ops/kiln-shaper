@@ -81,13 +81,6 @@ public sealed partial class ShaperPanel
     /// <summary>Tells the player something with the panel closed (the game's toast).</summary>
     internal Action<string>? Say { get; set; }
     private uint brushSetUpId;
-    /// <summary>s3-brush: Start shaping arms Shaper mode's brush as before, and sets the player's Shaper Brush up the way
-    /// <c>//brush</c> does (one is given when the bag has none); the server's answer says so.</summary>
-    private void StartShaping(PanelDraft draft, string name)
-    {
-        if (!Arm(draft, name, 0, close: true)) return;
-        lock (gate) brushSetUpId = session.Send("brush", Ops.BrushPreset.PanelSetUp(draft.Parameters));
-    }
     private bool ReadBrushSetUp(uint id, string text)
     {
         if (id != brushSetUpId || brushSetUpId == 0) return false;
@@ -211,7 +204,8 @@ public sealed partial class ShaperPanel
         {
             lock (panel.gate)
             {
-                if (panel.disposed || panel.Job.Active) return;
+                if (panel.disposed) return;
+                if (panel.Job.Active) { panel.incoming.Enqueue(panel.StillRunning); return; }
                 CellPos at;
                 try { at = new(click.Cell.X, checked(click.Cell.Y + offsetY), click.Cell.Z); }
                 catch (OverflowException) { return; }

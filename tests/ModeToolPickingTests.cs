@@ -971,8 +971,9 @@ public sealed class ModeToolPickingTests
         r.Tick();
 
         var fillVariant = ShaperJobs.ById("fill")!.Variants[0];
-        var line = new PanelEnterLine("Fill with Stone", "", true);
-        Assert.Equal("Shift+Numpad6 · Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
+        Assert.True(r.Panel.Choose("fill", fillVariant.Id));
+        string Make() => r.Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font()).Buttons[0].Label;
+        Assert.Contains("Shift+Numpad6", Make()); // the footer's button says the key
 
         var snapshot = r.Client.Shortcuts.Current;
         Assert.Equal("Ctrl+Numpad9", snapshot.Pair("grow", "shrink", "Shift + wheel"));
@@ -995,7 +996,8 @@ public sealed class ModeToolPickingTests
         Assert.Equal("(no key)", unbound.CardKeys); // the first-use note read "Keys  open tool cards"
         // in a sentence ("{0} makes the change") the missing key is said, not a key called None
         Assert.Equal(("(no key)", "(no key)", "(no key)"), (unbound.Label("confirm"), unbound.Label("back", "Esc"), unbound.Pair("grow", "shrink", "Shift + wheel")));
-        Assert.Equal("Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
+        r.Now += 2_000;                 // the labels are read once a second
+        Assert.Contains("(no key)", Make());
 
         var modeHints = Hands.Row(r.Client.Selection, false, true, true, null, null,
             EscapeStep.ClearSelection, false, false, true, unbound);

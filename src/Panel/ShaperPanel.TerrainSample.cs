@@ -7,8 +7,8 @@ using KilnShaper.Protocol;
 
 namespace KilnShaper.Panel;
 
-/// <summary>Terrain eyedropper integration on <see cref="ShaperPanel"/>: routes sampled materials through the existing
-/// palette selection path into Paint, preserves active material mixes without silently overwriting them, tracks context
+/// <summary>Terrain eyedropper integration on <see cref="ShaperPanel"/>: a middle click takes the material for the tool in hand, or
+/// through the existing palette selection path into Paint when that tool uses none; preserves active material mixes without silently overwriting them, tracks context
 /// changes for stale-response rejection, and draws localized swatch/mix controls.</summary>
 public sealed partial class ShaperPanel
 {
@@ -59,7 +59,11 @@ public sealed partial class ShaperPanel
                 Disarm(); Drop(); debounce.Cancel();
                 job = r.Job;
                 if (r.Job is { } k && r.JobVariant is { } kv) variantOf[k.Id] = kv;
-                if (VariantOf(job) is { } v && KindOf(v) == JobKind.Area) Changed();
+                if (VariantOf(job) is { } v)
+                {
+                    TakeNumbers(v);
+                    if (KindOf(v) == JobKind.Area) Changed();
+                }
             }
             lastTerrainSample = null; // the Ground card's "Paint · Clay" line no longer says what is in hand
             Message = ShaperEscape.BackTo(r.Name);
@@ -185,6 +189,8 @@ public sealed partial class ShaperPanel
         string displayName = ResolveSampleName(sample, existing);
         ItemId icon = existing is { Icon.IsNone: false } ? existing.Icon : sample.Icon;
         Color swatch = TerrainSampleHud.SwatchFor(sample.Material, existing?.Swatch);
+
+        if (SampleTool() is { } inHand) return SampleForTool(inHand, sample, existing, new(sample.Material, displayName, swatch, icon, MixPreserved: false), replaceMix);
 
         // Never silently overwrite an active material mix (panel mix or external //brush mix pattern).
         bool externalMix = job is null && armedTool is BrushDabTool extCheck
@@ -319,33 +325,42 @@ public sealed partial class ShaperPanel
         return TerrainSampleOutcome.Ok(notice);
     }
 
-    /// <summary>Draws the localized eyedropper hint, last sampled swatch/name and optional "Replace mix" button in the
-    /// Ground brush card (wired via coordinator INTEGRATION.patch in ShaperPanel.Drawing.cs).</summary>
-    internal void DrawTerrainSampleNotice(UiDraw ui, UiKit k, JobVariant v)
+    // ---- the tool in hand takes the sample ----
+
+    /// <summary>Replace and Swap material: the next middle click is what it becomes (the one before was what changes).</summary>
+    private bool sampleInto;
+
+    /// <summary>The tool a middle click takes the material for: the one in hand when it uses a material, else none (Paint is picked then).
+    /// Paint itself, a typed brush and a feature's tool go their own way.</summary>
+    private JobVariant? SampleTool() => featureTool is null && VariantOf(job) is { Id: not "ground.paint" } v && (v.NeedsMaterial || Swaps(v)) &&
+        ShaperJobs.Allowed(v, session.Grant) && (armedTool is not null || KindOf(v) == JobKind.Area) ? v : null;
+
+    /// <summary>The sampled material goes to <paramref name="v"/>, the tool in hand: to its one row, or first to Change and then to Into.
+    /// The mix stays until the player asks for it to go (<see cref="ApplyPendingSampleReplacingMix"/>), as with Paint.</summary>
+    private TerrainSampleOutcome SampleForTool(JobVariant v, TerrainSampleMatch sample, MaterialChoice? known, SampledMaterialNotice taken, bool replaceMix)
     {
-        if (v.Group == "area") return;
-        if (!Shortcuts["sample"].IsNone)
-            PanelLayout.Note(ui, TerrainSampleText.PanelHint(Shortcuts.Label("sample")));
-        if (lastTerrainSample is not { } notice) return;
-        var c = ui.Cursor;
-        float side = k.U(22), gap = k.U(8), x = c.ScreenX, y = c.ScreenY;
-        var itemIcon = notice.Icon.IsNone ? null : Ui.ItemImage(notice.Icon);
-        if (itemIcon is not null) k.ItemSlot(x, y, x + side, y + side, itemIcon, false, default);
-        else
+        bool change = Swaps(v) && !sampleInto;
+        if (!change && mix.Count > 0 && !replaceMix)
         {
-            ui.DrawRect(x, y, x + side, y + side, notice.Swatch, k.U(3), filled: true);
-            ui.DrawRect(x, y, x + side, y + side, k.TokenColor(UiToken.Gold), k.U(3), filled: false);
+            pendingMixSample = lastTerrainSample = taken with { MixPreserved = true };
+            Message = pendingMixSample.FeedbackText;
+            return TerrainSampleOutcome.PreservedMix(pendingMixSample);
         }
-        blueprintTexts.Begin(k);
-        var banner = blueprintTexts.Fit(notice.BannerText, GameTextStyle.UiControl, Sz(k, 14), Math.Min(Sz(k, 14), 11), c.AvailWidth - side - gap, float.MaxValue, 3);
-        float words = banner.Lines.Count * k.LineHeight(GameTextStyle.UiControl, banner.Size);
-        BlueprintTexts.Draw(k, banner, x + side + gap, y + Math.Max(0, (side - words) / 2), GameTextStyle.UiControl);
-        PanelLayout.Block(ui, k, x, y, x + c.AvailWidth, y + Math.Max(side, words) + k.U(4));
-        if (pendingMixSample is { } pending && HasActiveMix &&
-            Chip(ui, "sample.replace_mix", TerrainSampleText.ReplaceMix(pending.Name)))
+        if (known is null)
+            Materials = new(Materials.Choices.Append(new(sample.Material, taken.Name,
+                string.IsNullOrWhiteSpace(sample.Category) ? sample.Material < 128 ? "Ground" : "Blocks" : sample.Category, taken.Icon, taken.Swatch)));
+        SyncArmedSettings(); // the size the wheel set in the world stays
+        flyoutOpen = false; pendingMixSample = null;
+        if (change) SetFromMaterial(sample.Material);
+        else SetMaterial(sample.Material);
+        sampleInto = change;
+        if (State.Open && Palette.Open) Close();
+        lastTerrainSample = taken = taken with
         {
-            ApplyPendingSampleReplacingMix();
-        }
+            Tool = !Swaps(v) ? v.Label : v.Label + " · " + (change ? ShaperLocale.Get("panel.material.change") : ShaperLocale.Get("panel.material.into")),
+        };
+        Message = taken.FeedbackText;
+        return TerrainSampleOutcome.Ok(taken);
     }
 
     private static string ResolveSampleName(TerrainSampleMatch sample, MaterialChoice? existing)

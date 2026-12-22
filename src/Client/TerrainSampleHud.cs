@@ -8,15 +8,16 @@ public sealed record TerrainSampleMatch(byte Material, string Name, string Categ
 /// <summary>Visible HUD/panel summary of a sampled material: its localized name, swatch colour, optional item icon,
 /// and whether an active material mix was preserved instead of overwritten.</summary>
 public sealed record SampledMaterialNotice(byte Material, string Name, Color Swatch, ItemId Icon, bool MixPreserved,
-    string? SwitchedFrom = null, string? BackKey = null)
+    string? SwitchedFrom = null, string? BackKey = null, string? Tool = null)
 {
     /// <summary>Compact HUD text shown next to the swatch.</summary>
-    public string BannerText => MixPreserved ? TerrainSampleText.MixKeptBanner(Name) : TerrainSampleText.Banner(Name);
+    public string BannerText => MixPreserved ? TerrainSampleText.MixKeptBanner(Name) : Tool is { } tool ? TerrainSampleText.Taken(tool, Name) : TerrainSampleText.Banner(Name);
 
     /// <summary>Longer toast/panel confirmation text. level-grass: when the sample switched the tool to Paint
     /// (<see cref="SwitchedFrom"/>, the tool before it), it says so and how to go back ("Now on Paint with Clay. Esc: back to
     /// Raise."); without a back key bound, only the first half.</summary>
     public string FeedbackText => MixPreserved ? TerrainSampleText.MixKept(Name)
+        : Tool is { } tool ? TerrainSampleText.Taken(tool, Name)
         : SwitchedFrom is { } from ? TerrainSampleText.Switched(Name, BackKey, from)
         : TerrainSampleText.Sampled(Name);
 }

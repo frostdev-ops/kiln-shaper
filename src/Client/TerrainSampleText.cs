@@ -60,6 +60,10 @@ internal static class TerrainSampleText
     public static string Banner(string name) =>
         Text(ShaperLocale.Get("sample.banner", name), "sample.banner", "Paint · {0}", name);
 
+    /// <summary>The tool in hand took the material ("Fill: Stone", "Replace · Change: Stone").</summary>
+    public static string Taken(string tool, string name) =>
+        Text(ShaperLocale.Get("sample.taken", tool, name), "sample.taken", "{0}: {1}", tool, name);
+
     public static string MixKept(string name) =>
         Text(ShaperLocale.Get("sample.mix_kept", name), "sample.mix_kept",
             "Sampled {0} — active mix kept. Clear the mix to paint with it.", name);
@@ -69,9 +73,6 @@ internal static class TerrainSampleText
 
     public static string ReplaceMix(string name) =>
         Text(ShaperLocale.Get("sample.replace_mix", name), "sample.replace_mix", "Replace mix with {0}", name);
-
-    public static string PanelHint(string key) =>
-        Text(ShaperLocale.Get("sample.panel_hint", key), "sample.panel_hint", "{0}: sample terrain material into Paint.", key);
 
     private static string Text(string localized, string key, string fallback, params object?[] args) =>
         localized == key ? (args.Length == 0 ? fallback : JsonLocale.Fill(fallback, args)) : localized;

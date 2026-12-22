@@ -483,8 +483,6 @@ public sealed class CurveClientTests
         var wire = new CurveWire(1, true, 2, 8, 3, [(new CellPos(0, 0, 0), 100), (new CellPos(5, 0, 0), 100), (new CellPos(5, 0, 5), 100)]);
         Assert.Equal(new CurveLook(true, 2, 8, 3), CurveLook.Of(wire, "round"));
         Assert.Equal("3 points · a loop · 1,500 cells", CurveLook.Status(wire, 1500));
-        Assert.Equal("4 m wide and 1.5 m tall", CurveLook.Metres(true, 2, 8, 3, 0.5));
-        Assert.Equal("2 m across", CurveLook.Metres(false, 2, 8, 3, 0.5));
     }
 
     [Fact]

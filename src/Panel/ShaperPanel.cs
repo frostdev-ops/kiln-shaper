@@ -188,7 +188,8 @@ public sealed partial class ShaperPanel : IShaperPanel
     {
         lock (gate)
         {
-            if (disposed || !session.Connected || !session.Grant.CanUse || Job.Active || State.Phase == PreviewPhase.Applying) return false;
+            if (disposed || !session.Connected || !session.Grant.CanUse) return false;
+            if (Job.Active || State.Phase == PreviewPhase.Applying) { if (!auto) incoming.Enqueue(StillRunning); return false; }
             if (started && Environment.CurrentManagedThreadId != clientThread)
             {
                 var snapshot = Snapshot(draft);
@@ -204,7 +205,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
             State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
-            stagedPatience = PreviewPatienceMs(selectionOverride is null && frozenSelection is not null ? session.Selection.Cells : 0);
+            stagedPatience = PreviewPatienceMs(frozenSelection is not { } sent ? 0 : selectionOverride is null ? session.Selection.Cells : sent.Bounds.Count);
             Signals.Raise(UiSignal.PreviewBuilding, Clock());
             previewSucceeded = surfaceReceived = historyPreview = false;
             Message = ShaperLocale.Get("panel.messages.preparing");
@@ -246,6 +247,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 incoming.Enqueue(() => { if (id == State.PreviewId) Apply(); });
                 return true;
             }
+            if (Job.Active) { StillRunning(); return false; }
             if (EnterWaits() || State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);
             if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
@@ -305,7 +307,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Message = SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite ? blockedSite.Refusal
                 : SitePreview is { Ok: true } ? SiteConfirmationLabel() + " · " + ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
                 : historyPreview ? Message + " " + ShaperLocale.Get("toasts.preview_ready_keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
-                : ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
+                : ReadyLine();
     }
     private void ReceivePreview(ShaperPreview p) => incoming.Enqueue(() =>
     {
@@ -315,6 +317,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
     {
+        NoteCopy(r);
         if (ReadList(() => ReadPanelResult(r)) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterResult(r) || ReadCardAnswer(r.Id, r.Ok, r.Text)) return;
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
         if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
@@ -327,6 +330,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (Marker is not null && r.Data.GetLong(ShaperPreviewKeys.Chest) > 0) previewBindings[ShaperPreviewKeys.Expected] = r.Data.GetString(ShaperPreviewKeys.Chest);
             // The token binds Enter to the previewed plan, marker or not (clipboard/schem previews only send surfaces).
             if (r.Data.Has(ShaperPreviewKeys.Token)) previewBindings[ShaperPreviewKeys.Token] = r.Data.GetString(ShaperPreviewKeys.Token);
+            NoteReady(r);
             if (historyPreview) Message = r.Text;
             previewSucceeded = true; TryReady(); return;
         }
@@ -337,7 +341,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Signals.Raise(UiSignal.Applied, Clock(), r.Text);
         // An undo or redo makes no change of its own: it moves one to the other list, so the server's lists are read again.
         if (r.Op is "undo" or "redo") RefreshHistoryQuietly();
-        else if (r.JournalId != 0) History.Add(new(r.JournalId, r.Data.Get(Server.HistoryLabels.NameKey) ?? PlainOperation(r.Op), r.CellsChanged, false));
+        else if (r.JournalId != 0) History.Add(new(r.JournalId, r.Data.Get(Server.HistoryLabels.NameKey) ?? PlainOperation(r.Op), r.CellsChanged, false, UnixNow()));
     });
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
@@ -358,7 +362,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (r.Id == State.PreviewId) { Drop(); TurnedDown(r.Text); }
         if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; TurnedDown(r.Text); }
     });
-    private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { Drop(); Changed(); });
+    private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { NoteFirstCorner(); Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
     {
         bool rightsChanged = (lastGrant with { Text = g.Text }) != g;
@@ -541,7 +545,8 @@ public sealed partial class ShaperPanel : IShaperPanel
     }
 }
 
-public sealed record PanelHistoryEntry(long Id, string Name, long Cells, bool Undone);
+/// <param name="At">When it was made, in Unix seconds; 0 when the server didn't say.</param>
+public sealed record PanelHistoryEntry(long Id, string Name, long Cells, bool Undone, long At = 0);
 public sealed class PanelHistory
 {
     private readonly List<PanelHistoryEntry> entries = [];

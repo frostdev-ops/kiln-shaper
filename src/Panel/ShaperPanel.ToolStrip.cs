@@ -259,7 +259,7 @@ public sealed partial class ShaperPanel
     // The material MakeDraft would send for it.
     private HandMaterial AreaMaterial(JobVariant v)
     {
-        if (KeepsGroundMaterial(v)) return new(HandMaterialKind.Own);
+        if (UsesGroundsOwn(v)) return new(HandMaterialKind.Own);
         if (!v.NeedsMaterial) return default;
         if (WaterFor(v)) return new(HandMaterialKind.Water);
         if (mix.Count > 0)
@@ -294,7 +294,9 @@ public sealed partial class ShaperPanel
                 bool ofHand = own?.OwnPreviewShown == true;
                 // A paste, and what features stage ("prop-place"), don't use the area the preview was sent with.
                 var box = draft.Operation == "paste" ? ofHand ? own!.Spot : null
-                    : draft.Operation is "undo" or "redo" || draft.Operation.Contains('-') ? null : frozenSelection?.Bounds;
+                    : draft.Operation is "undo" or "redo" || draft.Operation.Contains('-') ? null
+                    // Raise, Lower and Level reach past the marked area, but the marked area is what the player marked
+                    : AreaReach.Reaches(draft.Operation) && session.Selection.Selection is { } marked ? marked.Bounds : frozenSelection?.Bounds;
                 string id = HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material), draft.Parameters?.GetValueOrDefault("fragments"));
                 return new(phase, phase == HandPhase.Running ? (int)(Job.Fraction * 100) : 0, id, box, ofHand);
             }

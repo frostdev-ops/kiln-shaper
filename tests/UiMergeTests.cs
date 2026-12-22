@@ -34,15 +34,16 @@ public sealed class UiMergeTests
     [Fact]
     public void History_does_not_call_applied_edits_kept_areas()
     {
-        Assert.Contains("Badge = h.Undone ? ShaperLocale.Get(\"panel.history.undone\") : ShaperLocale.Get(\"panel.history.applied\")", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        // a row says how long ago the change was, and "Undone" once it was taken back
+        Assert.Contains("ShaperLocale.Get(\"panel.history.undone\")", Source("src/Panel/ShaperPanel.HistoryCard.cs"));
+        Assert.DoesNotContain("Kept", Source("src/Panel/ShaperPanel.HistoryCard.cs"));
         Assert.Equal("Undone", ShaperLocale.Get("panel.history.undone"));
-        Assert.Equal("Applied", ShaperLocale.Get("panel.history.applied"));
     }
 
     [Fact]
     public void All_sides_explains_why_moving_the_area_is_unavailable()
     {
-        Assert.Contains("ShaperLocale.Get(\"panel.area.all_sides_note\")", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        Assert.Contains("ShaperLocale.Get(\"panel.area.all_sides_note\")", Source("src/Panel/ShaperPanel.AreaCard.cs"));
         Assert.Equal("Choose one side to move the area. All sides only grows or shrinks it.", ShaperLocale.Get("panel.area.all_sides_note"));
     }
 
@@ -148,7 +149,7 @@ public sealed class UiMergeTests
     public void Tuning_and_area_keep_their_edit_controls_above_long_explanations()
     {
         Assert.Contains("ui.Combo(\"##tuning.tier\"", Source("src/Tuning/TuningPanel.cs"));
-        Assert.Contains("ShaperLocale.Get(\"panel.area.pages.resize\")", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        Assert.Contains("ShaperLocale.Get(\"panel.area.pages.resize\")", Source("src/Panel/ShaperPanel.AreaCard.cs"));
         Assert.Equal("Resize or move", ShaperLocale.Get("panel.area.pages.resize"));
         Assert.Contains("bool compact =", Source("src/Props/PropsPanelTab.cs"));
         Assert.Contains("rulesPage", Source("src/Zones/ZonesPanelTab.cs"));

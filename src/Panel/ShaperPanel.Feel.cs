@@ -4,8 +4,8 @@ using KilnShaper.Client;
 
 namespace KilnShaper.Panel;
 
-/// <summary>ui-feel: what makes the card and the picker clear and alive. The context strip's status chip (needs something,
-/// building, ready, placing, done, turned down), the hover hint under the title (what clicking the hovered control will do),
+/// <summary>ui-feel: what makes the card and the picker clear and alive. The state of the tool (needs something, building,
+/// ready, placing, done, turned down), the hover hint under the title (what clicking the hovered control will do),
 /// the footer's message crossfading as it changes, the primary button's ready breath and its "why not yet", the card's and the picker's
 /// opening and a job or variant change (a veil that fades and wipes away, the title sliding in), and the way into Plan
 /// View. Visual only: every click is handled the frame it happens, never after an animation.</summary>
@@ -33,9 +33,9 @@ public sealed partial class ShaperPanel
     /// flickers back to what the tool does); null otherwise.</summary>
     internal string? CurrentHint(long now) => hoverHint is not null && now - hoverHintAt <= FeelLook.HintHoldMs ? hoverHint : null;
 
-    // ---- the status chip ----
+    // ---- the state ----
 
-    /// <summary>The status chip's state now (host tests).</summary>
+    /// <summary>What the tool is doing now (host tests).</summary>
     internal PanelStatusKind Status() { lock (gate) return StatusFor(VariantOf(job) is { } v ? EnterLineFor(v).Ready : false, Clock()); }
 
     private PanelStatusKind StatusFor(bool lineReady, long now) => PanelStatus.Choose(Job.Active,
@@ -43,85 +43,6 @@ public sealed partial class ShaperPanel
         State.Phase == PreviewPhase.Loading || debounce.Pending && lineReady, State.Phase == PreviewPhase.Ready && !PreviewStale(),
         State.Phase == PreviewPhase.Ready && SiteApplyBlocked, lineReady, now,
         Signals.At(UiSignal.Applied), Signals.At(UiSignal.Refused), Signals.At(UiSignal.PreviewBuilding));
-
-    // The chip's last words: formatted again only when the state or the share done changes (and twice a second, for a
-    // rebound key or a new language), not every frame.
-    private (PanelStatusKind Kind, int Percent, long At, string? Text) statusWords;
-
-    /// <summary>The chip's words for <paramref name="kind"/>.</summary>
-    private string StatusText(PanelStatusKind kind, long now)
-    {
-        int percent = kind == PanelStatusKind.Applying ? (int)MathF.Round(Math.Clamp(Job.Fraction, 0, 1) * 100) : -1;
-        if (statusWords is { Text: { } shown } w && w.Kind == kind && w.Percent == percent && now - w.At is >= 0 and < 500) return shown;
-        string text = StatusWords(kind);
-        statusWords = (kind, percent, now, text);
-        return text;
-    }
-
-    private string StatusWords(PanelStatusKind kind) => kind switch
-    {
-        PanelStatusKind.Needs => ShaperLocale.Get("panel.feel.status.needs"),
-        PanelStatusKind.Building => ShaperLocale.Get("panel.feel.status.building"),
-        PanelStatusKind.Ready => ShaperLocale.Get("panel.feel.status.ready", ShaperLocale.Key("confirm")),
-        PanelStatusKind.Applying => ShaperLocale.Get("panel.feel.status.applying", Job.Fraction.ToString("P0", CultureInfo.CurrentCulture)),
-        PanelStatusKind.Done => ShaperLocale.Get("panel.feel.status.done"),
-        PanelStatusKind.Refused => ShaperLocale.Get("panel.feel.status.refused"),
-        _ => "",
-    };
-
-    /// <summary>The chip in the context strip: a dot, spinner, check or cross and the state's words in its colour; ready
-    /// breathes gold, done flashes green, a refusal flashes warm and shakes.</summary>
-    private void DrawStatusChip(UiDraw ui, UiKit k, bool lineReady)
-    {
-        long now = Clock();
-        var kind = StatusFor(lineReady, now);
-        if (kind == PanelStatusKind.None) return;
-        var (tone, ink) = kind switch
-        {
-            PanelStatusKind.Needs => (Muted, UiToken.Muted),
-            PanelStatusKind.Building => (Cream, UiToken.Sub),
-            PanelStatusKind.Ready => (Gold, UiToken.Gold),
-            PanelStatusKind.Applying => (Gold, UiToken.Ink),
-            PanelStatusKind.Done => (Good, UiToken.Ok),
-            _ => (Warm, UiToken.Bad),
-        };
-        long flashAt = kind == PanelStatusKind.Done ? Signals.At(UiSignal.Applied) : kind == PanelStatusKind.Refused ? Signals.At(UiSignal.Refused) : 0;
-        float flash = ShaperUiMotion.Pulse(now, flashAt, ShaperUiMotion.PulseMs * 2);
-        float breathe = kind == PanelStatusKind.Ready ? ShaperUiMotion.Breathe(now, FeelLook.BreatheMs) : 0;
-        var c = ui.Cursor;
-        float size = Sz(k, 14), left = c.ScreenX, y = c.ScreenY, h = k.U(26) * Client.ShaperTextScale.Grow(k), icon = k.U(16), pad = k.U(10);
-        float x = left + k.U(1) + (kind == PanelStatusKind.Refused ? k.U(PanelStatus.Shake(now, flashAt)) : 0);
-        string text = k.Fit(StatusText(kind, now), GameTextStyle.UiSecondary, size, Math.Max(1, c.AvailWidth - icon - pad * 3));
-        float x1 = x + pad + icon + k.U(8) + k.Measure(text, GameTextStyle.UiSecondary, size).Width + pad;
-        if (kind == PanelStatusKind.Ready) FeelDraw.Glow(ui, x, y, x1, y + h, .35f + .65f * breathe, Gold);
-        ui.DrawRect(UiLayer.Window, x, y, x1, y + h, FeelLook.Fade(tone, .14f + .3f * flash + .1f * breathe), h / 2);
-        if (kind == PanelStatusKind.Applying)
-            ui.DrawRect(UiLayer.Window, x, y, x + (x1 - x) * Math.Clamp(Job.Fraction, 0, 1), y + h, FeelLook.Fade(tone, .28f), h / 2);
-        ui.DrawRect(UiLayer.Window, x, y, x1, y + h, FeelLook.Fade(tone, .55f + .45f * Math.Max(flash, breathe)), h / 2, Math.Max(1, k.U(1.5f)));
-        float ix = x + pad + icon / 2, iy = y + h / 2;
-        switch (kind)
-        {
-            case PanelStatusKind.Needs:
-                ui.DrawRect(UiLayer.Window, ix - icon * .3f, iy - icon * .3f, ix + icon * .3f, iy + icon * .3f, tone, icon * .3f, Math.Max(1, k.U(1.5f)));
-                break;
-            case PanelStatusKind.Building or PanelStatusKind.Applying:
-                FeelDraw.Spinner(ui, ix, iy, icon * .42f, now, tone);
-                break;
-            case PanelStatusKind.Ready:
-                FeelDraw.Disc(ui, ix, iy, icon * (.26f + .08f * breathe), Gold);
-                break;
-            case PanelStatusKind.Done:
-                FeelDraw.Disc(ui, ix, iy, icon / 2, Good);
-                FeelDraw.Check(ui, ix, iy, icon * .64f, Math.Max(1, k.U(2)), DarkInk);
-                break;
-            default:
-                FeelDraw.Disc(ui, ix, iy, icon / 2, Warm);
-                FeelDraw.Cross(ui, ix, iy, icon * .7f, Math.Max(1, k.U(2)), DarkInk);
-                break;
-        }
-        k.Text(ix + icon / 2 + k.U(8), y + (h - k.LineHeight(GameTextStyle.UiSecondary, size)) / 2 + k.U(1), text, GameTextStyle.UiSecondary, size, ink);
-        PanelLayout.Block(ui, k, left, y, Math.Max(left + 1, x1), y + h + k.U(4));
-    }
 
     // ---- the footer ----
 

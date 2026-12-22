@@ -23,8 +23,7 @@ public sealed partial class ShaperPanel
     private readonly Dictionary<string, int> variantOf = [];
     private readonly List<byte> recent = [];
     private bool modeOn, moreOpen, moreVariants, flyoutOpen, fromSlot, temporaryOnce;
-    private string direction = "look";
-    private int radius = 4, thickness = 1, repeats = 2, height = 8, amount = 1, strength = 100;
+    private int radius = 4, thickness = 1, repeats = 2, height = 8, amount = 1, strength = 100; // the current tool's (TakeNumbers)
     private int pathDepth = Core.Ops.PathOperations.DefaultDepth, pathClear;
     private int clearSize = Ops.ClearCubeOperation.DefaultSize;
     private string clearAnchor = "bottom";
@@ -35,9 +34,6 @@ public sealed partial class ShaperPanel
     private bool temporary, includeAir = true, includeProps = true, merge, includeProtected, maskSurface, maskSolid, maskAir;
     private string maskCategory = "All";
     private readonly Dictionary<byte, int> mix = [];
-
-    /// <summary>Which way "the side you look at" is: a face word from the camera (tests replace it).</summary>
-    internal Func<string?> LookFace { get; init; } = CameraFace;
     public ShaperJob? CurrentJob { get { lock (gate) return job; } }
     public JobVariant? CurrentVariant { get { lock (gate) return VariantOf(job); } }
     private JobVariant? VariantOf(ShaperJob? j) => j is { Variants.Count: > 0 } ? j.Variants[Math.Clamp(variantOf.GetValueOrDefault(j.Id), 0, j.Variants.Count - 1)] : null;
@@ -219,6 +215,8 @@ public sealed partial class ShaperPanel
         bool switched = job != j;
         if (switched) FoldMoreOptionsOnSwitch();
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
+        TakeNumbers(v);
+        EndWaterAndAir(v);
         ForgetOtherToolsMessage(v);
         Drop(); debounce.Cancel();
         Signals.Raise(UiSignal.ToolPicked, Clock(), v.Id);
@@ -250,7 +248,7 @@ public sealed partial class ShaperPanel
             case "sel":
                 var shape = new ShaperArgs().Set("shape", v.Value ?? "cuboid");
                 RequestFromUi("sel", keepArea ? shape.Set("keep", true) : shape); break;
-            case "undo" or "redo": Stage(new(v.Op, session.Temporary)); break;
+            case "undo" or "redo": StepHistory(v.Op); break;
         }
     }
 
@@ -305,7 +303,7 @@ public sealed partial class ShaperPanel
         }
     }
 
-    private PanelBack BackStep() => PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen && DrawsMoreOptions(job), armedTool is not null, HasPreview, Palette.Group >= 0);
+    private PanelBack BackStep() => PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen && DrawsMoreOptions(job) && VariantOf(job) is { } shown && HasMoreOptions(shown), armedTool is not null, HasPreview, Palette.Group >= 0);
 
     /// <summary>card-footer: the cards that draw the More options fold (Fill, Shapes, Ground, Copy). On any other card (Area,
     /// History, Settings, Blueprints, a feature's tab, an external brush) an open fold left from an earlier card is not on
@@ -380,6 +378,7 @@ public sealed partial class ShaperPanel
         {
             if (value == 0) return;
             material = value; water = air = false; mix.Clear(); // one material picked: it is what the change uses, not an older mix
+            MaterialWanted();
             if (Materials.Of(value) is { } c) PatternColour = c.Swatch;
             recent.Remove(value); recent.Insert(0, value); if (recent.Count > 5) recent.RemoveAt(5);
             Signals.Raise(UiSignal.MaterialPicked, Clock(), value.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -414,8 +413,9 @@ public sealed partial class ShaperPanel
     {
         if (State.Phase == PreviewPhase.Applying || Job.Active) return; // keep waiting until the edit is done
         debounce.Done();
+        if (SendAreaHeight()) return; // the area with its new height comes first, and then its preview
         if (VariantOf(job) is not { } v || KindOf(v) != JobKind.Area || !EnterLineFor(v).Ready) return;
-        StageAt(MakeDraft(v), null, auto: true);
+        StageAt(MakeDraft(v), ReachOf(v), auto: true);
     }
 
     /// <summary>The card's second context row: what Enter will do, or why not yet.</summary>
@@ -447,7 +447,7 @@ public sealed partial class ShaperPanel
         if (s.Selection is null) return new("", ShaperLocale.Get("panel.enter.mark_area"), false);
         string Name(int? id) => id is { } m ? Materials.Of((byte)m)?.Name ?? ShaperLocale.Get("panel.enter.the_material") : "";
         if (WaterBlocked(v) is { } why) return new("", why, false);
-        if (v.NeedsMaterial && (material == 0 && !water && !air || v.Op == "path" && air)) return new("", ShaperLocale.Get("panel.enter.pick_material"), false);
+        if (v.NeedsMaterial && !UsesGroundsOwn(v) && (material == 0 && !water && !air || v.Op == "path" && air)) return new("", ShaperLocale.Get("panel.enter.pick_material"), false);
         if (v.Op == "replace" && fromMaterial is null) return new("", ShaperLocale.Get("panel.enter.pick_from"), false);
         string label = v.Op == "excavate" ? ShaperLocale.Get("tools.fill.variants.excavate") : AreaToolLabel(v);
         string cells = ShaperLocale.Get("panel.enter.cells", label, s.Cells);
@@ -457,6 +457,7 @@ public sealed partial class ShaperPanel
             "replace" => new(ShaperLocale.Get("panel.enter.replace", cells, Name(fromMaterial), into), "", true),
             "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" or ShaperJobs.RemoveObjects => new(cells, "", true),
             "drain" => new(ShaperLocale.Get("panel.enter.drain", s.Cells), "", true),
+            _ when UsesGroundsOwn(v) => new(cells, "", true),
             _ => new(ShaperLocale.Get("panel.enter.with", cells, into), "", true),
         };
     }
@@ -504,20 +505,23 @@ public sealed partial class ShaperPanel
             {
                 [ShaperToolIds.Size] = N(clearSize),
                 ["anchor"] = clearAnchor,
-                [ShaperToolIds.Props] = includeProps ? "1" : "0",
+                [ShaperToolIds.Props] = clearObjects ? "1" : "0",
             };
             return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), clearParams, includeProtected);
         }
-        // Takes the objects of the marked area; none of the options below are its own.
-        if (v.Op == ShaperJobs.RemoveObjects) return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(), includeProtected);
+        // Takes the objects of the marked area; none of the options below are its own, and none of More options, which its card
+        // doesn't have: one that is still on for another tool never goes with it unseen.
+        if (v.Op == ShaperJobs.RemoveObjects) return new(v.Op, temporary, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>());
         var p = new Dictionary<string, string>
         {
             [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),
             [ShaperToolIds.Radius] = N(RadiusFor(v)), [ShaperToolIds.Size] = N(RadiusFor(v)), [ShaperToolIds.Height] = N(height),
             [ShaperToolIds.Thickness] = N(thickness), [ShaperToolIds.Strength] = (StrengthFor(v) / 100d).ToString("R", CultureInfo.InvariantCulture),
-            [ShaperToolIds.Count] = N(repeats), [ShaperToolIds.Cells] = N(amount), [ShaperToolIds.Direction] = Direction(false),
-            [ShaperToolIds.Merge] = merge ? "1" : "0", [ShaperToolIds.Air] = includeAir ? "1" : "0", [ShaperToolIds.Props] = includeProps ? "1" : "0",
+            [ShaperToolIds.Count] = N(repeats), [ShaperToolIds.Cells] = N(amount),
+            [ShaperToolIds.Merge] = merge ? "1" : "0", [ShaperToolIds.Air] = includeAir ? "1" : "0",
+            [ShaperToolIds.Props] = (v.Op == "excavate" ? clearObjects : includeProps) ? "1" : "0",
         };
+        if (TakesSide(v)) p[ShaperToolIds.Direction] = Direction(false); // its side is fixed from here on
         if (v.Op == "brush") { p[ShaperToolIds.Kind] = v.Value ?? "add"; p["falloff"] = brushFalloff; }
         if (v.Op == "masonry") p[ShaperToolIds.Kind] = v.Value ?? "BoxSolid";
         if (fromMaterial is { } from && (v.Op is "replace" or "tapestry" || v.Op == "brush" && v.Value == "replace")) p[ShaperToolIds.From] = from.ToString(CultureInfo.InvariantCulture);
@@ -539,11 +543,12 @@ public sealed partial class ShaperPanel
         if (!WaterTool(v) && (maskSurface || maskSolid || maskAir || maskCategory != "All"))
             p[ShaperToolIds.Mask] = string.Join(",", new[] { maskSurface ? "surface" : "", maskSolid ? "solid" : "", maskAir ? "air" : "", maskCategory == "All" ? "" : maskCategory.ToLowerInvariant() }.Where(x => x.Length > 0));
         if (!WaterTool(v) && mix.Count > 0) p[ShaperToolIds.Pattern] = string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));
-        if (KeepsGroundMaterial(v))
+        if (UsesGroundsOwn(v))
         {
             // level-grass (owner 12-21: "Level should level the area with the materials already there"): Level and Smooth
             // show no material in their card, so the palette's (its default, a pick for Paint, a sample) never goes with them.
-            // The server then fills new cells with the ground that is there, as a typed //brush flatten does.
+            // The server then fills new cells with the ground that is there, as a typed //brush flatten does. Raise does the same
+            // until the player picks a material for it.
             p.Remove(ShaperToolIds.Material);
             p.Remove(ShaperToolIds.Pattern);
         }
@@ -559,6 +564,9 @@ public sealed partial class ShaperPanel
         }
         if (v.Op == "paste") AppendSiteDraftParameters(p);
         if (v.Op == "wedge") AddWedgeParameters(p, KindOf(v));
+        if (v.Op == "arch") AddArchParameters(p, KindOf(v));
+        // Level goes to the height of the area's first corner (a cell of the world), not to a row of the area.
+        if (v.Op == "flatten" && session.Selection.Selection is { } level) { p.Remove(ShaperToolIds.Height); p["y"] = N(LevelHeight(level)); }
         return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
     }
 
@@ -566,27 +574,4 @@ public sealed partial class ShaperPanel
     /// choice (<see cref="JobVariant.NeedsMaterial"/> is false), so their drafts carry none.</summary>
     internal static bool KeepsGroundMaterial(JobVariant v) =>
         v.Op is "flatten" or "smooth" || v.Op == "brush" && v.Value is "flatten" or "smooth";
-
-    /// <summary>"The side you look at", up or down (no compass words); grow and shrink also take every side.</summary>
-    private string Direction(bool allSides) => direction switch
-    {
-        "up" => "up",
-        "down" => "down",
-        "all" when allSides => "all",
-        _ => SafeLook() ?? "up",
-    };
-    private string? SafeLook()
-    {
-        try
-        {
-            return PlanView.PlanViewClientFeature.Looking(session) is { } f ? ShaperText.Face(ShaperFaces.FromDirection(f.X, f.Y, f.Z)) : LookFace();
-        }
-        catch (Exception e) when (e is not OutOfMemoryException) { return null; }
-    }
-    private static string? CameraFace()
-    {
-        if (!Render.CameraAvailable) return null;
-        var f = Render.Camera.Forward;
-        return ShaperText.Face(ShaperFaces.FromDirection(f.X, f.Y, f.Z));
-    }
 }

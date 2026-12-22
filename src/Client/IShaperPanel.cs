@@ -33,6 +33,13 @@ public interface IShaperPanel : IDisposable
     /// <summary>Whether a preview is staged (Esc drops it before anything else, after putting an armed tool away).</summary>
     bool HasPreview => false;
 
+    /// <summary>The marked area's outline goes while the panel is in front of it: not while the Area card is open, which is about it.</summary>
+    bool CoversArea => IsOpen;
+
+    /// <summary>The side of the world Move, Repeat or the area is set to go, for the arrow at the marked area; null: none picked, or no such
+    /// tool chosen.</summary>
+    Selections.ShaperFace? PickedSide => null;
+
     /// <summary>R or M turned or mirrored the clipboard on the server: a paste preview on screen (a placed blueprint, Paste,
     /// Ctrl+V) is built again at the same spot from the turned clipboard. False when no paste preview was showing.</summary>
     bool ClipboardTurned() => false;
