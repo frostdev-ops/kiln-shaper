@@ -424,6 +424,10 @@ public sealed class FakeJob(long total, Task<JobOutcome> done) : IShaperJob
 
 public sealed class FakeGuard : IWorldGuard
 {
+    /// <summary>How often the bases around an area were looked up.</summary>
+    public int BaseCalls { get; set; }
+    private List<TouchedBase> LookedUp() { BaseCalls++; return Bases; }
+
     public List<TouchedBase> Bases { get; } = [];
     public List<(CellBox Box, GuardedObject Object)> Protected { get; } = [];
     public int ProtectedCalls { get; private set; }
@@ -436,14 +440,8 @@ public sealed class FakeGuard : IWorldGuard
         return ProtectedIn(box);
     }
 
-    /// <summary>How often the bases around an area were looked up.</summary>
-    public int BaseCalls { get; set; }
-
-    public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box)
-    {
-        BaseCalls++;
-        return Bases.Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();
-    }
+    public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box) =>
+        LookedUp().Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();
 
     public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box)
     {
