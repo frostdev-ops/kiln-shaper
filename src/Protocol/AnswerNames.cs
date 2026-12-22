@@ -48,7 +48,7 @@ public static class AnswerNames
     /// <summary><paramref name="result"/> with this player's names (<paramref name="nameOf"/>; null: none here).</summary>
     public static ShaperResult Local(ShaperResult result, Func<ItemId, string?> nameOf)
     {
-        if (Own(result.Names, nameOf) is not { Count: > 0 } own) return result;
+        if (Own(result.Names, nameOf) is not { } own) return result;
         // hosting: the server half may still hold these values
         var data = new ShaperArgs();
         foreach (var (key, value) in result.Data.Items) data.Set(key, TextKeys.Contains(key) ? In(value, own) : value);
@@ -57,14 +57,16 @@ public static class AnswerNames
 
     /// <inheritdoc cref="Local(ShaperResult, Func{ItemId, string?})"/>
     public static ShaperRefusal Local(ShaperRefusal refusal, Func<ItemId, string?> nameOf) =>
-        Own(refusal.Names, nameOf) is { Count: > 0 } own ? refusal with { Text = In(refusal.Text, own) } : refusal;
+        Own(refusal.Names, nameOf) is { } own ? refusal with { Text = In(refusal.Text, own) } : refusal;
 
-    // The names that read differently here, longest first: "Stone Block" before "Stone".
-    private static List<(string Name, string Own)> Own(IReadOnlyList<AnswerName>? names, Func<ItemId, string?> nameOf)
+    // The names, longest first ("Stone Block" before "Stone"), or none when all of them read the same here. One this game doesn't
+    // know stays in the list as it is: it may hold a shorter one.
+    private static List<(string Name, string Own)>? Own(IReadOnlyList<AnswerName>? names, Func<ItemId, string?> nameOf)
     {
         var own = new List<(string Name, string Own)>();
         foreach (var (name, item) in names ?? [])
-            if (name.Length > 0 && nameOf(item) is { } here && !string.IsNullOrWhiteSpace(here) && here != name) own.Add((name, here));
+            if (name.Length > 0) own.Add((name, nameOf(item) is { } here && !string.IsNullOrWhiteSpace(here) ? here : name));
+        if (own.TrueForAll(n => n.Own == n.Name)) return null;
         own.Sort((a, b) => b.Name.Length.CompareTo(a.Name.Length));
         return own;
     }

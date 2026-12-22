@@ -45,6 +45,10 @@ public sealed class AnswerNamesTests : IDisposable
     {
         var refusal = Refusal("Stone and Mud", new AnswerName("Stone", StoneItem), new("Mud", new(7)));
         Assert.Equal("돌 and Mud", AnswerNames.Local(refusal, InKorean).Text);
+        // one it doesn't have, or calls the same, is not cut up by a shorter one it has
+        AnswerName[] both = [new("Stone", StoneItem), new("Stone, Cut", new(8)), new("Stone Block", new(9))];
+        Assert.Equal("Stone, Cut ×2, 돌 ×1, Stone Block ×3", AnswerNames.Local(Refusal("Stone, Cut ×2, Stone ×1, Stone Block ×3", both),
+            item => item == new ItemId(9) ? "Stone Block" : InKorean(item)).Text);
         Assert.Same(refusal, AnswerNames.Local(refusal, _ => null));         // the game's texts aren't read yet
         Assert.Same(refusal, AnswerNames.Local(refusal, _ => " "));
         var old = new ShaperRefusal(1, "set", RefusalCode.Failed, "Stone"); // an older server
