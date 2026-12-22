@@ -299,9 +299,13 @@ public sealed partial class ShaperPanel
         }
         MaterialSlot(k, "slot.into", x, y, side, material, swap ? ShaperLocale.Get("panel.material.into") : air ? AirName : water ? WaterName : Materials.Choices.FirstOrDefault(m => m.Material == material)?.Name ?? ShaperLocale.Get("panel.material.pick_one"), false, water, air);
         float rx = x + side + gap * 2, small = k.U(40);
-        foreach (var m in recent.Where(m => m != material || water || air).Take(4))
+        int shownRecent = 0;
+        for (int i = 0; i < recent.Count && shownRecent < 4; i++)
         {
-            var choice = Materials.Choices.FirstOrDefault(x => x.Material == m);
+            byte m = recent[i];
+            if (m == material && !water && !air) continue;
+            shownRecent++;
+            var choice = Materials.Of(m);
             if (choice is null) continue;
             var (clicked, item) = FeelDraw.Slot(k, "##recent." + m, rx, y + k.U(12), rx + small, y + k.U(12) + small, Ui.ItemImage(choice.Icon), false, now: Clock());
             if (Pointed(k, item)) { k.Tip(rx, y - k.U(12), choice.Name, c.ScreenX + c.AvailWidth); Hint(ShaperLocale.Get("panel.feel.hint.recent", choice.Name)); }
@@ -887,9 +891,15 @@ public sealed partial class ShaperPanel
     /// <summary>A line icon in one colour (PanelArt), loaded once per colour.</summary>
     private UiImage? GlyphImage(string id, byte r, byte g, byte b)
     {
-        string key = $"g:{id}:{r},{g},{b}";
-        return art.Get(key, () => ArtPng(key, () => PanelArt.Glyph(id, r, g, b)) is { } png ? Ui.LoadImage(png) : null);
+        // The keys are kept: the ring and the cards ask for the same few icons every frame.
+        if (!glyphKeys.TryGetValue((id, r, g, b), out var glyph))
+        {
+            string name = $"g:{id}:{r},{g},{b}";
+            glyphKeys[(id, r, g, b)] = glyph = (name, () => ArtPng(name, () => PanelArt.Glyph(id, r, g, b)) is { } png ? Ui.LoadImage(png) : null);
+        }
+        return art.Get(glyph.Key, glyph.Load);
     }
+    private readonly Dictionary<(string Id, byte R, byte G, byte B), (string Key, Func<UiImage?> Load)> glyphKeys = [];
 
     /// <summary>A variant's picture: the shape's own model, the fill operation's voxel picture, or its line icon.</summary>
     private (UiImage? Image, bool Glyph) VariantPicture(JobVariant v, byte r, byte g, byte b)
@@ -897,7 +907,7 @@ public sealed partial class ShaperPanel
         if (v.Icon.StartsWith("shape.", StringComparison.Ordinal))
         {
             string kind = v.Icon["shape.".Length..];
-            int i = ShapeChoices.All.ToList().FindIndex(s => (s.Masonry?.ToString() ?? s.Id) == kind);
+            if (!shapeIndex.TryGetValue(kind, out int i)) shapeIndex[kind] = i = ShapeChoices.All.ToList().FindIndex(s => (s.Masonry?.ToString() ?? s.Id) == kind);
             if (i >= 0)
             {
                 if (!shapePng.TryGetValue(i, out var png)) shapePng[i] = png = ShapeThumbnail(ShapeChoices.All[i]);
@@ -909,6 +919,8 @@ public sealed partial class ShaperPanel
         string glyph = PanelArt.HasGlyph(v.Icon) ? v.Icon : ShaperJobs.Ring.FirstOrDefault(j => j.Variants.Contains(v))?.Icon ?? "more";
         return (GlyphImage(glyph, r, g, b), true);
     }
+
+    private readonly Dictionary<string, int> shapeIndex = []; // a shape's picture, by its icon's name
 
     private byte[]? ArtPng(string key, Func<byte[]> make)
     {

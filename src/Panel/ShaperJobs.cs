@@ -66,7 +66,9 @@ public sealed record ShaperJob(string Id, int Number, string? CaptionKey, Shaper
     IReadOnlyList<RingGroup>? Groups = null, string? RingNameKey = null)
 {
     /// <summary>The job's name ("Fill &amp; replace").</summary>
-    public string Title => ShaperLocale.Get("tools." + Id + ".name"); // text-keys: tools.*.name
+    public string Title => ShaperLocale.Get(titleKey); // text-keys: tools.*.name
+    // made once: the ring reads both every frame
+    private readonly string titleKey = "tools." + Id + ".name", descriptionKey = "tools." + Id + ".summary";
     /// <summary>The name on the ring's slice and in the centre over it: <see cref="RingNameKey"/>, else <see cref="Title"/>.</summary>
     public string RingTitle => RingNameKey is null ? Title : ShaperLocale.Get(RingNameKey); // text-keys: tools.area.ring_name
     /// <summary>The slice's own name (MARK AREA) goes on two lines, set like COPY &amp; PASTE.</summary>
@@ -76,7 +78,7 @@ public sealed record ShaperJob(string Id, int Number, string? CaptionKey, Shaper
     /// <summary>The ring's centre caption when the job has no kind line.</summary>
     public string Caption => CaptionKey is null ? Title : ShaperLocale.Get(CaptionKey); // text-keys: tools.*.caption, tools.world_admin
     /// <summary>What the job does, in one sentence.</summary>
-    public string Description => ShaperLocale.Get("tools." + Id + ".summary"); // text-keys: tools.*.summary
+    public string Description => ShaperLocale.Get(descriptionKey); // text-keys: tools.*.summary
     public IReadOnlyList<JobVariant> Group(string group) => Variants.Where(v => v.Group == group).ToArray();
     public IReadOnlyList<JobVariant> Fan => Variants;
     public int FanCount => Variants.Count;
@@ -178,8 +180,13 @@ public static class ShaperJobs
     public static ShaperJob? ByNumber(int number) => number is >= 1 and <= 8 ? Ring[number - 1] : null;
     public static ShaperJob? ById(string id) => Ring.Concat(Pills).FirstOrDefault(j => j.Id == id);
     public static bool Allowed(JobVariant variant, ShaperGrant grant) => grant.CanUse && (grant.Tabs & variant.Tab) != 0;
-    public static bool Allowed(ShaperJob job, ShaperGrant grant) =>
-        grant.CanUse && ((grant.Tabs & job.Tab) != 0 || job.Variants.Any(v => v.Tab != ShaperTabs.None && Allowed(v, grant)));
+    public static bool Allowed(ShaperJob job, ShaperGrant grant)
+    {
+        if (!grant.CanUse) return false;
+        if ((grant.Tabs & job.Tab) != 0) return true;
+        for (int i = 0; i < job.Variants.Count; i++) if (job.Variants[i].Tab != ShaperTabs.None && Allowed(job.Variants[i], grant)) return true;
+        return false;
+    }
     public static IEnumerable<ShaperJob> VisiblePills(ShaperGrant grant) => Pills.Where(p => Allowed(p, grant));
     /// <summary>The plain reason a job is greyed out.</summary>
     public static string Why(ShaperJob job, ShaperGrant grant) =>

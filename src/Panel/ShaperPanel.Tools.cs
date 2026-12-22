@@ -129,30 +129,36 @@ public sealed partial class ShaperPanel
         /// <summary>Q+wheel asks the server for a moved preview at most this often (the server's previews are 3 a second).</summary>
         internal const long LiftGapMs = 350;
         public string Name => name;
-        public string Summary => draft.Operation == "wedge" ? WedgeSummary() : draft.Operation == "paste" ? Name
-            : draft.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(draft.Parameters))
-            : ShaperLocale.Get("panel.strip.size", Name, draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
-            (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? ShaperLocale.Get("panel.strip.height", draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
+        public string Summary
+        {
+            get
+            {
+                var shown = draft;
+                if (Volatile.Read(ref summaryLine) is { } line && ReferenceEquals(line.Of, shown)) return line.Text;
+                string text = shown.Operation == "wedge" ? WedgeSummary(shown) : shown.Operation == "paste" ? Name
+                    : shown.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(shown.Parameters))
+                    : ShaperLocale.Get("panel.strip.size", Name, shown.Parameters?.GetValueOrDefault("radius") ?? "4") +
+                    (ShapeChoices.HasHeight(shown.Operation, shown.Parameters?.GetValueOrDefault(ShaperToolIds.Kind)) ? ShaperLocale.Get("panel.strip.height", shown.Parameters?.GetValueOrDefault("height") ?? "8") : "");
+                Volatile.Write(ref summaryLine, new(shown, text));
+                return text;
+            }
+        }
         public string ClickHint => ShaperLocale.Get("panel.strip.click_hint", ShaperLocale.Key("confirm"));
-        // The Wedge's strip line with its slope readout, made when its draft changes (never per frame). One reference, so the
-        // client's tick (the badge, no panel lock) and the strip (panel lock) never see one draft with another's words.
-        private sealed record WedgeLine(PanelDraft Of, string Text);
-        private WedgeLine? wedgeLine;
+        // The strip's line (the Wedge's with its slope readout), made when the draft changes (never per frame). One reference, so
+        // the client's tick (the badge, no panel lock) and the strip (panel lock) never see one draft with another's words.
+        private sealed record SummaryLine(PanelDraft Of, string Text);
+        private SummaryLine? summaryLine;
         // The side the Wedge's last staged preview faces (Face me resolved at its click).
         private string? shownFacing;
-        private string WedgeSummary()
+        private string WedgeSummary(PanelDraft shown)
         {
-            var shown = draft;
-            if (Volatile.Read(ref wedgeLine) is { } line && ReferenceEquals(line.Of, shown)) return line.Text;
             var p = shown.Parameters ?? new Dictionary<string, string>();
             int r = Radius(p), h = int.TryParse(p.GetValueOrDefault("height", "8"), out int parsed) ? Math.Clamp(parsed, 1, KernelArgs.NoMax) : 8;
             WedgeOptions.TryAngle(p.GetValueOrDefault(ShaperToolIds.Angle), out int degrees);
             string sized = ShaperLocale.Get("panel.strip.size", Name, p.GetValueOrDefault("radius") ?? "4") +
                 ShaperLocale.Get("panel.strip.height", p.GetValueOrDefault("height") ?? "8");
             string slope = WedgeReadout.Text(checked(2 * r + 1), h, degrees);
-            string text = slope.Length == 0 ? sized : sized + " · " + slope;
-            Volatile.Write(ref wedgeLine, new(shown, text));
-            return text;
+            return slope.Length == 0 ? sized : sized + " · " + slope;
         }
         /// <summary>R while the Wedge is aimed: its low side a quarter turn on (from the camera's side for Face me). A preview on
         /// screen is built again at the same spot; false for every other tool (R turns the clipboard).</summary>

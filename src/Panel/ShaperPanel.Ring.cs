@@ -22,6 +22,18 @@ public sealed partial class ShaperPanel
     private bool leftWasHeld, padAWas, padLbWas, padRbWas, padSteering;
     private Vector2 lastPointer, steeredFrom;
 
+    private ShaperUiLayout? uiLayout;
+    private (float Width, float Height, float Scale, float TextScale) uiLayoutFor;
+    /// <summary>The ring's and the strip's layout for a picture this size: made again only when the size, the UI scale or the
+    /// Text size changes (both are drawn every frame).</summary>
+    private ShaperUiLayout LayoutFor(float width, float height)
+    {
+        float scale = Client.ShaperHints.Scale(width, height), textScale = ShaperTextScale.Current;
+        var key = (width, height, scale, textScale);
+        if (uiLayout is null || uiLayoutFor != key) (uiLayout, uiLayoutFor) = (new(width, height, scale, textScale), key);
+        return uiLayout;
+    }
+
     /// <summary>The ring's pointer and clicks, read in the card window's draw (the only place with the free pointer).</summary>
     private void RingInput(UiDraw ui)
     {
@@ -58,7 +70,7 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
-            var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height), ShaperTextScale.Current);
+            var layout = LayoutFor(width, height);
             ringUnit = layout.Unit; ringX = layout.CentreX; ringY = layout.CentreY;
             if (!Palette.Open || ringUnit <= 0 || pointer is not { } raw) return;
             // The stick, the wheel or a shoulder button steers until the mouse moves away from where it was when they took over
@@ -145,7 +157,7 @@ public sealed partial class ShaperPanel
     private void DrawRing(RenderDraw d, float width, float height)
     {
         float textScale = ShaperTextScale.Current;
-        var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height), textScale);
+        var layout = LayoutFor(width, height);
         long now = Clock();
         motion.Chosen(Signals, now);
         var f = motion.Ring(now);
@@ -480,13 +492,30 @@ public sealed partial class ShaperPanel
             centreCaptionText = j is null ? "KILN SHAPER" : Upper(j.KindLine);
             centreTitleText = j?.RingTitle ?? ShaperLocale.Get("panel.pick_tool");
         }
-        centreDescriptionText = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools"))
-            : !jobAllowed ? ShaperJobs.Why(j, grant) : v is not null && !allowed ? WhyVariant(v, grant)
+        centreDescriptionText = j is null ? CentreSentence(null, grant)
+            : !jobAllowed ? CentreSentence(j, grant) : v is not null && !allowed ? CentreSentence(v, grant)
             : v is null && g is not null && !allowed ? GroupWhy(g)
             // The most specific words known: an area shape's clicks, else the group's own summary, else the section's.
             : v is not null && AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape)
             : tile.Kind == BandTileKind.Back ? j.Description : g?.Summary ?? j.Description;
         centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
+    }
+
+    // The centre's formatted sentences (how the ring works, why a section or tool is locked), made once per thing, grant and
+    // language or key change.
+    private (object? Of, Protocol.ShaperGrant? Grant, int Words, string? Text) centreSentence;
+    private string CentreSentence(object? of, Protocol.ShaperGrant grant)
+    {
+        ReadFooterWords(Clock());
+        if (centreSentence is { Text: { } known } c && ReferenceEquals(c.Of, of) && ReferenceEquals(c.Grant, grant) && c.Words == footerWords) return known;
+        string text = of switch
+        {
+            ShaperJob j => ShaperJobs.Why(j, grant),
+            JobVariant v => WhyVariant(v, grant),
+            _ => ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools")),
+        };
+        centreSentence = (of, grant, footerWords, text);
+        return text;
     }
 
     private void DrawRingCentre(RenderDraw d, float u, Protocol.ShaperGrant grant, RingFrame f, float textScale, Func<string, float, (float, float)> measure)
