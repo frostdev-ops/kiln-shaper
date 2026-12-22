@@ -1441,7 +1441,7 @@
     },
     "arch": {
       "name": "아치",
-      "usage": "arch <재료 또는 혼합> [반경] [높이] [thickness=<칸>] [facing=north|east|south|west|me] [depth=<칸>] [open=yes]",
+      "usage": "arch <재료 또는 혼합> [반경] [높이] [thickness=<칸>] [facing=north|east|south|west|me] [depth=<칸>] [open=yes] [props=no] [confirm]",
       "doesnt_fit": "이 크기로는 아치를 만들 수 없습니다.",
       "bad_facing": "\"{0}\"은(는) 아치의 앞쪽 방향이 아닙니다. facing=north, east, south, west(또는 n, e, s, w)를 쓰거나, 보는 방향을 가로지르게 세우려면 facing=me를 쓰세요.",
       "bad_open": "아치 아래 공간을 비우려면 open=yes를, 그대로 두려면 open=no를 사용하세요."
@@ -2124,6 +2124,7 @@
       "would": "{0}: {1} 예정입니다.",
       "would_in_parts": "{0}: {1} 예정입니다. 너무 커서 칸 단위로 보여 줄 수 없으며, {2:N0}개 부분으로 나눠 진행합니다.",
       "did": "{0}: {1}.",
+      "cut_at_edge": "형태가 표시한 영역보다 커서 영역 가장자리에서 잘립니다.",
       "cant": "{0}은(는) 여기서 할 수 없습니다: {1}",
       "why": {
         "ground_material": "땅 재료를 고르세요.",

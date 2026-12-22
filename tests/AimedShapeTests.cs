@@ -95,6 +95,7 @@ public sealed class AimedShapeTests
         {
             var outcome = await pipe.Submit(new ShaperCaller(new EntityId(5), "root"), request);
             Assert.True(outcome.Ok, outcome.Text);
+            Assert.DoesNotContain("cut off", outcome.Text); // an aimed shape has the area it needs
         }
         return world.Written.Where(c => c.Value.Fill != 0 || c.Value.IsBuilding).Select(c => c.Key).ToList();
     }

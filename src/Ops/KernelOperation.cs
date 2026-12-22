@@ -75,6 +75,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// too. Only asked of a kernel built with objects.</summary>
     protected virtual bool EmptiesArea(OperationContext ctx) => false;
 
+    /// <summary>The cells whose objects an emptying request takes: the whole selection, unless the kernel empties only part of
+    /// it (an arch's opening).</summary>
+    protected virtual ISelection ObjectArea(OperationContext ctx, ISelection selection) => selection;
+
     /// <summary>The selection this operation acts on; <see cref="OperationContext.Selection"/> by default. Aimed
     /// operations without a player selection can compute their own.</summary>
     protected virtual ISelection? EffectiveSelection(OperationContext ctx) => ctx.Selection;
@@ -101,7 +105,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     public virtual Task? WarmUp(OperationContext ctx)
     {
         if (objects is null || EffectiveSelection(ctx) is not { } sel || !EmptiesArea(ctx) || Prepare(ctx, out _) is null) return null;
-        return Read(WithSelection(ctx, sel), objects);
+        return Read(WithSelection(ctx, ObjectArea(ctx, sel)), objects);
 
         async Task Read(OperationContext c, IPropWorld world) => warmed.AddOrUpdate(ctx, await AreaObjects.PickAsync(c, world, AreaObjectUse.Remove));
     }
@@ -129,7 +133,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             ? OperationFootprint.Of(s) with { Scope = ChangesOnlySelectedCells ? new FootprintScope(s, Border) : null }
             : new OperationFootprint(bounds, FootprintCells(context, s, bounds)) { Scope = WiderScope(context, s, bounds) };
         if (objects is null || !EmptiesArea(context)) return footprint;
-        var scoped = WithSelection(context, s);
+        var scoped = WithSelection(context, ObjectArea(context, s));
         AreaObjectPick pick;
         try { pick = warmed.TryGetValue(context, out var read) ? read : AreaObjects.Pick(scoped, objects, AreaObjectUse.Remove); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException or InvalidOperationException)

@@ -2,6 +2,7 @@ using Kiln;
 using KilnShaper.Adapters;
 using KilnShaper.Core.Ops;
 using KilnShaper.Operations;
+using KilnShaper.Ops;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
 using Xunit;
@@ -121,6 +122,113 @@ public sealed class ArchAndLineTests
         Assert.True((await f.Run("undo")).Ok);
         Assert.Equal(Dirt, f.World.Cells[new(45, 21, 45)].Material);
         Assert.Contains("removed", (await f.RunFlags("arch", RequestFlags.Preview, $"{Brick}", "radius=4", "height=5", "open=yes")).Text);
+    }
+
+    // The same arch, 3 deep: trees under it, in its side, behind it and over it, and a chest with items under it.
+    private PropsBackendFake Objects()
+    {
+        var props = PropsClearTests.Backend();
+        f.Services.Registry.Register(new ArchOperation(props));
+        void Put(uint id, Props.PropTemplate what, int x, int y, int z) => props.Live[new(id)] = PropsClearTests.Object(id, what, new((x + .5) / 2, (y + .5) / 2, (z + .5) / 2));
+        Put(1, PropsClearTests.Tree, 45, 21, 45);
+        Put(2, PropsClearTests.Tree, 41, 20, 45);
+        Put(3, PropsClearTests.Tree, 45, 21, 41);
+        Put(4, PropsClearTests.Tree, 45, 26, 45);
+        Put(5, PropsClearTests.WorldChest, 46, 20, 44);
+        props.ItemsIn[new(5)] = 2;
+        return props;
+    }
+
+    [Fact]
+    public async Task Opening_an_arch_takes_the_objects_under_it_by_Clears_rules()
+    {
+        var props = Objects();
+        await Arch("depth=3");
+        Assert.Empty(props.Removed);
+        var done = await Arch("depth=3", "open=1");
+        Assert.Equal(new EntityId(1), Assert.Single(props.Removed));
+        Assert.Contains("1 container with items stayed where it is", done.Text);
+        Assert.Contains("open=1 confirm", done.Text);
+        Assert.Same(f.World.LastJob!.Options, props.LastOptions); // one undo entry for cells and objects
+        Assert.EndsWith(", 1 object", f.Services.HistoryLabels.For(done.JournalId, "Arch"));
+        await Arch("depth=3", "open=1", "confirm");
+        Assert.Equal([new(1), new(5)], props.Removed);
+    }
+
+    [Theory]
+    [InlineData("props=no")]
+    [InlineData("noprops")]
+    [InlineData("mask=solid")]
+    public async Task An_open_arch_can_leave_the_objects(string word)
+    {
+        var props = Objects();
+        await Arch("depth=3", "open=1", word);
+        Assert.Empty(props.Removed);
+    }
+
+    [Fact]
+    public async Task The_words_about_objects_are_no_size()
+    {
+        var props = Objects();
+        await f.Select(40, 20, 40, 50, 26, 50);
+        Assert.True((await f.Run("arch", $"{Brick}", "open=yes")).Ok);
+        var plain = Built();
+        f.World.Cells.Clear(); f.World.Written.Clear();
+        var done = await f.Run("arch", $"{Brick}", "open=yes", "confirm");
+        Assert.True(done.Ok, done.Text);
+        Assert.Equal(plain, Built());
+        Assert.Contains(new EntityId(5), props.Removed);
+        Assert.False((await f.Run("arch", $"{Brick}", "confirm")).Ok); // an arch that opens nothing takes no objects
+    }
+
+    [Fact]
+    public async Task A_protected_object_or_a_size_limit_in_the_opening_stops_it()
+    {
+        await f.Select(40, 20, 40, 50, 26, 50);
+        string[] words = [$"{Brick}", "radius=4", "height=5", "open=1"];
+        f.Guard.Protected.Add((new(45, 21, 45, 1, 1, 1), new GuardedObject(new(99), "Flame Altar", f.World.CornerOf(new CellPos(45, 21, 45)))));
+        Assert.Equal(RefusalCode.Protected, (await f.Run("arch", words)).Code);
+        f.Guard.Protected.Clear();
+        f.Permissions.Grant(Ada, ShaperNodes.Use);
+        f.Settings.Find("builder")!.MaxSelectionCells = 300; // more than the arch's own cells
+        ShaperRequest request = new(900, "arch", new(Selections.SelectionShape.Cuboid, new(40, 20, 40, 11, 7, 11), 1, []),
+            new ShaperArgs().Set("#0", $"{Brick}").Set("radius", 4).Set("height", 5).Set("open", "1"), RequestFlags.None, 1);
+        Assert.Equal(RefusalCode.TooLarge, (await f.Pipe.Submit(new(Ada, "builder"), request)).Code);
+        Assert.Empty(f.World.Written);
+    }
+
+    private const string CutNote = "The shape reaches past the marked area, so it's cut off at the area's edge.";
+
+    [Theory]
+    [InlineData(true, "sphere", "200", "radius=6")]
+    [InlineData(true, "sphere", "200", "6")]
+    [InlineData(false, "sphere", "200", "radius=3")]
+    [InlineData(false, "sphere", "200")]               // as big as the area
+    [InlineData(true, "cyl", "200", "radius=3", "height=20")]
+    [InlineData(false, "cyl", "200", "radius=3")]
+    [InlineData(false, "pyramid", "200", "radius=5")]
+    [InlineData(false, "line", "200", "thickness=2")]
+    public async Task A_shape_bigger_than_the_marked_area_says_it_was_cut(bool cut, string op, params string[] words)
+    {
+        await f.Select(40, 20, 40, 50, 26, 50);
+        foreach (var flags in new[] { RequestFlags.Preview, RequestFlags.None })
+        {
+            var answer = await f.RunFlags(op, flags, words);
+            Assert.True(answer.Ok, answer.Text);
+            if (cut) Assert.EndsWith(" " + CutNote, answer.Text);
+            else Assert.DoesNotContain("cut off", answer.Text);
+        }
+    }
+
+    [Fact]
+    public async Task A_round_area_cuts_what_its_box_would_hold()
+    {
+        CoreSelection.Register(); // the round areas, as the server start does
+        await f.Select(40, 20, 40, 50, 26, 50);
+        Assert.True((await f.Run("sel", "cylinder")).Ok);
+        Assert.EndsWith(CutNote, (await f.RunFlags("pyramid", RequestFlags.Preview, $"{Brick}", "radius=5")).Text);
+        Assert.DoesNotContain(CutNote, (await f.RunFlags("pyramid", RequestFlags.Preview, $"{Brick}", "radius=2")).Text);
+        Assert.DoesNotContain(CutNote, (await f.RunFlags("pyramid", RequestFlags.Preview, $"{Brick}")).Text); // it asked for no size
     }
 
     [Theory]

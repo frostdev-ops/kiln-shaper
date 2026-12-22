@@ -1,8 +1,11 @@
 using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Adapters;
+using KilnShaper.Core.Masks;
 using KilnShaper.Core.Ops;
+using KilnShaper.Core.Patterns;
 using KilnShaper.Operations;
+using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Server;
@@ -20,6 +23,12 @@ namespace KilnShaper.Ops;
 /// <c>sphere &lt;pattern&gt; [radius]</c>, <c>cyl &lt;pattern&gt; [radius] [height]</c>.</summary>
 public abstract class GenerateOperation : KernelOperation
 {
+    /// <summary>A shape that leaves objects alone.</summary>
+    protected GenerateOperation() { }
+
+    /// <summary>A shape that can empty cells, and then takes <paramref name="objects"/>' objects there.</summary>
+    protected GenerateOperation(IPropWorld objects) : base(objects) { }
+
     /// <summary>The largest radius (s8-1218: no limit of Shaper's own; the shape is only tested within the selection).</summary>
     public const int MaxRadius = KernelArgs.NoMax;
 
@@ -34,7 +43,18 @@ public abstract class GenerateOperation : KernelOperation
     protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
-    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal) =>
+        Read(ctx, out refusal) is not { } made ? null
+            : new KernelCall((v, s) => ShapeOperations.Generate(v, s, made.Mask, made.Pattern, made.Shape)) { Slices = true, Streams = true };
+
+    /// <summary>What a request asks for.</summary>
+    /// <param name="Shape">The shape, in its place.</param>
+    /// <param name="Pattern">What it is made of.</param>
+    /// <param name="Mask">The cells it may change.</param>
+    protected sealed record Made(Generation Shape, ICellPattern Pattern, CellMask Mask);
+
+    /// <summary>Reads the request; null with <paramref name="refusal"/> when something in it can't be used.</summary>
+    protected Made? Read(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
         if (Area(ctx) is not { } area)
@@ -45,10 +65,12 @@ public abstract class GenerateOperation : KernelOperation
         var pattern = KernelArgs.Pattern(ctx, 0, out var error);
         var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
         string radiusKey = ctx.Args.Has(Ids.Radius) ? Ids.Radius : Ids.Size;
-        bool sized = ctx.Args.Has(radiusKey) || ctx.Args.Positional(1) is not null;
+        // A shape that takes objects also takes the words about them (confirm, noprops), wherever they stand.
+        int At(int index) => EmptiesArea(ctx) && AreaObjects.Word(ctx.Args.Positional(index)) is null ? -1 : index;
+        bool sized = ctx.Args.Has(radiusKey) || ctx.Args.Positional(1) is not null && At(1) > 0;
         int radius = 0, height = 0, thickness = 1;
-        if (error is null) KernelArgs.Int(ctx, radiusKey, 1, 4, 0, MaxRadius, out radius, out error);
-        if (error is null) KernelArgs.Int(ctx, Ids.Height, 2, area.SizeY, 1, int.MaxValue / 2, out height, out error);
+        if (error is null) KernelArgs.Int(ctx, radiusKey, At(1), 4, 0, MaxRadius, out radius, out error);
+        if (error is null) KernelArgs.Int(ctx, Ids.Height, At(2), area.SizeY, 1, int.MaxValue / 2, out height, out error);
         if (error is null) KernelArgs.Int(ctx, Ids.Thickness, -1, 1, 1, KernelArgs.NoMax, out thickness, out error);
         error ??= BadOption(ctx);
         if (pattern is null || mask is null || error is not null)
@@ -56,14 +78,42 @@ public abstract class GenerateOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
-        Generation shape;
-        try { shape = Shape(ctx, area, sized, radius, height, thickness); }
+        try { return new(Shape(ctx, area, sized, radius, height, thickness), pattern, mask); }
         catch (Exception e) when (e is ArgumentException or OverflowException)
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops." + OperationText.KeyOf(Id) + ".doesnt_fit")); // text-keys: ops.*.doesnt_fit
             return null;
         }
-        return new KernelCall((v, s) => ShapeOperations.Generate(v, s, mask, pattern, shape)) { Slices = true, Streams = true };
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>A shape with a size of its own can be bigger than the marked area it stands in: the answer says it was cut.</remarks>
+    public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
+    {
+        var done = await base.RunAsync(ctx);
+        return done.Ok && await Cut(ctx) ? done with { Text = done.Text + " " + ShaperLocale.In(ctx.Language, "ops.kernel.cut_at_edge") } : done;
+    }
+
+    private Task<bool> Cut(OperationContext ctx)
+    {
+        // A thick line runs from corner to corner of its area, so its ends always stand out of it a little.
+        if (Kind == GenerateKind.Line || EffectiveSelection(ctx) is not { } area || Read(ctx, out _) is not { Shape: { } shape }) return Task.FromResult(false);
+        var box = shape.Bounds;
+        if (box.Intersect(area.Bounds.ToCore()) != box) return Task.FromResult(true); // every side of the box has a cell of the shape
+        // Within the bounds, only a round or drawn area can still cut it; a shape without a size of its own fills such an area.
+        if (area is CuboidSelection or ShapeArea || !(ctx.Args.Has(Ids.Radius) || ctx.Args.Has(Ids.Size) || ctx.Args.Positional(1) is not null))
+            return Task.FromResult(false);
+        return ctx.OffTick("shaper.shape.cut", cancel =>
+        {
+            for (int y = box.Y; y < box.Y + box.SizeY; y++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                for (int z = box.Z; z < box.Z + box.SizeZ; z++)
+                for (int x = box.X; x < box.X + box.SizeX; x++)
+                    if (!area.Contains(new(x, y, z)) && shape.Contains(new(x, y, z))) return true;
+            }
+            return false;
+        });
     }
 
     /// <summary>The box the shape is made in: the marked area's, or null when nothing is marked.</summary>
@@ -201,7 +251,8 @@ public sealed class PyramidOperation : GenerateOperation
 /// <item><c>facing=</c> is the side its front is on, in the Wedge's words (<see cref="WedgeOptions.TryFacing"/>): <c>north</c> and
 /// <c>south</c> stand across X, <c>east</c> and <c>west</c> across Z. <c>me</c>: across the player's view.</item>
 /// <item><c>depth=</c> is how many cells it goes in from front to back, in the middle of the area; none: as deep as the area.</item>
-/// <item><c>open=1</c> (or <c>yes</c>) empties the space under it, ground and blocks; none or <c>0</c> leaves it.</item>
+/// <item><c>open=1</c> (or <c>yes</c>) empties the space under it: ground, blocks and, by Clear's rules
+/// (<see cref="AreaObjects"/>), the objects there; none or <c>0</c> leaves it.</item>
 /// </list></summary>
 public static class ArchOptions
 {
@@ -220,6 +271,15 @@ public static class ArchOptions
 /// <see cref="ArchOptions"/> say otherwise.</summary>
 public sealed class ArchOperation : GenerateOperation
 {
+    /// <summary>An arch that leaves objects alone (tests).</summary>
+    public ArchOperation() { }
+
+    /// <summary>The server's arch: opening it removes the objects under it through Kiln.Build.</summary>
+    public ArchOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
+
+    /// <summary>An arch whose opening takes <paramref name="objects"/>' objects.</summary>
+    public ArchOperation(IPropWorld objects) : base(objects) { }
+
     /// <inheritdoc/>
     public override string Id => "arch";
 
@@ -227,10 +287,23 @@ public sealed class ArchOperation : GenerateOperation
     public override string DisplayName => "Arch";
 
     /// <inheritdoc/>
-    public override string Usage => "arch <material or mix> [radius] [height] [thickness=<cells>] [facing=north|east|south|west|me] [depth=<cells>] [open=yes]";
+    public override string Usage => "arch <material or mix> [radius] [height] [thickness=<cells>] [facing=north|east|south|west|me] [depth=<cells>] [open=yes] [props=no] [confirm]";
 
     /// <inheritdoc/>
     protected override GenerateKind Kind => GenerateKind.Arch;
+
+    /// <inheritdoc/>
+    /// <remarks>Only what stands under an arch that opens (<see cref="ObjectArea"/>), and like Clear only without a mask.</remarks>
+    protected override bool EmptiesArea(OperationContext ctx) =>
+        ArchOptions.TryOpen(ctx.Args, out bool open) && open && KernelArgs.Mask(ctx, out _) is { } mask && ReferenceEquals(mask, CellMask.All);
+
+    /// <inheritdoc/>
+    protected override ISelection ObjectArea(OperationContext ctx, ISelection selection)
+    {
+        if (Read(ctx, out _) is not { Shape: { } arch }) return selection;
+        var box = arch.Bounds.Intersect(selection.Bounds.ToCore()).ToKiln();
+        return new ShapeArea(box, c => arch.Empties(c.ToCore()) && selection.Contains(c), SafeCells.Count(box));
+    }
 
     /// <inheritdoc/>
     protected override string? BadOption(OperationContext ctx)

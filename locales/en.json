@@ -1722,7 +1722,7 @@
     },
     "arch": {
       "name": "Arch",
-      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>] [facing=north|east|south|west|me] [depth=<cells>] [open=yes]",
+      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>] [facing=north|east|south|west|me] [depth=<cells>] [open=yes] [props=no] [confirm]",
       "doesnt_fit": "That arch doesn't fit these sizes.",
       // {0} the word typed
       "bad_facing": "\"{0}\" isn't a side for the arch's front. Use facing=north, east, south or west (or n, e, s, w), or facing=me for one across your view.",
@@ -2524,6 +2524,8 @@
       "would_in_parts": "{0} would {1}. That's too big to show cell by cell; it goes in {2:N0} parts.",
       // done: {0} the action's name, {1} ops.kernel.what.changed*/removed
       "did": "{0}: {1}.",
+      // after one of the two above: a shape with a size of its own in a marked area that is too small for it
+      "cut_at_edge": "The shape reaches past the marked area, so it's cut off at the area's edge.",
       // {0} the action's name, {1} ops.kernel.why.*
       "cant": "{0} can't do that here: {1}",
       "why": {
