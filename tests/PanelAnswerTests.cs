@@ -324,4 +324,21 @@ public sealed class PanelAnswerTests
         Assert.Equal(ShaperLocale.Get("panel.history.edit"), ShaperPanel.PlainOperation(""));
     }
 
+    // ---- the cards' scale ----
+
+    [Fact] public void Switching_Kilns_UI_scale_setting_reaches_the_side_panel_before_a_card_opens()
+    {
+        var (_, panel, _) = Rig();
+        using var p = panel;
+        p.ReadCardScale(false);
+        Assert.True(p.CardsAtDpi);
+        p.ReadCardScale(null);                           // a Kiln that doesn't say: what was known stays
+        Assert.True(p.CardsAtDpi);
+        p.ReadCardScale(true);
+        Assert.False(p.CardsAtDpi);
+        p.OpenJob("fill");
+        p.ReadCardScale(false);                          // an open card measures its own window's scale
+        Assert.False(p.CardsAtDpi);
+    }
+
 }
