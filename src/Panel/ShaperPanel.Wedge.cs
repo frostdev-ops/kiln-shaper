@@ -48,7 +48,7 @@ public sealed partial class ShaperPanel
 
     private ShaperFace? SafeWedgeLook()
     {
-        try { return WedgeLook(); }
+        try { return PlanView.PlanViewClientFeature.Looking(session) is { } f ? WedgeOptions.FromLook(f.X, f.Z) : WedgeLook(); }
         catch (Exception e) when (e is not OutOfMemoryException) { return null; }
     }
 

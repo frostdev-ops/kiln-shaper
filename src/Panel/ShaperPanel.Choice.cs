@@ -556,7 +556,14 @@ public sealed partial class ShaperPanel
         "all" when allSides => "all",
         _ => SafeLook() ?? "up",
     };
-    private string? SafeLook() { try { return LookFace(); } catch (Exception e) when (e is not OutOfMemoryException) { return null; } }
+    private string? SafeLook()
+    {
+        try
+        {
+            return PlanView.PlanViewClientFeature.Looking(session) is { } f ? ShaperText.Face(ShaperFaces.FromDirection(f.X, f.Y, f.Z)) : LookFace();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return null; }
+    }
     private static string? CameraFace()
     {
         if (!Render.CameraAvailable) return null;

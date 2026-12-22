@@ -188,8 +188,8 @@ public sealed partial class ShaperPanel
 
     private void DrawSiteOverlay(RenderFrameEvent frame)
     {
-        if (frame.PlayHudShown && frame.World.Ready && SitePreview is { } sp)
-            SitePreviewOverlay.Draw(new KilnWorldDrawSink(frame.World), sp);
+        if (frame.PlayHudShown && SitePreview is { } sp && KilnShaper.Preview.WorldCanvas.Of(frame) is { Ready: true } world)
+            SitePreviewOverlay.Draw(new KilnWorldDrawSink(world), sp);
     }
 
     private void OpenSiteSupportFlyout()

@@ -129,8 +129,8 @@ public interface ISiteDrawSink
     void Label(WorldPosition at, string text, Color colour);
 }
 
-/// <summary>Live client <see cref="ISiteDrawSink"/> backed by <see cref="RenderFrameEvent.World"/>.</summary>
-internal sealed class KilnWorldDrawSink(WorldDraw world) : ISiteDrawSink
+/// <summary>Live client <see cref="ISiteDrawSink"/> on the picture that is shown.</summary>
+internal sealed class KilnWorldDrawSink(KilnShaper.Preview.WorldCanvas world) : ISiteDrawSink
 {
     public void Marker(WorldPosition at, Color colour, float size, SiteOverlayShape shape) =>
         world.Marker(at, colour, size, shape switch

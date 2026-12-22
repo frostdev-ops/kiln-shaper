@@ -1104,7 +1104,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             return;
         }
         // With a selection: push or pull the face the camera looks at.
-        var f = Render.CameraAvailable ? Render.Camera.Forward : Vector3.UnitZ;
+        var f = PlanView.PlanViewClientFeature.Looking(this) ?? (Render.CameraAvailable ? Render.Camera.Forward : Vector3.UnitZ);
         var face = ShaperFaces.FromDirection(f.X, f.Y, f.Z);
         Mode("expand", new ShaperArgs().Set("cells", w.Delta).Set("face", ShaperText.Face(face)));
     }

@@ -147,11 +147,11 @@ public sealed partial class ShaperPanel : IShaperPanel
     }
     private void Frame(RenderFrameEvent frame)
     {
+        renderer.Frame(frame); // not under the gate: the tick may be building a big preview there
         lock (gate)
         {
             if (disposed) return;
-            renderer.Frame(frame);
-            if (frame.PlayHudShown && Marker is { } marker) marker.Draw(frame.World, propBounds.Read(marker.Template));
+            if (frame.PlayHudShown && Marker is { } marker) marker.Draw(KilnShaper.Preview.WorldCanvas.Of(frame), propBounds.Read(marker.Template));
             DrawSiteOverlay(frame);
             long now = Clock();
             bool ring = State.Open && Palette.Open;
