@@ -2,7 +2,7 @@ using Kiln;
 
 namespace KilnShaper.Server;
 
-/// <summary>The world as Shaper edits it: Kiln.Build's cells, transactions, sliced jobs, undo/redo and kept areas, behind
+/// <summary>The world as Shaper edits it: Kiln.Build's cells, transactions, undo/redo and kept areas, behind
 /// one seam so the request pipeline and the operations run against a fake in host tests (Kiln.TestKit has no
 /// Kiln.Build). The server's implementation is <see cref="KilnBuildWorld"/>. Tick thread only.</summary>
 public interface IShaperWorld
@@ -32,12 +32,7 @@ public interface IShaperWorld
     /// <summary>A cell's low corner in world metres.</summary>
     WorldPosition CornerOf(CellPos c);
 
-    /// <summary>Starts a sliced edit (Kiln.Build's <c>StartJob</c>): <paramref name="edit"/> maps each cell of
-    /// <paramref name="box"/> to its new value (returning it unchanged leaves it alone). One undo entry in the owner's
-    /// history; cancel puts back what it wrote.</summary>
-    IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings);
-
-    /// <summary>Opens a transaction (Kiln.Build's <c>BeginTransaction</c>) for an operation made of several calls (cells and
+    /// <summary>Opens a transaction (Kiln.Build's <c>BeginTransaction</c>), which every edit goes in (cells chunk by chunk,
     /// props, a paste): every call made with <see cref="IShaperEditGroup.Options"/> is one undo entry.</summary>
     IShaperEditGroup BeginGroup(EditSettings settings);
 
@@ -73,10 +68,6 @@ public interface IShaperWorld
     /// tell.</summary>
     IReadOnlyList<KeptChunk>? KeptChunks() => null;
 
-    /// <summary>Reads the cells of a box (x fastest, then y, then z), loading its tiles first (Kiln.Build's
-    /// <c>ReadAsync</c>). Tick thread.</summary>
-    Task<Voxel[]> ReadAsync(CellBox box) => throw new NotSupportedException("this world can't read cells");
-
     /// <summary>Whether a building-material cell with zero paint is an (unpainted) block, which a voxel alone can't tell
     /// from the stale material the game leaves on air next to a surface (Kiln.Build's <c>BlockAt</c>). Null: unknown.
     /// Tick thread.</summary>
@@ -86,11 +77,6 @@ public interface IShaperWorld
     /// nothing (perf-mod). Kiln.Build's <c>BlockAt</c> derives a cell's kind from its material (building ids 128-255), which
     /// is what an unanswered ask already assumes. Any thread.</summary>
     bool OccupancyFromVoxel => false;
-
-    /// <summary>Whether this world reads and writes cells directly (perf-mod): <see cref="LoadAsync"/>, <see cref="Read"/> and
-    /// <see cref="WriteIfUnchanged"/> inside one <see cref="BeginGroup"/> transaction, chunk by chunk at the pace Shaper picks.
-    /// False: reads go through <see cref="ReadAsync"/> and edits through <see cref="StartJob"/>.</summary>
-    bool DirectCells => false;
 
     /// <summary>Waits until the tiles under a box are loaded (Kiln.Build's <c>Load</c>); false after the timeout. Tick
     /// thread.</summary>
@@ -127,7 +113,7 @@ public interface IShaperWorld
     /// <summary>s8-1218 (additive): this world takes prepared block writes (Kiln 32.18's <c>Build.PatchesAvailable</c>,
     /// capability <c>build.patches</c>): a change is collected off the tick in a <see cref="NewPatchSet"/> and written a few
     /// engine blocks a call, each block once, inside the edit's transaction. False: the chunk writes of
-    /// <see cref="WriteIfUnchanged"/> (needs <see cref="DirectCells"/> too).</summary>
+    /// <see cref="WriteIfUnchanged"/>.</summary>
     bool PatchCells => false;
 
     /// <summary>s8-1218 (additive): a new empty patch set for this world's grid (Kiln's <c>new BuildPatchSet(Build.Grid)</c>).
@@ -210,29 +196,7 @@ public readonly record struct ShaperRayAnswer(bool Known, WorldPosition? Hit, st
     public static ShaperRayAnswer Unknown(string reason) => new(false, null, reason);
 }
 
-/// <summary>A running sliced edit.</summary>
-public interface IShaperJob
-{
-    /// <summary>Cells in all.</summary>
-    long Total { get; }
-
-    /// <summary>Cells processed so far.</summary>
-    long Processed { get; }
-
-    /// <summary>Whether it is putting back what it wrote (after a cancel or a failure).</summary>
-    bool RollingBack { get; }
-
-    /// <summary>Asks it to stop; what it wrote is put back over the next ticks.</summary>
-    void Cancel();
-
-    /// <summary>Completes when it is done, canceled or failed (never faults).</summary>
-    Task<JobOutcome> Completed { get; }
-
-    /// <summary>Options for synchronous prop calls joining this job's single undo entry, before awaiting completion.</summary>
-    BuildOptions Options => throw new NotSupportedException("This world cannot group props with a job.");
-}
-
-/// <summary>How a job ended.</summary>
+/// <summary>How a write ended.</summary>
 /// <param name="Succeeded">It wrote everything.</param>
 /// <param name="Canceled">It was canceled.</param>
 /// <param name="RollbackComplete">After a cancel or failure, everything it wrote is back.</param>

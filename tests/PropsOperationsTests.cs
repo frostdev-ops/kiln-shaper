@@ -471,7 +471,6 @@ internal sealed class PropsWorldFake : IShaperWorld
     public WorldPosition CornerOf(CellPos c) => new(c.X * .5, c.Y * .5, c.Z * .5);
     public IShaperEditGroup BeginGroup(EditSettings e) { Groups++; return new Group(e); }
     public BuildOptions OptionsFor(EditSettings e) => new() { Actor = e.Actor };
-    public IShaperJob StartJob(CellBox b, Func<CellPos, Voxel, Voxel> edit, EditSettings s) => throw new NotSupportedException();
     public Task<HistoryStep?> Undo(string owner) => Task.FromResult<HistoryStep?>(null);
     public Task<HistoryStep?> Redo(string owner) => Task.FromResult<HistoryStep?>(null);
     public IReadOnlyList<HistoryEntry> History(string owner) => [];

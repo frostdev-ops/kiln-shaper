@@ -282,21 +282,15 @@ public sealed class BrushSampleOperation : ShaperOperation
 
     private readonly record struct CellRead(Voxel Voxel, bool Unloaded);
 
-    // Strictly read-only and non-loading on DirectCells: never calls LoadAsync so sampling never triggers chunk loads or stalls.
+    // Strictly read-only and non-loading: never calls LoadAsync so sampling never triggers chunk loads or stalls.
     private static async Task<CellRead> TryReadCellAsync(OperationContext ctx, CellPos cell)
     {
         ctx.Cancel.ThrowIfCancellationRequested();
         var box = new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1);
         try
         {
-            if (ctx.World.DirectCells)
-            {
-                var buffer = new Voxel[1];
-                return ctx.World.ReadInto(box, buffer) ? new(buffer[0], false) : new(default, true);
-            }
-            var cells = await ctx.World.ReadAsync(box);
-            ctx.Cancel.ThrowIfCancellationRequested();
-            return cells.Length == 1 ? new(cells[0], false) : new(default, true);
+            var buffer = new Voxel[1];
+            return ctx.World.ReadInto(box, buffer) ? new(buffer[0], false) : new(default, true);
         }
         catch (Exception e) when (e is BuildException or KilnUnavailableException or TimeoutException)
         {

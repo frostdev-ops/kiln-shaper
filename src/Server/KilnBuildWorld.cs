@@ -2,7 +2,7 @@ using Kiln;
 
 namespace KilnShaper.Server;
 
-/// <summary><see cref="IShaperWorld"/> on Kiln.Build (K2: transactions, sliced jobs, redo, per-owner history).
+/// <summary><see cref="IShaperWorld"/> on Kiln.Build (K2: transactions, redo, per-owner history).
 /// Every edit names the player as its actor, so it lands in the player's own history (<c>player:&lt;id&gt;</c>).</summary>
 [ServerOnly]
 internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null) : IShaperWorld
@@ -42,9 +42,6 @@ internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null
         Journal = true,
         Label = s.Label,
     };
-
-    public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) =>
-        Build.JobsAvailable ? new Job(Build.StartJob(box, edit, OptionsFor(settings))) : throw Off();
 
     public IShaperEditGroup BeginGroup(EditSettings settings) =>
         Build.TransactionsAvailable ? new Group(Build.BeginTransaction(OptionsFor(settings)), settings) : throw Off();
@@ -97,15 +94,9 @@ internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null
         bases.Count == 0 || chunks.All(c => c.SavedByBase is not null) ? chunks
             : chunks.Select(c => c.SavedByBase is null && bases.Any(b => KeptAreas.Inside(c.Bounds, b)) ? c with { SavedByBase = true } : c).ToArray();
 
-    public Task<Voxel[]> ReadAsync(CellBox box) => Build.Available ? Build.ReadAsync(box, TimeSpan.FromSeconds(30)) : throw Off();
-
     /// <summary>Native <c>BlockAt</c> answers Building for every building-material cell (perf-kiln): asking per cell (up to
     /// 65,536 calls on the tick for a big read) adds nothing.</summary>
     public bool OccupancyFromVoxel => true;
-
-    /// <summary>perf-mod: Shaper reads per chunk and writes each changed game chunk once with WriteIfUnchanged, in one
-    /// transaction, instead of a StartJob that slices one z-plane per tick and commits each 8³ block about five times.</summary>
-    public bool DirectCells => Build.Available && Build.TransactionsAvailable;
 
     public Task<bool> LoadAsync(CellBox box) => Build.Available ? Build.Load(box, TimeSpan.FromSeconds(30)) : throw Off();
 
@@ -184,29 +175,6 @@ internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null
 
     private static IReadOnlyList<HistoryEntry> Entries(IReadOnlyList<JournalInfo> list) =>
         list.Select(j => new HistoryEntry(j.Id, j.Label, j.Cells, j.At) { Objects = j.PropsPlaced + j.PropsRemoved }).ToArray();
-
-    private sealed class Job(BuildJob job) : IShaperJob
-    {
-        public BuildOptions Options => job.Options;
-
-        public long Total => job.Progress.TotalCells;
-
-        public long Processed => job.Progress.CellsProcessed;
-
-        public bool RollingBack => job.Progress.State == BuildJobState.RollingBack;
-
-        public void Cancel() => job.Cancel();
-
-        public Task<JobOutcome> Completed { get; } = Finish(job);
-
-        private static async Task<JobOutcome> Finish(BuildJob job)
-        {
-            var r = await job.Completed;
-            var p = job.Progress;
-            return new JobOutcome(r.Succeeded, r.Canceled, r.RollbackComplete, r.JournalId, p.CellsChanged, r.Reason,
-                r.NotUndoable);
-        }
-    }
 
     private sealed class Group(BuildTransaction tx, EditSettings settings) : IShaperEditGroup
     {

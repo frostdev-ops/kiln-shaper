@@ -102,7 +102,7 @@ public sealed class ToolsMaterialNamesTests : IDisposable
     public async Task Set_takes_names_and_weighted_mixes_of_names()
     {
         ShaperMaterials.Use(MaterialNameSet.From(Game));
-        var world = new Fakes.FakeWorld { ApplyEdits = true };
+        var world = new Fakes.FakeWorld();
         var perms = new Fakes.FakePermissions();
         var settings = new Server.ShaperServerSettings();
         var registry = new Operations.OperationRegistry();

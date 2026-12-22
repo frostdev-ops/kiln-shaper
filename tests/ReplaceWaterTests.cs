@@ -11,7 +11,7 @@ namespace KilnShaper.Tests;
 public sealed class ReplaceWaterTests
 {
     private readonly EntityId player = new(3);
-    private readonly FakeWorld world = new() { DirectCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { OccupancyFromVoxel = true };
     private readonly FakeWater water = new();
     private readonly FakeGuard guard = new();
     private readonly FakePermissions permissions = new();
@@ -165,7 +165,7 @@ public sealed class ReplaceWaterTests
         var result = await Run("replace", "5", "water");
         Assert.True(result.Ok, result.Text);
         Assert.Equal(2, result.CellsChanged); Assert.Single(world.Groups);
-        Assert.All(world.DirectReads, b => Assert.True(b.Count <= 32_768));
+        Assert.All(world.Reads, b => Assert.True(b.Count <= 32_768));
         Assert.Equal(2, water.Calls.Sum(c => c.Box.Count));
     }
 

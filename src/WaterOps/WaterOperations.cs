@@ -287,11 +287,8 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             int n = box.SizeX * box.SizeZ;
             // A short, loaded slab is cheap to read. Unknown/unloaded: let Kiln load and check it as usual.
             bool solid = false;
-            if (ctx.World.DirectCells)
-            {
-                try { solid = ctx.World.Read(box).All(v => !v.IsAir || v.IsBuilding); }
-                catch (Exception e) when (e is BuildException or KilnUnavailableException or ArgumentException or NotSupportedException) { }
-            }
+            try { solid = ctx.World.Read(box).All(v => !v.IsAir || v.IsBuilding); }
+            catch (Exception e) when (e is BuildException or KilnUnavailableException or ArgumentException or NotSupportedException) { }
             var r = solid ? new WaterCall(true, "", 0, 0, n, 0) : await edit.Fill(box);
             added += r.Added;
             removed += r.Removed;

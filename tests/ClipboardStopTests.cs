@@ -16,7 +16,7 @@ public sealed class ClipboardStopTests
 {
     private static readonly EntityId Root = new(5);
     private const byte Stone = 128;
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { PatchCells = true, OccupancyFromVoxel = true };
     private readonly ShaperServerSettings settings = new();
     private readonly ShaperServices services;
     private readonly RequestPipeline pipe;

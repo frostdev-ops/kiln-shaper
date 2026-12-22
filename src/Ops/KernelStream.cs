@@ -38,10 +38,9 @@ internal sealed class KernelStream
         Math.Clamp(ctx.Services?.Settings.EditPartCells ?? ShaperServerSettings.DefaultEditPartCells, 32_768, 1 << 26);
 
     /// <summary>Whether this run goes in parts: a kernel that allows it, a mask that looks only at each cell (review: not
-    /// <see cref="KernelArgs.MaskReadsNeighbours(OperationContext)"/>), a world with direct cells, and a selection bigger
-    /// than one part.</summary>
+    /// <see cref="KernelArgs.MaskReadsNeighbours(OperationContext)"/>), and a selection bigger than one part.</summary>
     public static bool Wanted(OperationContext ctx, KernelCall call, CellBox bounds) =>
-        call.Streams && !KernelArgs.MaskReadsNeighbours(ctx) && ctx.World.DirectCells && SafeCells.Count(bounds) > PartCells(ctx);
+        call.Streams && !KernelArgs.MaskReadsNeighbours(ctx) && SafeCells.Count(bounds) > PartCells(ctx);
 
     /// <summary>Cells that change, in the parts planned so far.</summary>
     public long Count { get; private set; }

@@ -146,8 +146,6 @@ public sealed class SurvivalMaterialCostsTests
 
         public Rig(bool requireMaterials = true)
         {
-            World.ApplyEdits = true;
-            World.DirectCells = true;
             Settings.RequireMaterials = requireMaterials;
             var registry = new OperationRegistry();
             var locator = new FakeLocator();

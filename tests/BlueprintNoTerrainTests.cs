@@ -46,6 +46,7 @@ public sealed class BlueprintNoTerrainTests
         f.World.Cells[new(11, 2, 12)] = Voxel.Of(140, 200);
         f.World.Cells[new(12, 3, 13)] = Voxel.Of(200, 0);
         f.World.Cells[new(13, 2, 12)] = Voxel.Of(201, 0);
+        f.World.OccupancyFromVoxel = false; // a world that is asked about unpainted building material
         f.World.Blocks[new(13, 2, 12)] = false;
         var q = Quaternion.CreateFromYawPitchRoll(.7f, -.4f, .2f);
         props.Live[new(31)] = PropsFixture.Chair(new(31), new(6.25, 1.75, 6.25)) with { Rotation = q, Scale = new(2f) };

@@ -198,7 +198,6 @@ public sealed class ChestsOperationsTests
         public WorldPosition Origin => default;
         public CellPos CellOf(WorldPosition p) => new((int)Math.Floor(p.X * 2), (int)Math.Floor(p.Y * 2), (int)Math.Floor(p.Z * 2));
         public WorldPosition CornerOf(CellPos p) => new(p.X * .5, p.Y * .5, p.Z * .5);
-        public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) => throw new NotSupportedException();
         public int Groups { get; private set; }
         public readonly List<string> Labels = [];
         public readonly List<GroupFake> Opened = [];

@@ -179,7 +179,7 @@ public sealed class AnswerNamesTests : IDisposable
 
     private sealed class Rig
     {
-        public readonly FakeWorld World = new() { ApplyEdits = true, DirectCells = true, OccupancyFromVoxel = true };
+        public readonly FakeWorld World = new() { OccupancyFromVoxel = true };
         public readonly Bank Bank = new();
         private readonly RequestPipeline pipe;
         private uint id;

@@ -1663,7 +1663,6 @@
       "too_many_cells": "That's more than {0:N0} cells, as much as you can change at once. Use a smaller radius."
     },
     "replace": {
-      "cant_combine": "This server can't combine ground and water edits.",
       "unreadable": "Part of the area couldn't be read. Nothing was changed.",
       "nothing": "Replace would change nothing here.",
       "changed_meantime": "Nothing to replace: those cells just changed.",
@@ -2504,7 +2503,6 @@
       // props=no is typed as is
       "unreadable": "The objects here couldn't be read. Try again shortly, or add props=no to change only the ground and blocks.",
       "remove_failed": "An object couldn't be removed.",
-      "removal_failed": "The objects couldn't be removed.",
       // follows a reply; {0} ops.objects.count_one
       "stayed_one": "{0} changed in the meantime and stayed where it is.",
       // follows a reply; {0} ops.objects.count_other

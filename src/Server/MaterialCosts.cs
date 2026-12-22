@@ -372,8 +372,8 @@ internal sealed class MaterialWriteTracker
     public Dictionary<byte, long> Written { get; } = [];
     public Action<CellIo.ChunkWrite> Handler => Observe;
 
-    public static MaterialWriteTracker? For(MaterialPayment payment, IShaperWorld world, KernelPlan plan) =>
-        payment.Paid && world.DirectCells ? new() { CurrentPlan = plan } : null;
+    public static MaterialWriteTracker? For(MaterialPayment payment, KernelPlan plan) =>
+        payment.Paid ? new() { CurrentPlan = plan } : null;
 
     public void Observe(CellIo.ChunkWrite chunk)
     {

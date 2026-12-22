@@ -22,7 +22,7 @@ public sealed class ClipboardPropsTests
     }
 
     [Fact]
-    public async Task Cells_and_props_join_the_one_jobs_options_without_refunds()
+    public async Task Cells_and_props_join_the_one_undo_entry_without_refunds()
     {
         var props = new PropsBackendFake();
         var f = WithProps(props);
@@ -35,12 +35,12 @@ public sealed class ClipboardPropsTests
         Assert.True(preview.Ok, preview.Text);
         Assert.Empty(props.Placements);
         Assert.Empty(props.Removed);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         var result = await f.Run("paste", "at=8,0,0");
         Assert.True(result.Ok, result.Text);
-        Assert.Single(f.World.Jobs);
+        Assert.Single(f.World.Entries);
         Assert.Single(props.Placements);
-        Assert.Same(f.World.LastJob!.Options, props.LastOptions);
+        Assert.Same(f.World.Entries[^1].Options, props.LastOptions);
         Assert.Equal(ClipboardFixture.Player, props.LastOptions!.Actor);
         Assert.Equal(uint.MaxValue, props.Placements[0].Item);
         Assert.Equal(new WorldPosition(4.25, .25, .25), props.Placements[0].Position);
@@ -97,12 +97,12 @@ public sealed class ClipboardPropsTests
         Assert.Contains("special settings", result.Text);
         Assert.Empty(props.Removed);
         Assert.Empty(props.Placements);
-        f.World.Jobs.Clear();
+        f.World.Groups.Clear(); f.World.Written.Clear();
         props.IdentityStates.Clear();
         result = await f.RunFlags("cut", RequestFlags.Temporary);
         Assert.False(result.Ok);
         Assert.Contains("Temporary", result.Text);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.Empty(props.Removed);
     }
 
@@ -133,7 +133,7 @@ public sealed class ClipboardPropsTests
         f.Guard.Bases.Add(new("Neighbour", new(7, -1, -1, 1, 3, 3), false, "You can't build in Neighbour."));
         var result = await f.Run("paste", "at=8,0,0");
         Assert.Equal(RefusalCode.Base, result.Code);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.Empty(props.Placements);
     }
 
@@ -150,7 +150,7 @@ public sealed class ClipboardPropsTests
         var result = await f.Run("move", "2", "east", "preview.token=" + preview.Data!.GetString("preview.token"));
         Assert.False(result.Ok);
         Assert.Contains("changed", result.Text);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.Empty(props.Placements);
     }
 
@@ -167,7 +167,7 @@ public sealed class ClipboardPropsTests
         var result = await f.Run("paste", "at=8,0,0");
         Assert.False(result.Ok);
         Assert.Contains("zone", result.Text);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.Empty(props.Placements);
     }
 
@@ -192,7 +192,7 @@ public sealed class ClipboardPropsTests
     }
 
     [Fact]
-    public async Task Stack_counts_objects_and_cut_uses_the_same_job_options_for_removal()
+    public async Task Stack_counts_objects_and_cut_removes_them_in_the_cells_undo_entry()
     {
         var props = new PropsBackendFake();
         var f = WithProps(props);
@@ -202,11 +202,11 @@ public sealed class ClipboardPropsTests
         var stack = await f.Run("stack", "3", "east");
         Assert.True(stack.Ok, stack.Text);
         Assert.Equal(3, props.Placements.Count);
-        Assert.Single(f.World.Jobs);
+        Assert.Single(f.World.Entries);
         var cut = await f.Run("cut");
         Assert.True(cut.Ok, cut.Text);
         Assert.Equal(new EntityId(31), Assert.Single(props.Removed));
-        Assert.Same(f.World.LastJob!.Options, props.LastOptions);
+        Assert.Same(f.World.Entries[^1].Options, props.LastOptions);
     }
 
     [Fact]
@@ -262,11 +262,11 @@ public sealed class ClipboardPropsTests
         Assert.True(turned.Ok, turned.Text);
         Assert.NotNull(turned.Data?.Get(ClipboardOperation.TurnedKey));
         Assert.True(KilnShaper.Server.ShaperServer.ToClient(turned));
-        int jobs = f.World.Jobs.Count;
+        int groups = f.World.Groups.Count;
         var stale = await f.Run("paste", "at=8,0,0", "preview.token=" + token);
         Assert.False(stale.Ok);
         Assert.Contains("turned or changed", stale.Text);
-        Assert.Equal(jobs, f.World.Jobs.Count);
+        Assert.Equal(groups, f.World.Groups.Count);
         // A preview made after the turn places it.
         var again = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
         Assert.True((await f.Run("paste", "at=8,0,0", "preview.token=" + again.Data!.GetString("preview.token"))).Ok);
@@ -289,7 +289,7 @@ public sealed class ClipboardPropsTests
         Assert.False(stale.Ok);
         Assert.Contains("turned or changed", stale.Text);
         Assert.Contains("preview the paste again", stale.Text);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         var again = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
         Assert.True((await f.Run("paste", "at=8,0,0", "preview.token=" + again.Data!.GetString("preview.token"))).Ok);
         Assert.Equal(Voxel.Of(6), f.World.Cells[new(8, 0, 0)]);
@@ -315,7 +315,7 @@ public sealed class ClipboardPropsTests
         var stale = await f.Run("paste", "at=8,0,0", "preview.token=" + preview.Data!.GetString("preview.token"));
         Assert.False(stale.Ok);
         Assert.Contains("turned or changed", stale.Text);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Fact]
@@ -332,7 +332,7 @@ public sealed class ClipboardPropsTests
         Assert.True(result.Ok, result.Text);
         Assert.True((await f.Run("flip", "east-west")).Ok);
         Assert.Empty(f.World.Reads);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Fact]
@@ -346,12 +346,12 @@ public sealed class ClipboardPropsTests
         var result = await f.Run("paste", "at=9,0,0", "preview.token=" + preview.Data!.GetString("preview.token"));
         Assert.False(result.Ok);
         Assert.Contains("preview", result.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Theory]
-    [InlineData(true, "Canceled. Nothing was changed.")]
-    [InlineData(false, "Canceled. Some changes remain; use Undo to put them back.")]
+    [InlineData(true, "Canceled. Everything it changed is back as it was.")]
+    [InlineData(false, "Canceled. Some of what it changed could not be put back.")]
     public async Task Canceling_while_objects_are_placed_says_canceled_not_failed(bool putBack, string words)
     {
         // box-cap (props-clear review): a cancel between two placements was worded as a failure ("The objects couldn't be changed.").
@@ -361,13 +361,13 @@ public sealed class ClipboardPropsTests
         props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
         props.Live[new(32)] = PropsFixture.Chair(new(32), new(.75, .25, .25));
         Assert.True((await f.Run("copy")).Ok);
-        f.World.Hold = new();
-        f.World.Hold.SetResult(new JobOutcome(false, true, putBack, 0, 0, ""));
+        f.World.UndoEntryCompletes = putBack;
         f.Services.Registry.Register(new PasteOperation(new CancelingPlace(props, () => f.Pipe.StateOf(ClipboardFixture.Player).Job?.Cancel.Cancel())));
         var result = await f.Run("paste", "at=8,0,0");
         Assert.False(result.Ok);
         Assert.Equal(words, result.Text);
-        Assert.True(f.World.LastJob!.Canceled);
+        Assert.Single(f.World.UndoneEntries); // the objects already in were taken back through the edit's own entry
+        Assert.Empty(f.World.Written);
     }
 
     /// <summary>Cancels the request on the first placement (the player pressed cancel while objects were going in).</summary>

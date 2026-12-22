@@ -369,7 +369,7 @@ public sealed class PipelineTests
         var r = Run(Ada, Req("fill", RequestFlags.Preview));
         Assert.Equal(RefusalCode.NoPreview, r.Code);
         Assert.Equal(0, op.Runs);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         Assert.Equal(0, pipe.Services.Kept.Count);
     }
 

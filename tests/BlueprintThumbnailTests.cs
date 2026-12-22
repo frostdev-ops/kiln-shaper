@@ -30,7 +30,7 @@ public sealed class BlueprintThumbnailTests
         Assert.Equal(saved.Shaper!.ThumbnailPng, ShareTransferPages.Decode(result.Data).Bytes);
         Assert.All(result.Data.Items, p => Assert.True(p.Value.Length <= ShaperProtocol.MaxText));
         Assert.True(result.Data.Count <= ShaperProtocol.MaxArgs);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class BlueprintThumbnailTests
         Assert.True(result.Ok, result.Text);
         Assert.True(KilnShaper.Panel.ShaperPanel.SafePicture(ShareTransferPages.Decode(result.Data!).Bytes));
         Assert.Null(f.Pipe.StateOf(ClipboardFixture.Player).Clipboard);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Fact]

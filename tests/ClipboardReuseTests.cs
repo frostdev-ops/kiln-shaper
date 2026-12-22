@@ -38,9 +38,9 @@ public sealed class ClipboardReuseTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_paste_right_where_it_was_copied_puts_no_object_on_top_of_itself(bool paced)
+    public async Task A_paste_right_where_it_was_copied_puts_no_object_on_top_of_itself(bool patches)
     {
-        f.World.DirectCells = paced;
+        f.World.PatchCells = patches;
         await CopyRoom();
         var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=0,0,0");
         Assert.Equal(0, preview.Data!.GetInt("props"));
@@ -60,10 +60,10 @@ public sealed class ClipboardReuseTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_paste_outside_a_base_says_that_its_objects_go_at_the_next_restart(bool paced)
+    public async Task A_paste_outside_a_base_says_that_its_objects_go_at_the_next_restart(bool patches)
     {
         const string goes = "1 object is outside a base: the game removes it at the next restart.";
-        f.World.DirectCells = paced;
+        f.World.PatchCells = patches;
         await CopyRoom();
         Assert.Contains(goes, (await f.RunFlags("paste", RequestFlags.Preview, "at=20,0,0")).Text);
         Assert.Contains(goes, (await f.Run("paste", "at=20,0,0")).Text);

@@ -14,7 +14,7 @@ public sealed class GhostVoxelBrushTests
     [Fact]
     public async Task Brush_scale_25_soft_smooth_on_stone_leaves_no_unattached_sub_isosurface_ghosts()
     {
-        var world = new FakeWorld { ApplyEdits = true, DirectCells = true, PatchCells = true };
+        var world = new FakeWorld { PatchCells = true };
         for (int z = -28; z <= 28; z++)
         for (int x = -28; x <= 28; x++)
         {
@@ -80,7 +80,7 @@ public sealed class GhostVoxelBrushTests
     [Fact]
     public async Task Brick_boundary_cliff_smooth_and_repair_leave_zero_ghost_only_bricks()
     {
-        var world = new FakeWorld { ApplyEdits = true, DirectCells = true, PatchCells = true };
+        var world = new FakeWorld { PatchCells = true };
         // Cliff wall stops right at x = 7 (brick face x % 8 == 7), floor stops at y = 7 (y % 8 == 7).
         for (int z = -8; z <= 23; z++)
         for (int x = -8; x <= 23; x++)

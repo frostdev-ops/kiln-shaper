@@ -15,7 +15,7 @@ namespace KilnShaper.Tests;
 public sealed class SmoothUndoTests
 {
     private static readonly EntityId Player = new(5);
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { PatchCells = true, OccupancyFromVoxel = true };
     private readonly ShaperServerSettings settings = new();
     private readonly FakeGuard guard = new();
     private readonly RequestPipeline pipe;

@@ -80,7 +80,7 @@ public sealed class ZonesTests
         Assert.True(r.Ok, r.Text); var z = Assert.Single(zones.Sets).Zone;
         Assert.Equal((ZoneRules)31, z.Rules); Assert.Equal(new[] { "admin", "builders" }, z.Exempt.Groups);
         Assert.Equal(new WorldPosition(10, 20, 30), z.RespawnFallback); Assert.True(z.Persistent);
-        Assert.Empty(world.Jobs); Assert.Equal(0, r.JournalId);
+        world.AssertUntouched(); Assert.Equal(0, r.JournalId);
     }
     [Fact] public async Task Invalid_rules_groups_fallbacks_and_keys_are_not_silently_ignored()
     {
@@ -236,7 +236,7 @@ public sealed class ZonesTests
     private void AssertNoMutation()
     {
         Assert.Empty(zones.Sets); Assert.Empty(zones.Removes); Assert.Empty(zones.AltarSets); Assert.Empty(zones.AltarRemoves);
-        Assert.Empty(zones.Jumps); Assert.Empty(world.Jobs); Assert.Empty(world.Undos); Assert.Empty(world.Redos); Assert.Empty(world.Released);
+        Assert.Empty(zones.Jumps); world.AssertUntouched(); Assert.Empty(world.Undos); Assert.Empty(world.Redos); Assert.Empty(world.Released);
         Assert.Empty(world.HistoryList);
     }
 }

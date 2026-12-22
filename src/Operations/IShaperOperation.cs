@@ -156,7 +156,7 @@ public interface IShaperOperation
     /// stops the request here.</summary>
     OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal);
 
-    /// <summary>Runs it (tick thread). Long edits run as Kiln.Build jobs and report progress through the context.</summary>
+    /// <summary>Runs it (tick thread). Long edits take many ticks and report progress through the context.</summary>
     Task<OperationOutcome> RunAsync(OperationContext context);
 }
 
@@ -319,26 +319,6 @@ public sealed class OperationContext
     /// counted once never is), one from the player's read budget; null when taken (or nothing charges), else why not.</summary>
     public string? ChargeCount(ISelection selection) => selection.CellCountKnown ? null : CountCharge?.Invoke(selection);
 
-    /// <summary>Runs one sliced edit (Kiln.Build's <c>StartJob</c>) with this request's <see cref="Edit"/> settings: reports
-    /// progress to the player every few ticks, cancels it when the request is canceled (Kiln.Build puts back what it
-    /// wrote), and returns how it ended. One undo entry in the player's history.</summary>
-    public async Task<JobOutcome> RunJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, string? text = null)
-    {
-        var job = World.StartJob(box, edit, Edit);
-        using var reg = Cancel.Register(job.Cancel);
-        string label = text ?? Edit.Label;
-        int tick = 0;
-        while (!job.Completed.IsCompleted)
-        {
-            if (tick++ % ProgressEveryTicks == 0)
-                Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, label);
-            await NextTick();
-        }
-        var outcome = await job.Completed;
-        Progress(ShaperJobState.Done, job.Processed, job.Total, label);
-        return outcome;
-    }
-
-    /// <summary>Ticks between progress messages of <see cref="RunJob"/> (about 3 a second at 30 ticks a second).</summary>
+    /// <summary>Ticks between an edit's progress messages (about 3 a second at 30 ticks a second).</summary>
     public const int ProgressEveryTicks = 10;
 }

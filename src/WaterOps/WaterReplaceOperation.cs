@@ -43,7 +43,6 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
     public override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = !services.Water.Available ? OperationOutcome.Refused(RefusalCode.Unavailable, ShaperKilnVersion.WaterNeedsIn(ctx.Language))
-            : !ctx.World.DirectCells ? OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.replace.cant_combine"))
             : ctx.Selection is { } s && Limits(ctx).WaterMaxHeight is > 0 and var height && s.Bounds.SizeY > height
                 ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.too_tall", s.Bounds.SizeY, height))
                 : null;
