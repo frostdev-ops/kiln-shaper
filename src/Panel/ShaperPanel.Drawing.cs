@@ -113,7 +113,7 @@ public sealed partial class ShaperPanel
             // takes exactly what is left and the footer never scrolls or cuts its message.
             var foot = job.Id != "settings"
                 ? FooterLayout(area.Width, k.Scale, ui.Cursor.FontSize, Client.ShaperTextScale.Of(k), CompactCard, footerMeasure.For(ui, k), Client.ShaperTextScale.KilnOf(k),
-                    PanelLayout.FooterRoom(area.Height, k.U(8), k.Scale, CompactCard))
+                    PanelLayout.FooterRoom(area.Height, k.U(8), k.Scale))
                 : null;
             var rooms = PanelLayout.CardRooms(area.Height, foot, k.U(8), k.Scale, CompactCard);
             PanelLayout.Region(ui, k, "##shaper.card.body", area.Width, rooms.Body, () =>

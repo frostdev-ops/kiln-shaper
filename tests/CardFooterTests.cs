@@ -477,9 +477,10 @@ public sealed class CardFooterTests : IDisposable
 
     // ---------------------------------------------------------------- 6. footer-review
 
-    /// <summary>The Fill card's content height in units, less its padding, header and navigation (as the body floor test above
-    /// takes the shortest card's).</summary>
-    private const float FillCardAreaUnits = 576 - 40 - 120;
+    /// <summary>What the shortest card (Area, History) leaves its body and footer, in units. Measured on pictures of the real panel:
+    /// an admin's card has a second row of buttons above the body, and the rows above grow with the Text size.</summary>
+    private static float CardAreaUnits(bool admin, float textScale) => (admin ? 356 : 404) - 27.5f * (textScale - 1);
+    private const float FillCardAreaUnits = 404; // an ordinary player's at 100 %
 
     /// <summary>A protection refusal as the server composes it (RequestPipeline: the nearest object with how far and which way,
     /// "and N more", then the player's or the admin's words).</summary>
@@ -498,22 +499,19 @@ public sealed class CardFooterTests : IDisposable
     public void A_protection_refusal_fits_the_footer_of_the_tool_s_card_at_100_percent(string lang)
     {
         // the protection fix (merged with this lane) made these the footer's longest words: they grow it and must not cut
-        foreach (bool admin in new[] { false, true })
-            foreach (bool several in new[] { false, true })
-            {
-                // an admin's refusal for a dozen objects takes a smaller text here (A_protection_refusal_shows_whole_...)
-                if (admin && several) continue;
-                string text = Protected(lang, admin, several);
-                Assert.DoesNotContain("{", text);
-                var font = new Font(1, 1);
-                var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1, false, text, esc: "Esc · Close##footer.esc"), font);
-                var rooms = PanelLayout.BodyAndFooter(FillCardAreaUnits, l.Height, 8, 1);
-                Assert.True(l.FitsIn(rooms.Footer), $"{lang} admin={admin} several={several}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
-            }
-        // at 140 % a player's usual refusal (one object) still fits
-        var big = new Font(1, 1.4f);
-        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, Protected(lang, false, false), esc: "Esc · Close##footer.esc"), big);
-        Assert.True(one.FitsIn(PanelLayout.BodyAndFooter(FillCardAreaUnits, one.Height, 8, 1).Footer), $"{lang}: {one.Lines} lines at 140 %");
+        // (in the player's own text size; an admin's longer one takes a smaller text: A_protection_refusal_shows_whole_...)
+        foreach (bool several in new[] { false, true })
+        {
+            string text = Protected(lang, false, several);
+            Assert.DoesNotContain("{", text);
+            var font = new Font(1, 1);
+            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1, false, text, esc: "Esc · Close##footer.esc"), font);
+            var rooms = PanelLayout.CardRooms(CardAreaUnits(false, 1), l, 8, 1, false);
+            Assert.True(l.FitsIn(rooms.Footer), $"{lang} several={several}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
+        }
+        // at 140 % the usual refusal (one object) still fits
+        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, Protected(lang, false, false), esc: "Esc · Close##footer.esc"), new Font(1, 1.4f));
+        Assert.True(one.FitsIn(PanelLayout.CardRooms(CardAreaUnits(false, 1.4f), one, 8, 1, false).Footer), $"{lang}: {one.Lines} lines at 140 %");
     }
 
     [Theory]
@@ -531,8 +529,8 @@ public sealed class CardFooterTests : IDisposable
                         string text = Protected(lang, admin, several);
                         // the shortest card; a compact card on a 720p screen at Kiln's largest Size (UiMergeTests' numbers)
                         float scale = compact ? 1.5f : 1;
-                        float area = compact ? 600 - (40 + 36 + 34 + 8) * scale : FillCardAreaUnits;
-                        float room = PanelLayout.FooterRoom(area, 8 * scale, scale, compact);
+                        float area = compact ? 600 - (40 + 36 + 34 + 8) * scale : CardAreaUnits(admin, ts);
+                        float room = PanelLayout.FooterRoom(area, 8 * scale, scale);
                         var font = new Font(scale, ts);
                         CardFooterLayout Foot(string message) => CardFooterLayout.Build(compact
                             ? Input(NarrowCardUnits, scale, ts, true, message, apply: "Apply · Enter##footer.apply", esc: "Back · Esc##footer.esc", room: room)
@@ -545,9 +543,14 @@ public sealed class CardFooterTests : IDisposable
                         // measured at the size it is drawn at, and never smaller than the compact card's text at 100 %
                         Assert.Equal(font.TextHeight(text, l.TextSize, l.Wrap), l.LineHeight, 2);
                         Assert.True(l.TextSize == 0 || l.TextSize >= CardFooterLayout.CompactTextUnits * scale - .01f, what);
-                        // a usual message keeps the player's text size
-                        var usual = Foot("Ready");
-                        Assert.Equal(usual.Input.TextSize, usual.TextSize);
+                        // a usual message keeps the player's text size, also under three rows of buttons (the longest Esc label)
+                        void Usual(CardFooterLayout usual)
+                        {
+                            Assert.Equal(usual.Input.TextSize, usual.TextSize);
+                            Assert.True(usual.FitsIn(PanelLayout.CardRooms(area, usual, 8 * scale, scale, compact).Footer), $"{what}: {usual.Input.Message}");
+                        }
+                        Usual(Foot("Make path would change nothing here."));
+                        if (!compact) Usual(CardFooterLayout.Build(l.Input with { Message = "Ready", Esc = "Esc · Fewer options##footer.esc" }, font));
                     }
     }
 
@@ -563,9 +566,9 @@ public sealed class CardFooterTests : IDisposable
         Assert.EndsWith(lang == "ko" ? "붙여넣기." : "Ctrl+V pastes it.", text);
         foreach (float ts in new[] { 1f, 1.2f, 1.4f })
         {
-            float room = PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1, false);
+            float area = CardAreaUnits(true, ts), room = PanelLayout.FooterRoom(area, 8, 1);
             var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, ts, false, text, esc: "Esc · Close##footer.esc", room: room), new Font(1, ts));
-            var rooms = PanelLayout.CardRooms(FillCardAreaUnits, l, 8, 1, false);
+            var rooms = PanelLayout.CardRooms(area, l, 8, 1, false);
             Assert.True(l.FitsIn(rooms.Footer), $"{lang} {ts}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
         }
     }
@@ -610,10 +613,9 @@ public sealed class CardFooterTests : IDisposable
             rooms = PanelLayout.CardRooms(FillCardAreaUnits, tall, 8, 1, compact);
             Assert.Equal(PanelLayout.MessageBodyFloorUnits, rooms.Body);
             Assert.Equal(FillCardAreaUnits - 8, rooms.Body + rooms.Footer);
-            Assert.True(rooms.Footer > PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1, compact));
+            Assert.Equal(PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1), rooms.Footer);   // the most a footer can get
         }
-        // the compact card's usual floor is lower (720p at Kiln's largest Size), and Settings has no footer
-        Assert.True(PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1, true) > PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1, false));
+        // Settings has no footer
         Assert.Equal(FillCardAreaUnits - 16, PanelLayout.CardRooms(FillCardAreaUnits, null, 8, 1, false).Body);
     }
 

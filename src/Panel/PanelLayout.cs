@@ -183,9 +183,10 @@ internal static class PanelLayout
     /// <summary>The body's usual floor in UI units.</summary>
     internal static float FloorUnits(bool compact) => compact ? CompactBodyFloorUnits : BodyFloorUnits;
 
-    /// <summary>The most a footer can get in pixels above the body's usual floor.</summary>
-    internal static float FooterRoom(float available, float gap, float scale, bool compact) =>
-        BodyAndFooter(available, float.MaxValue, gap, scale, FloorUnits(compact)).Footer;
+    /// <summary>The most a footer can get in pixels (<see cref="CardRooms"/>: the body then has its least,
+    /// <see cref="MessageBodyFloorUnits"/>). Only a line too long for this is drawn in a smaller text.</summary>
+    internal static float FooterRoom(float available, float gap, float scale) =>
+        BodyAndFooter(available, float.MaxValue, gap, scale, MessageBodyFloorUnits).Footer;
 
     /// <summary>The card's body and footer in pixels. The footer gets what it asks above the body's usual floor; one that needs
     /// more (a long refusal) takes the body down to <see cref="MessageBodyFloorUnits"/>. No footer (Settings): only the gap.</summary>
