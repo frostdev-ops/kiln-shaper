@@ -187,6 +187,36 @@ public sealed class PanelAnswerTests
         Assert.Equal("12", session.Sent.Single(s => s.Op == "brush").Args.GetString("from"));
     }
 
+    // ---- a mix of materials ----
+
+    [Fact] public void Picking_one_material_ends_the_mix_and_the_change_uses_that_material()
+    {
+        var (_, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("fill"); p.Choose("fill", "fill.set");
+        p.SetMaterial(9);
+        p.OpenMaterialPicker();
+        p.PickMaterial(12, addToMix: true);
+        var fill = ShaperJobs.ById("fill")!.Variants.Single(v => v.Id == "fill.set");
+        Assert.Equal("9:1,12:1", p.DraftFor(fill).Parameters!["pattern"]);
+        p.PickMaterial(12, addToMix: false);
+        Assert.False(p.DraftFor(fill).Parameters!.ContainsKey("pattern"));
+        Assert.Equal("12", p.DraftFor(fill).Parameters!["material"]);
+        Assert.Empty(p.CurrentMix);
+    }
+
+    [Fact] public void The_card_says_it_will_use_the_mix_while_one_is_set()
+    {
+        var (_, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("fill"); p.Choose("fill", "fill.set");
+        p.SetMaterial(9);
+        p.PickMaterial(12, addToMix: true);
+        string line = p.EnterLine().Text;
+        Assert.Contains("Stone Block ×1", line);
+        Assert.Contains("Sand ×1", line);
+    }
+
     // ---- the material picker ----
 
     [Fact] public void The_picker_has_every_material_the_server_sent()

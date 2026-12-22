@@ -310,7 +310,7 @@ public sealed partial class ShaperPanel
         }
         PanelLayout.Block(ui, k, c.ScreenX, y, c.ScreenX + c.AvailWidth, y + side + k.U(3.2f) + k.LineHeight(GameTextStyle.UiControl, Sz(k, 14)));
         if (mix.Count == 0) return;
-        PanelLayout.Note(ui, ShaperLocale.Get("panel.material.mix", string.Join(" · ", mix.OrderBy(x => x.Key).Select(x => $"{Materials.Choices.FirstOrDefault(m => m.Material == x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}"))));
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.material.mix", MixWords()));
         if (Chip(ui, "mix.clear", ShaperLocale.Get("panel.material.clear_mix"), beside: true)) { mix.Clear(); OptionsChanged(); }
     }
 

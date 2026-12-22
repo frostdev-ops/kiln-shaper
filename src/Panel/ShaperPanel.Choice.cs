@@ -359,8 +359,8 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (value == 0) return;
-            material = value; water = air = false;
-            if (Materials.Choices.FirstOrDefault(c => c.Material == value) is { } c) PatternColour = c.Swatch;
+            material = value; water = air = false; mix.Clear(); // one material picked: it is what the change uses, not an older mix
+            if (Materials.Of(value) is { } c) PatternColour = c.Swatch;
             recent.Remove(value); recent.Insert(0, value); if (recent.Count > 5) recent.RemoveAt(5);
             Signals.Raise(UiSignal.MaterialPicked, Clock(), value.ToString(System.Globalization.CultureInfo.InvariantCulture));
             OptionsChanged();
@@ -431,7 +431,7 @@ public sealed partial class ShaperPanel
         if (v.Op == "replace" && fromMaterial is null) return new("", ShaperLocale.Get("panel.enter.pick_from"), false);
         string label = v.Op == "excavate" ? ShaperLocale.Get("tools.fill.variants.excavate") : AreaToolLabel(v);
         string cells = ShaperLocale.Get("panel.enter.cells", label, s.Cells);
-        string into = air ? AirName : water ? WaterName : Name(material);
+        string into = air ? AirName : water ? WaterName : mix.Count > 0 ? MixWords() : Name(material);
         return v.Op switch
         {
             "replace" => new(ShaperLocale.Get("panel.enter.replace", cells, Name(fromMaterial), into), "", true),
@@ -440,6 +440,24 @@ public sealed partial class ShaperPanel
             _ => new(ShaperLocale.Get("panel.enter.with", cells, into), "", true),
         };
     }
+
+    /// <summary>The mix in words ("Stone ×2 · Sand ×1"): the card's mix line and what Enter will use. Kept while the mix and the
+    /// names are the same (the card reads it every frame).</summary>
+    private string MixWords()
+    {
+        if (mixWords is { } kept && ReferenceEquals(kept.Names, Materials) && SameMix(kept.Mix)) return kept.Text;
+        string text = string.Join(" · ", mix.OrderBy(x => x.Key).Select(x =>
+            $"{Materials.Of(x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}"));
+        mixWords = (Materials, new(mix), text);
+        return text;
+    }
+    private bool SameMix(Dictionary<byte, int> other)
+    {
+        if (other.Count != mix.Count) return false;
+        foreach (var (m, weight) in mix) if (!other.TryGetValue(m, out int had) || had != weight) return false;
+        return true;
+    }
+    private (MaterialPicker Names, Dictionary<byte, int> Mix, string Text)? mixWords;
 
     // ---- drafts ----
 
