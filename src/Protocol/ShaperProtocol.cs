@@ -67,6 +67,10 @@ public static class ShaperProtocol
     /// <summary>The most points a curve selection carries (core's <c>Curve.MaxPoints</c>).</summary>
     public const int MaxCurvePoints = KilnShaper.Core.Selections.Curve.MaxPoints;
 
+    /// <summary>In any answer's data, once after the player's copy changed its size: "x,y,z" cells, or "none" for no copy. The ghost of
+    /// Paste is as big. A client that doesn't know the key leaves it.</summary>
+    public const string CopySizeKey = "clipboard.size";
+
     /// <summary>Opens the channel and registers every message in a fixed order, with the handlers the caller gives (null
     /// handlers register the message for sending only).</summary>
     public static NetChannel Open(ShaperHandlers handlers)

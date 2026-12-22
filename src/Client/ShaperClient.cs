@@ -232,6 +232,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public ShaperGrid Grid => grid;
 
     /// <inheritdoc/>
+    public CellBox? Copy => copy?.Size;
+    private volatile CopySize? copy;
+    private sealed record CopySize(CellBox Size);
+
+    /// <inheritdoc/>
     public AreaView Area => areaFeature?.View ?? AreaView.Default;
 
     internal ShaperTarget? CurrentTarget()
@@ -492,6 +497,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             return KilnShaper.Preview.AimToolState.ForBrush(KilnShaper.Preview.BrushLook.Of(held.Preset, held.Lift));
         }
         var look = armed is not null ? KilnShaper.Preview.AimRules.LookOf(armed) : new KilnShaper.Preview.AimToolState(kind);
+        if (look.Down is not null) return look with { OnPreview = hand is { Aim: HandAim.OnPreview } held && ReferenceEquals(held.Armed, armed) };
         // The corners' ghost takes the chosen shape; the outline's shows the points drawn so far.
         var area = areaFeature?.View;
         return look.Kind switch
@@ -711,6 +717,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         brushActive = false;
         grant = ShaperGrant.None;
         selection = Empty;
+        copy = null;
         temporarySet = false;
         previews.Clear();
         // What the last world still owed an answer, and a preview Enter would have sent to the next world.
@@ -784,6 +791,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnResult(ShaperResult r)
     {
+        // First: what follows may build the paste's preview again, at the copy's new size.
+        if (r.Data.Has(ShaperProtocol.CopySizeKey))
+            copy = r.Data.GetCell(ShaperProtocol.CopySizeKey) is { X: > 0, Y: > 0, Z: > 0 } cells ? new(new(0, 0, 0, cells.X, cells.Y, cells.Z)) : null;
         if (terrainSample.HandleResult(r))
         {
             Result?.Invoke(r);

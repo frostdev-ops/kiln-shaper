@@ -20,6 +20,12 @@
     "tools": "도구",
     "settings": "설정",
     "make_change": "변경하기",
+    "line": {
+      "start": "시작점",
+      "end": "끝점",
+      "start_again": "다시 시작",
+      "thickness": "두께"
+    },
     "picker": {
       "release": "놓아서 선택",
       "pick": "도구 선택",
@@ -515,6 +521,7 @@
     "strip": {
       "size": "{0} · 크기 {1}",
       "height": " · 높이 {0}",
+      "thick": "{0} · 두께 {1}",
       "click_hint": "클릭하면 미리보기, 다시 클릭하거나 {0}를 누르면 적용",
       "clearcube": "{0} · {1} × {1} × {1}",
       "marked_area": "{0} · 표시한 영역",

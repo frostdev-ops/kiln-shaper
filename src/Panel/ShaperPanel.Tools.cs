@@ -106,7 +106,8 @@ public sealed partial class ShaperPanel : IPreviewHost
     /// <summary>The cells the preview covers, where the client knows them; its tool's when it came from the hand. A paste, and
     /// what features stage ("prop-place"), don't use the area the preview was sent with.</summary>
     private CellBox? PreviewBox(PanelTool? own) => State.Draft is not { } draft ? null
-        : draft.Operation == "paste" ? own?.Spot
+        : own is not null ? own.Box
+        : draft.Operation == "paste" ? null
         : draft.Operation is "undo" or "redo" || draft.Operation.Contains('-') ? null : frozenSelection?.Bounds;
     /// <summary>A click while a change runs: nothing is made or moved, and the player hears why.</summary>
     private void SayStillMaking() => SayUnseen(ShaperLocale.Get("toasts.still_making", ShaperLocale.Key("back")));
@@ -146,18 +147,48 @@ public sealed partial class ShaperPanel : IPreviewHost
         {
             get
             {
-                var now = draft;
-                return KilnShaper.Preview.AimToolState.ForShape(KilnShaper.Preview.AimShape.Of(now.Operation, now.Parameters, offsetY,
-                    now.Operation == "wedge" ? panel.SafeWedgeLook() : null));
+                lock (panel.gate)
+                {
+                    var state = KilnShaper.Preview.AimToolState.ForShape(Rule(draft.Parameters, offsetY, Looks ? panel.SafeWedgeLook() : null));
+                    return !OwnPreviewShown ? state : state with
+                    {
+                        Down = (Rule(draft.Parameters, offsetY, front), spot!.Value),
+                        Building = panel.State.Phase != PreviewPhase.Ready || panel.PreviewStale(),
+                    };
+                }
             }
         }
-        private PanelDraft draft = original;
+        private PanelDraft draft = WithAimed(original);
         private int offsetY;
-        // Where the player set it down (the aimed cell, the lift not in it), and the preview that shows it there: what it was
-        // asked for with, so that a wheel turned back to it asks for nothing.
+        // Where the player set it down (the cell it starts at, the lift not in it, and the cell that was aimed at), the side that was
+        // toward them, and the preview that shows it there: what it was asked for with, so that a wheel turned back to it asks for nothing.
         private CellPos? spot;
+        private CellPos aimed;
+        private ShaperFace? front;
         private uint previewId;
-        private (CellPos Spot, PanelDraft Draft, int Lift) shown;
+        private (CellPos Spot, PanelDraft Draft, int Lift, CellBox? Box) shown;
+        // The Thick line's first end, set by its first click.
+        private CellPos? start;
+        private bool IsLine => draft.Operation == "line";
+        // What stands by its side toward the player.
+        private bool Looks => draft.Operation is "wedge" or "arch" or "paste";
+        /// <summary>An aimed arch faces the player, is as deep as it is thick and opens the wall it stands in, unless its card said
+        /// otherwise.</summary>
+        private static PanelDraft WithAimed(PanelDraft draft)
+        {
+            if (draft.Operation != "arch") return draft;
+            var p = draft.Parameters is null ? new Dictionary<string, string>() : new Dictionary<string, string>(draft.Parameters);
+            p.TryAdd(ShaperToolIds.Facing, WedgeOptions.Me);
+            p.TryAdd(KilnShaper.Preview.AimShape.DepthKey, p.GetValueOrDefault(ShaperToolIds.Thickness) ?? "1");
+            p.TryAdd(KilnShaper.Preview.AimShape.OpenKey, "1");
+            return draft with { Parameters = p };
+        }
+        /// <summary>The box it takes for a click, the same for the ghost and for what is sent. <paramref name="look"/>: the side toward
+        /// the player.</summary>
+        private KilnShaper.Preview.AimShape Rule(IReadOnlyDictionary<string, string>? parameters, int lift, ShaperFace? look) =>
+            draft.Operation == "paste" ? KilnShaper.Preview.AimShape.OfCopy(panel.session.Copy, look, lift)
+            : IsLine ? KilnShaper.Preview.AimShape.Of("line", parameters, lift) with { Start = start }
+            : KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift, look);
         // The wheel or R changed it since: the preview is asked for again, now or when the last rebuild is old enough.
         private bool rebuildPending;
         private long? lastRebuildAt;
@@ -193,6 +224,12 @@ public sealed partial class ShaperPanel : IPreviewHost
                 {
                     Summary = ShaperLocale.Get("panel.strip.clearcube", name, ClearSize(p)), Size = ClearSize(p), Keys = HandKeys.Size | HandKeys.Lift,
                 };
+            if (shown.Operation == "line")
+                return new(HandKind.Shape, "line", name)
+                {
+                    Summary = ShaperLocale.Get("panel.strip.thick", name, Thickness(p)), Size = Thickness(p), Material = HandMaterial.Of(p),
+                    Keys = HandKeys.Size | HandKeys.Lift,
+                };
             bool wedge = shown.Operation == "wedge", high = ShapeChoices.HasHeight(shown.Operation, p?.GetValueOrDefault(ShaperToolIds.Kind));
             return new(HandKind.Shape, shown.Operation, name)
             {
@@ -201,10 +238,10 @@ public sealed partial class ShaperPanel : IPreviewHost
                 Size = p is null ? 4 : ShaperToolText.Number(p, "radius", 4),
                 Height = high ? p is null ? 8 : (int)ShaperToolText.Number(p, "height", 8) : null,
                 Material = HandMaterial.Of(p),
-                Keys = HandKeys.Size | HandKeys.Lift | (wedge ? HandKeys.Turn : 0),
+                Keys = HandKeys.Size | HandKeys.Lift | (wedge || shown.Operation == "arch" ? HandKeys.Turn : 0),
             };
         }
-        // The side the Wedge's last staged preview faces (Face me resolved at its click).
+        // The side the last staged preview of a Wedge or an Arch faces (Face me resolved at its click).
         private string? shownFacing;
         private string WedgeSummary(PanelDraft shown)
         {
@@ -216,22 +253,26 @@ public sealed partial class ShaperPanel : IPreviewHost
             string slope = WedgeReadout.Text(checked(2 * r + 1), h, degrees);
             return slope.Length == 0 ? sized : sized + " · " + slope;
         }
-        /// <summary>R while the Wedge is aimed: its low side a quarter turn on (from the camera's side for Face me). A preview on
+        /// <summary>R: the Wedge's low side or the Arch's front a quarter turn on (from the camera's side for Face me). A preview on
         /// screen is built again at the same spot; false for every other tool.</summary>
         public bool Turn(int quarters)
         {
             lock (panel.gate)
             {
-                if (panel.disposed || draft.Operation != "wedge" || quarters % 4 == 0) return false;
+                if (panel.disposed || draft.Operation is not ("wedge" or "arch") || quarters % 4 == 0) return false;
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
                 // Face me turns from the side the preview on screen shows (resolved at its click), else from the camera's now.
                 string? word = parameters.GetValueOrDefault(ShaperToolIds.Facing);
                 if (WedgeOptions.TryFacing(word, out var fixedSide) && fixedSide is null && OwnPreviewShown) word = shownFacing;
                 var from = panel.WedgeFacingNow(word) ?? WedgeOperation.FallbackFacing;
-                var side = WedgeOptions.Turn(from, quarters);
-                parameters[ShaperToolIds.Facing] = panel.wedgeFacing = KilnShaper.Operations.ShaperText.Face(side);
+                string side = KilnShaper.Operations.ShaperText.Face(WedgeOptions.Turn(from, quarters));
+                parameters[ShaperToolIds.Facing] = side;
                 draft = draft with { Parameters = parameters };
-                panel.EscapeToast(ShaperLocale.Get("panel.shapes.wedge_turned", WedgeFacingLabel(KilnShaper.Operations.ShaperText.Face(side))));
+                if (draft.Operation == "wedge")
+                {
+                    panel.wedgeFacing = side;
+                    panel.EscapeToast(ShaperLocale.Get("panel.shapes.wedge_turned", WedgeFacingLabel(side)));
+                }
                 Changed();
                 return true;
             }
@@ -245,24 +286,57 @@ public sealed partial class ShaperPanel : IPreviewHost
             {
                 if (panel.disposed) return;
                 if (panel.Job.Active) { panel.SayStillMaking(); return; }
-                if (panel.PreviewInHand is { OfHand: true } preview && preview.IsAimedAt(click.Cell, click.Ray, panel.session.Grid)) panel.Apply();
-                else Stage(click.Cell);
+                if (panel.PreviewInHand is { OfHand: true } preview && preview.IsAimedAt(click.Cell, click.Ray, panel.session.Grid))
+                {
+                    if (panel.Apply()) start = null; // the next line starts anew
+                    return;
+                }
+                var at = Rule(draft.Parameters, offsetY, front).Anchor(click.Cell, click.Ray);
+                if (IsLine && start is null) start = Lifted(at);
+                else if (!IsLine || start != Lifted(at)) Stage(at, click.Cell); // the second half of a double click ends no line
             }
         }
-        /// <summary>Right click: picks it up again, so it follows the crosshair. With nothing set down it does nothing.</summary>
+        /// <summary>Right click: picks it up again, so it follows the crosshair. With nothing set down it does nothing, but a line
+        /// takes its start back.</summary>
         public bool Secondary(ShaperToolClick click)
         {
-            lock (panel.gate) if (OwnPreviewShown) PickUp();
+            lock (panel.gate)
+            {
+                if (OwnPreviewShown) PickUp();
+                else start = null;
+            }
             return true;
+        }
+        private CellPos? Lifted(CellPos at)
+        {
+            try { return new(at.X, checked(at.Y + offsetY), at.Z); }
+            catch (OverflowException) { return null; }
+        }
+        // The Thick line's clicks have words of their own until its preview is there. Made once a language.
+        private (string Language, IReadOnlyList<ShaperHint> First, IReadOnlyList<ShaperHint> Second)? lineHints;
+        public IReadOnlyList<ShaperHint>? Hints
+        {
+            get
+            {
+                if (!IsLine || OwnPreviewShown) return null;
+                string language = HandWords.Language;
+                if (lineHints is not { } kept || kept.Language != language)
+                {
+                    var thickness = ShaperHint.Wheel(ShaperLocale.Get("hints.line.thickness"), "Shift");
+                    lineHints = kept = (language, [ShaperHint.Left(ShaperLocale.Get("hints.line.start")), thickness],
+                        [ShaperHint.Left(ShaperLocale.Get("hints.line.end")), ShaperHint.Right(ShaperLocale.Get("hints.line.start_again")), thickness]);
+                }
+                return start is null ? kept.First : kept.Second;
+            }
         }
         private void PickUp() { panel.Drop(); spot = null; rebuildPending = false; }
         /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="SetDownAt"/>.</summary>
         internal bool OwnPreviewShown => spot is not null && previewId != 0 && panel.State.PreviewId == previewId &&
             panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
-        /// <summary>The cell the player set it down at.</summary>
-        internal CellPos? SetDownAt => spot;
-        /// <summary>The cell its preview was asked for at: the lift is in it.</summary>
-        internal CellBox? Spot => spot is null ? null : new(shown.Spot.X, shown.Spot.Y + shown.Lift, shown.Spot.Z, 1, 1, 1);
+        /// <summary>The cell the crosshair was on when the player set it down.</summary>
+        internal CellPos? SetDownAt => spot is null ? null : aimed;
+        /// <summary>The cells its preview covers.</summary>
+        internal CellBox? Box => spot is null ? null : shown.Box;
         /// <summary>The preview on screen is out of date and its rebuild has not been asked for yet.</summary>
         internal bool RebuildPending => rebuildPending && OwnPreviewShown;
         /// <summary>The clipboard was turned or mirrored: this tool's paste preview is built again at the same spot, and stays this
@@ -272,7 +346,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             lock (panel.gate)
             {
                 if (panel.disposed || panel.Job.Active || draft.Operation != "paste" || !OwnPreviewShown) return false;
-                return Stage(spot!.Value);
+                return Stage(spot!.Value, aimed);
             }
         }
         /// <summary>The wheel or R changed what is in the hand. Set down, its preview is built again where it stands; else only
@@ -295,13 +369,15 @@ public sealed partial class ShaperPanel : IPreviewHost
             lock (panel.gate)
             {
                 if (panel.disposed || !OwnPreviewShown || panel.Job.Active || from == to || spot is not { } at) return;
-                spot = new(at.X + to.X - from.X, at.Y + to.Y - from.Y, at.Z + to.Z - from.Z);
+                spot = Along(at); aimed = Along(aimed);
                 Changed();
             }
+            CellPos Along(CellPos p) => new(p.X + to.X - from.X, p.Y + to.Y - from.Y, p.Z + to.Z - from.Z);
         }
         /// <summary>The panel's tick: a rebuild that had to wait is asked for now. Panel lock held.</summary>
         internal void Tick()
         {
+            if (start is not null && previewId != 0 && panel.State.Phase == PreviewPhase.Applying && panel.State.PreviewId == previewId) start = null; // Enter made it
             if (!rebuildPending) return;
             if (!OwnPreviewShown || panel.Job.Active) rebuildPending = false;
             else Rebuild();
@@ -313,38 +389,52 @@ public sealed partial class ShaperPanel : IPreviewHost
             long now = panel.Clock();
             if (lastRebuildAt is { } was && now - was < RebuildGapMs) return;
             lastRebuildAt = now;
-            if (!Stage(spot!.Value)) PickUp();
+            if (!Stage(spot!.Value, aimed)) PickUp();
         }
-        /// <summary>Sets it down at <paramref name="at"/>: asks for its preview there, the lift added. Panel lock held.</summary>
-        private bool Stage(CellPos at)
+        /// <summary>Sets it down at <paramref name="at"/>, for a click at <paramref name="click"/>: asks for its preview there, the lift
+        /// added. Panel lock held.</summary>
+        private bool Stage(CellPos at, CellPos click)
         {
-            CellPos cell;
-            try { cell = new(at.X, checked(at.Y + offsetY), at.Z); }
-            catch (OverflowException) { return false; }
+            if (Lifted(at) is not { } cell) return false;
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
-            parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(cell);
-            if (draft.Operation == "wedge")
+            // Built again where it stands (a new size, a lift, a turn) it keeps the side it had toward the player, wherever they look
+            // from by now.
+            bool again = at == spot && OwnPreviewShown;
+            var side = again ? front : Looks ? panel.SafeWedgeLook() : null;
+            if (draft.Operation is "wedge" or "arch")
             {
-                // Face me is the side at the click. Built again where it stands (a new size, a lift) it keeps that side, wherever the
-                // player looks from by now.
-                if (at == spot && OwnPreviewShown && shownFacing is not null && WedgeOptions.TryFacing(parameters.GetValueOrDefault(ShaperToolIds.Facing), out var side) && side is null)
+                // Face me is the side at the click.
+                if (again && shownFacing is not null && WedgeOptions.TryFacing(parameters.GetValueOrDefault(ShaperToolIds.Facing), out var fixedSide) && fixedSide is null)
                     parameters[ShaperToolIds.Facing] = shownFacing;
                 else panel.ResolveWedgeAtClick(parameters);
-                shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing);
             }
             SelectionWire? footprint = null;
             // The ghost's own rule (the lift is in the cell already), so what is sent is what the player saw.
-            var rule = KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift: 0);
+            var rule = Rule(parameters, 0, side);
+            // An arch's box and its front go together, also where the camera isn't known.
+            if (draft.Operation == "arch") parameters[ShaperToolIds.Facing] = KilnShaper.Operations.ShaperText.Face(rule.Front);
+            var corner = cell;
             if (rule.Kind != KilnShaper.Preview.AimShapeKind.Point)
             {
                 if (rule.Box(cell) is not { } box) return false;
-                footprint = new(SelectionShape.Cuboid, box, 1, []);
+                // The server puts the copy's low corner at the cell it gets.
+                if (draft.Operation == "paste") corner = box.Min;
+                else footprint = new(SelectionShape.Cuboid, box, 1, []);
+            }
+            parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(corner);
+            if (IsLine && start is { } first)
+            {
+                parameters[KilnShaper.Preview.AimShape.StartKey] = ShaperArgs.FormatCell(first);
+                parameters[KilnShaper.Preview.AimShape.EndKey] = ShaperArgs.FormatCell(cell);
             }
             if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
-            spot = at; previewId = panel.State.PreviewId;
-            shown = (at, draft, offsetY); rebuildPending = false;
+            spot = at; aimed = click; front = side; previewId = panel.State.PreviewId;
+            shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing);
+            shown = (at, draft, offsetY, rule.Shown(cell) ?? new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1)); rebuildPending = false;
             return true;
         }
+        private static int Thickness(IReadOnlyDictionary<string, string>? parameters) =>
+            int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Thickness), NumberStyles.Integer, CultureInfo.InvariantCulture, out int t) ? Math.Clamp(t, 1, KernelArgs.NoMax) : 1;
         private static int ClearSize(IReadOnlyDictionary<string, string>? parameters) =>
             int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Size), NumberStyles.Integer, CultureInfo.InvariantCulture, out int s)
                 ? Math.Clamp(s, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize)
@@ -367,6 +457,11 @@ public sealed partial class ShaperPanel : IPreviewHost
                 {
                     panel.clearSize = PanelNumbers.Step(ClearSize(parameters), steps * 2, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize);
                     parameters[ShaperToolIds.Size] = panel.clearSize.ToString(CultureInfo.InvariantCulture);
+                }
+                else if (IsLine)
+                {
+                    panel.thickness = PanelNumbers.Step(Thickness(parameters), steps, 1, 32); // as far as its slider goes
+                    parameters[ShaperToolIds.Thickness] = panel.thickness.ToString(CultureInfo.InvariantCulture);
                 }
                 else
                 {

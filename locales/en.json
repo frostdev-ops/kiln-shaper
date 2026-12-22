@@ -27,6 +27,13 @@
     "tools": "Tools",
     "settings": "Settings",
     "make_change": "Make change",
+    // the Thick line's clicks: the first sets where it starts, the second where it ends; the right one takes the start back
+    "line": {
+      "start": "Start here",
+      "end": "End here",
+      "start_again": "Start again",
+      "thickness": "Thickness"
+    },
     "picker": {
       "release": "Release to pick",
       "pick": "Pick tool",
@@ -605,6 +612,8 @@
       "size": "{0} · size {1}",
       // after panel.strip.size: {0} the height in cells
       "height": " · height {0}",
+      // the Thick line: {1} its thickness in cells
+      "thick": "{0} · thickness {1}",
       "click_hint": "click to preview; click again or {0} to make the change",
       // {0} tool name ("Clear cube"), {1} cube edge in cells
       "clearcube": "{0} · {1} × {1} × {1}",

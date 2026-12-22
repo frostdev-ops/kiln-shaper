@@ -20,6 +20,7 @@ public sealed class PanelSessionTests
         public bool ClipboardTurnPending { get; set; }
         public CellPos? Aim { get; set; }
         public ShaperTarget? Target { get; set; }
+        public CellBox? Copy { get; set; }
         public List<(uint Id, string Op, ShaperArgs Args, RequestFlags Flags, SelectionWire? Selection, long Seed)> Sent = [];
         public List<uint> Cancelled = [];
         public uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null, long seed = 0)

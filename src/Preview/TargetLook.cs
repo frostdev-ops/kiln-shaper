@@ -96,6 +96,9 @@ internal static class TargetLook
     /// <summary>The snapped corner brackets: share of the shortest edge, at most this many metres; thickness.</summary>
     public const double BracketShare = .3, BracketMaxMetres = 1.5;
     public const float BracketLine = 2.4f;
+    /// <summary>The ghost where something was set down and its preview is being built, and the brackets round a ghost that isn't a box:
+    /// shares of alpha.</summary>
+    public const float BuildingAlpha = .6f, FigureBracket = .45f;
     /// <summary>A refused preview flashes the ghost warm this long.</summary>
     public const long RefusedFlashMs = 650;
     /// <summary>Past this many metres in one step the ghost jumps instead of gliding (a new aim far away).</summary>

@@ -49,6 +49,9 @@ public interface IShaperSession
     /// the panel's guide reads it. Any thread.</summary>
     Selections.AreaView Area => Selections.AreaView.Default;
 
+    /// <summary>The size of the player's copy, as a box at 0,0,0. Null: no copy, or a server that doesn't say. Any thread.</summary>
+    Kiln.CellBox? Copy => null;
+
     /// <summary>The server's cell grid. Any thread.</summary>
     ShaperGrid Grid => ShaperGrid.Default;
 

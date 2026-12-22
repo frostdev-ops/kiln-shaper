@@ -119,6 +119,35 @@ public sealed partial class PlanViewTests
         Assert.Empty(sink.Lines);
     }
 
+    [Fact]
+    public void An_aimed_tool_draws_its_own_outline_at_the_aim_and_none_there_while_a_click_would_make_the_preview()
+    {
+        var view = Overhead(new(2, 30, -9), new(2, 0, 2));
+        RecordingDrawSink Draw(AimToolState tool)
+        {
+            var sink = new RecordingDrawSink();
+            new AimDrawer().DrawWorld(CanvasOf(sink, view), new AimFrame(1000, ShaperGrid.Default, new(new(4, 0, 6), false, null), tool,
+                new ShaperSelectionState(0, null, null, null, 0), false, false, false, 0, 0, null, 0, null));
+            return sink;
+        }
+        AimToolState Of(string op, params (string Key, string Value)[] with) =>
+            AimToolState.ForShape(AimShape.Of(op, with.Append(("radius", "3")).ToDictionary(p => p.Item1, p => p.Item2), 0));
+        const int brackets = 24, box = 12;
+        Assert.Equal(brackets + box, Draw(Of("masonry", ("kind", "BoxSolid"))).Lines.Count);
+        Assert.Equal(brackets + 2 * box, Draw(Of("masonry", ("kind", "BoxWalls"))).Lines.Count);
+        Assert.Equal(brackets + 8, Draw(Of("pyramid")).Lines.Count);
+        Assert.True(Draw(Of("sphere")).Lines.Count >= brackets + 3 * TargetLook.MinSegments);
+        Assert.True(Draw(Of("arch", ("thickness", "1"))).Lines.Count > brackets + 4 * 8);
+        Assert.Equal(box, Draw(Of("line")).Lines.Count);                                    // only its start so far
+        var ball = Of("sphere");
+        int one = Draw(ball).Lines.Count;
+        var down = ball with { Down = (ball.Shape!.Value, new(-6, 0, 2)) };
+        Assert.Equal(one, Draw(down).Lines.Count);                                          // elsewhere: the ghost beside the preview
+        Assert.Equal(2 * one, Draw(down with { Building = true }).Lines.Count);             // and one where the preview will be
+        Assert.Equal(one, Draw(down with { Building = true, OnPreview = true }).Lines.Count);
+        Assert.Empty(Draw(down with { OnPreview = true }).Lines);
+    }
+
     [Theory]
     [InlineData(PreviewMarkerKind.Box)]
     [InlineData(PreviewMarkerKind.Sphere)]
