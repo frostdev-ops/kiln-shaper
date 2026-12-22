@@ -96,9 +96,13 @@ internal sealed class BlueprintTexts
 
     private BlueprintText Kept(string text, GameTextStyle style, float size, float smallest, float width, float height, int most)
     {
-        var box = new Box(text, style, size, smallest, width, height, most, kit!.Scale);
+        var box = new Box(text, style, size, smallest, Steady(width), Steady(height), most, kit!.Scale);
         return kept.TryGetValue(box, out var t) ? t : Make(kit, box);
     }
+
+    /// <summary>A box's side to the nearest eighth of a pixel: worked out from where the card is scrolled to, it differs in its
+    /// last digits from one position to the next, and the text would be measured again.</summary>
+    internal static float Steady(float pixels) => MathF.Round(pixels * 8) / 8;
 
     private BlueprintText Make(UiKit k, Box b) =>
         kept[b] = BlueprintText.Fit(b.Text, b.Size, b.Smallest, b.Width, b.Height, b.Most, b.Unit, (t, size) => k.Measure(t, b.Style, size));

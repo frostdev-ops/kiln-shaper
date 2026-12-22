@@ -184,6 +184,24 @@ public sealed class BlueprintCardLayoutTests
         Assert.Equal(160, new BlueprintCardLayout(area, 1, statusText: 4000).Status.Height, 3);
     }
 
+    /// <summary>The card's texts are kept by their box: the box of a tile's words is the same wherever the card is scrolled to.</summary>
+    [Fact]
+    public void Scrolling_the_card_does_not_ask_for_its_words_in_a_new_box()
+    {
+        foreach (float u in new[] { 1, 2 / 3f, 1.1f, 1.5f })
+        {
+            var kept = new HashSet<(string, float, float, float)>(); var raw = new HashSet<(string, float, float, float)>();
+            for (int y = -400; y < 400; y += 7)
+                BlueprintTileLayout.Of(new(31, y + 12.3f * u, 164 * u, 121.7f * u), u, 1.2f, "The old watermill", "On this PC", "Mina", "12 × 8 × 20 cells", (t, style, size, small, width, height, most) =>
+                {
+                    kept.Add((t, size, BlueprintTexts.Steady(width), BlueprintTexts.Steady(height))); raw.Add((t, size, width, height));
+                    return BlueprintText.Fit(t, size, small, width, height, most, u, RingTextFont.Measure);
+                });
+            Assert.True(raw.Count > kept.Count, $"{u}: the boxes never differed");
+            Assert.Equal(kept.Select(b => (b.Item1, b.Item2)).Distinct().Count(), kept.Count); // one box a text
+        }
+    }
+
     private static void Whole(BlueprintText shown, string text, string where)
     {
         Assert.False(shown.Cut, $"{where}: \"{text}\" is cut: {string.Join(" | ", shown.Lines)}");
