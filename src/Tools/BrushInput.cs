@@ -47,9 +47,11 @@ public static class BrushInput
         };
     }
 
-    /// <summary>Whether <paramref name="back"/> can be the brush's way back: a key or button of its own, not the wheel, a click or Q.</summary>
+    /// <summary>Whether <paramref name="back"/> can be the brush's way back: a key or button of its own, not the wheel, a
+    /// click, Q, undo or redo.</summary>
     internal static bool CanTake(KeyChord back) =>
-        !back.IsNone && back.VirtualKey is < 0x100 and not (ShaperInput.Left or ShaperInput.Right or ShaperInput.Q);
+        !back.IsNone && back.VirtualKey is < 0x100 and not (ShaperInput.Left or ShaperInput.Right or ShaperInput.Q)
+        && back is not { Mods: KeyMods.Ctrl, VirtualKey: ShaperInput.Z or ShaperInput.Y };
 
     /// <summary>Up (+1) or down (-1) for a wheel notch the brush takes: with Q held (height), or with only Shift (size) or only
     /// Alt (strength). 0 for anything else (the game gets it).</summary>
@@ -343,8 +345,10 @@ internal sealed class BrushController : IDisposable
         return TerrainSampleOutcome.Ok(notice);
     }
 
-    /// <summary>The key that goes back from a sample; null when it is unbound or can't be taken here (the wheel).</summary>
-    private (KeyChord Key, string Label)? BackKey() => backKey?.Invoke() is { } b && BrushInput.CanTake(b.Key) ? b : null;
+    /// <summary>The key that goes back from a sample; null when it is unbound, can't be taken here (the wheel) or is the
+    /// eyedropper's own.</summary>
+    private (KeyChord Key, string Label)? BackKey() =>
+        backKey?.Invoke() is { } b && BrushInput.CanTake(b.Key) && b.Key != ActiveSampleKey ? b : null;
 
     /// <summary>The back key: the tool, its materials and height from before the sample; the size and strength stay as they are now.</summary>
     private void GoBack(KeyChord pressed)
@@ -415,7 +419,7 @@ internal sealed class BrushController : IDisposable
             if (nextSample != ActiveSampleKey)
             {
                 ActiveSampleKey = nextSample;
-                if (input.Active) input.Stop();
+                TakeAnew();
             }
         }
         // The back key is the brush's only while there is something to go back to, and until its own release.
@@ -424,7 +428,7 @@ internal sealed class BrushController : IDisposable
             (backTaken.IsNone || !input.IsDown(backTaken.VirtualKey)))
         {
             backTaken = back;
-            if (input.Active) input.Stop();
+            TakeAnew();
         }
         input.Ensure();
         ShowHints();
@@ -512,8 +516,9 @@ internal sealed class BrushController : IDisposable
     {
         if (!Active || sampleBlocksPaint?.Invoke() == true) return;
         onPaintStart?.Invoke();
-        beforeSample = null; // it is used: the back key is the game's again
-        clicks.Press(ShaperInput.Left, aim(), clock(), session.Grant.StrokesPerSecond);
+        var click = aim();
+        if (click is not null) beforeSample = null; // it is used: the back key is the game's again
+        clicks.Press(ShaperInput.Left, click, clock(), session.Grant.StrokesPerSecond);
         Publish();
     }
 
@@ -553,11 +558,27 @@ internal sealed class BrushController : IDisposable
         Publish();
     }
 
-    private void OnEnd(ToolInputEnd why) => post(() =>
+    // Closed is the brush's own doing (Stop, TakeAnew), which has let go already: this comes a moment later and would take
+    // away what the player has pressed since.
+    private void OnEnd(ToolInputEnd why)
     {
-        input.Ended();
+        if (why == ToolInputEnd.Closed) return;
+        post(() =>
+        {
+            input.Ended();
+            LetGo();
+            if (running) onInputEnded?.Invoke();
+        });
+    }
+
+    // Other keys for the input: the next Ensure takes it with them. The caller saw nothing held; a key that went down in
+    // between has its release go nowhere, so it doesn't count.
+    private void TakeAnew()
+    {
+        if (!input.Active) return;
+        input.Stop();
         LetGo();
-    });
+    }
 
     // The input is gone: no click, Q or sample key counts as held any more. The sample is only told while this brush ran:
     // the client asks a brush that isn't in the hand to stop every tick, and Shaper mode's own sample must survive that.
@@ -567,9 +588,7 @@ internal sealed class BrushController : IDisposable
         qDown = false;
         bool wasSampleDown = sampleKeyDown;
         sampleKeyDown = false;
-        if (!running) return;
-        if (wasSampleDown) onSampleKey?.Invoke(false, false);
-        onInputEnded?.Invoke();
+        if (running && wasSampleDown) onSampleKey?.Invoke(false, false);
     }
 
     // A refused dab: the ground hint is the game's own (once per stroke); Busy never comes here; the rest once in a while.
@@ -585,6 +604,7 @@ internal sealed class BrushController : IDisposable
     {
         input.Stop();
         LetGo();
+        if (running) onInputEnded?.Invoke();
         running = false;
         beforeSample = null;
         backTaken = KeyChord.None;
