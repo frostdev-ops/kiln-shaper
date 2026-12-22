@@ -15,7 +15,7 @@ public sealed class KernelTests
 {
     private static readonly EntityId Root = new(5), Ada = new(3);
     private const byte Dirt = 5, Stone = 9, Brick = 200, Plank = 210;
-    private readonly FakeWorld world = new() { ApplyEdits = true };
+    private readonly FakeWorld world = new();
     private readonly FakePermissions perms = new();
     private readonly FakeReplies replies = new();
     private readonly OperationRegistry registry = new();
@@ -66,10 +66,10 @@ public sealed class KernelTests
     {
         var before = new Dictionary<CellPos, Voxel>(world.Cells);
         replies.Previews.Clear();
-        int jobs = world.Jobs.Count;
+        int groups = world.Groups.Count;
         var preview = await Run(op, RequestFlags.Preview, seed, words);
         Assert.True(preview.Ok, preview.Text);
-        Assert.Equal(jobs, world.Jobs.Count);
+        Assert.Equal(groups, world.Groups.Count);
         Assert.Equal(before, world.Cells);
         Assert.Equal(0L, preview.CellsChanged);
         var pages = new List<BuildSurfacePage>();
@@ -92,7 +92,7 @@ public sealed class KernelTests
     }
 
     private bool BlockAt(CellPos p, Dictionary<CellPos, Voxel> cells) =>
-        cells.TryGetValue(p, out var v) && (v.IsBuilding ? v.Fill != 0 || world.Blocks.GetValueOrDefault(p, true) : v.Fill != 0);
+        cells.TryGetValue(p, out var v) && (v.IsBuilding ? v.Fill != 0 || world.OccupancyFromVoxel || world.Blocks.GetValueOrDefault(p, true) : v.Fill != 0);
 
     /// <summary>The preview's faces are exactly where the apply changed cells: every face's cell was changed in the way its
     /// colour says, and every changed cell on the outside of its colour's volume has a face.</summary>
@@ -160,12 +160,10 @@ public sealed class KernelTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Building_fill_writes_unpainted_blocks_and_can_clean_an_existing_wall(bool direct, bool patches)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Building_fill_writes_unpainted_blocks_and_can_clean_an_existing_wall(bool patches)
     {
-        world.DirectCells = direct;
         world.PatchCells = patches;
         world.OccupancyFromVoxel = true; // Kiln.Build: a building material is occupied even with paint 0.
         await Select(30, 1, 30, 33, 20, 89); // The reported 4 x 20 x 60 wall, away from the fixture.
@@ -251,7 +249,7 @@ public sealed class KernelTests
     [InlineData("brush", "dig")]
     public async Task Empty_cell_material_writes_are_not_previewed_or_counted_as_repaints(string op, string word)
     {
-        world.DirectCells = world.PatchCells = true;
+        world.PatchCells = true;
         world.CellHistory = new FakeCellHistory(world);
         for (int x = 0; x <= 4; x++)
         for (int z = 0; z <= 4; z++)
@@ -300,7 +298,7 @@ public sealed class KernelTests
         PreviewMatchesApply(r);
         // Only the debris loses fill; every other change is the ground's material on an empty cell right above it.
         Assert.Equal(new[] { debris, joinedDebris }, r.Applied.Where(c => c.Value.Before.Fill != c.Value.After.Fill).Select(c => c.Key).OrderBy(p => p.X));
-        Assert.Single(world.Jobs);
+        Assert.Single(world.Entries);
         Assert.True(r.Apply.JournalId > 0);
         Assert.Equal(Voxel.Air, r.Applied[debris].After);
         Assert.Equal(Voxel.Air, r.Applied[joinedDebris].After);
@@ -320,7 +318,7 @@ public sealed class KernelTests
     [InlineData("flatten", "y=-2")]
     public async Task Repair_right_after_smooth_or_level_finds_nothing_and_undo_restores_the_ground(string op, string word)
     {
-        world.DirectCells = world.PatchCells = true;
+        world.PatchCells = true;
         world.CellHistory = new FakeCellHistory(world);
         // Ground as the game leaves it: the empty cell right above it carries its material. A bump to reshape.
         world.Cells[new CellPos(1, 0, 1)] = Voxel.Of(Dirt);
@@ -389,7 +387,7 @@ public sealed class KernelTests
         var before = new Dictionary<CellPos, Voxel>(world.Cells);
         var result = await Run("smooth", RequestFlags.None, 1, "fragments=maybe");
         Assert.Equal(RefusalCode.BadArguments, result.Code);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         Assert.Equal(before, world.Cells);
     }
 
@@ -415,7 +413,7 @@ public sealed class KernelTests
         // A 1.3.0 server (same protocol) ignores fragments=yes: what it sees is the request without it.
         var old = await pipe.Submit(new ShaperCaller(Root, "root"), new ShaperRequest(nextId++, draft.Operation, null, Args(false), RequestFlags.None, 1));
         Assert.Equal(RefusalCode.BadArguments, old.Code);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         Assert.Equal(before, world.Cells);
         var repair = await pipe.Submit(new ShaperCaller(Root, "root"), new ShaperRequest(nextId++, draft.Operation, null, Args(true), RequestFlags.None, 1));
         Assert.True(repair.Ok, repair.Text);
@@ -557,7 +555,7 @@ public sealed class KernelTests
     {
         await Select(40, 0, 40, 41, 0, 41);
         var spot = new CellPos(40, 0, 40);
-        world.BeforeJob = () => world.Cells[spot] = Voxel.Of(Plank, 3);
+        world.BeforeWrite = _ => world.Cells[spot] = Voxel.Of(Plank, 3);
         var r = await Run("set", RequestFlags.None, 1, $"{Stone}");
         Assert.True(r.Ok, r.Text);
         Assert.Equal(Voxel.Of(Plank, 3), world.Cells[spot]);
@@ -576,7 +574,7 @@ public sealed class KernelTests
         Assert.All(pages, p => Assert.True(p.Thinned));
         Assert.InRange(pages.Sum(p => p.Faces.Count), 1, 1000);
         Assert.Equal(r.Data!.GetInt("faces"), pages.Sum(p => p.Faces.Count));
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]
@@ -588,7 +586,7 @@ public sealed class KernelTests
         Assert.Equal(RefusalCode.BadArguments, (await Run("set", RequestFlags.None, 1, $"{Stone}", "mask=sparkly")).Code);
         Assert.Equal(RefusalCode.BadArguments, (await Run("hollow", RequestFlags.None, 1, "0")).Code);
         Assert.Equal(RefusalCode.BadArguments, (await Run("smooth", RequestFlags.None, 1, "strength=3")).Code);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]

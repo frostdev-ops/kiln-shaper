@@ -14,7 +14,7 @@ namespace KilnShaper.Tools;
 /// up to the level they stand on (<see cref="FloodFill"/>). Depth is levels below the feet, the radius by default.
 /// <c>pos=x,y,z</c> starts at that cell instead of the feet. The panel uses it to pin a preview.
 /// It works like the kernels: one plan from the read, a preview of K3 pages from that plan, and an apply that writes it as one
-/// Kiln.Build job (one undo entry), leaving any cell that changed since the read. A typed command applies at once.
+/// undo entry, leaving any cell that changed since the read. A typed command applies at once.
 /// It has no size limit of its own, only what one array holds. With a player's size limit it looks through no more
 /// than <see cref="Selections.SelectionLimits.SizeHeadroom"/> times that limit, from the top down.</summary>
 public sealed class FillHoleOperation : ShaperOperation
@@ -88,9 +88,8 @@ public sealed class FillHoleOperation : ShaperOperation
         }
         catch (OverflowException) { return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.past_edge"), out refusal); }
         long cells = SafeCells.Count(box);
-        // s8-1218: no size limit of Shaper's own; the fill plans its whole box at once, which one array must hold (and, on
-        // a world without direct cells, one Kiln.Build job must take).
-        if ((!ctx.World.DirectCells && cells > KernelOperation.ReadLimit) || cells > Array.MaxLength)
+        // s8-1218: no size limit of Shaper's own; the fill plans its whole box at once, which one array must hold.
+        if (cells > Array.MaxLength)
             return Refuse(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_far"), out refusal);
         var setup = new Setup(start, radius, depth, pattern, box);
         return FirstLook(ctx, setup) > 0 ? setup : Refuse(RefusalCode.TooLarge, TooWide(ctx), out refusal);
@@ -201,7 +200,7 @@ public sealed class FillHoleOperation : ShaperOperation
         var (payment, costRefusal) = MaterialCostGate.IsActive(ctx)
             ? await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(), plan.Box) : (MaterialPayment.Free, null);
         if (costRefusal is not null) return costRefusal;
-        var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
+        var tracker = MaterialWriteTracker.For(payment!, plan);
         JobOutcome job;
         try { job = await KernelOperation.Apply(ctx, plan, tracker?.Handler); }
         catch

@@ -156,7 +156,7 @@ public sealed class WaterTests
         Assert.Equal(24, r.CellsChanged);
         Assert.Contains("about 24 cells of water in 12 columns", r.Text);
         Assert.Contains("//undo", r.Text);
-        Assert.Empty(world.Jobs); // never a voxel job
+        world.AssertUntouched(); // never a voxel job
     }
 
     [Fact]
@@ -512,7 +512,7 @@ public sealed class WaterTests
         Assert.Equal(
             [new CellBox(2, -3, 0, 1, 3, 1), new CellBox(3, -3, 0, 1, 3, 1), new CellBox(2, -3, 1, 1, 3, 1), new CellBox(3, -3, 1, 1, 3, 1)],
             water.Calls.Select(c => c.Box));
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]
@@ -885,7 +885,6 @@ public sealed class WaterTests
     [Fact]
     public async Task A_cheap_solid_slab_read_skips_the_pour_but_keeps_the_full_area_count()
     {
-        world.DirectCells = true;
         for (int x = 0; x < 4; x++)
         for (int z = 0; z < 3; z++)
         for (int y = 0; y < 8; y++) world.Cells[new(x, y, z)] = Voxel.Of(5, 255);

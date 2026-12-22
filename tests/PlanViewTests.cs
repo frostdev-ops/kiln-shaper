@@ -321,7 +321,7 @@ public sealed partial class PlanViewTests
 
     private sealed class PlanTestRig : IDisposable
     {
-        public FakeWorld World { get; } = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+        public FakeWorld World { get; } = new() { PatchCells = true, OccupancyFromVoxel = true };
         public FakeGuard Guard { get; } = new();
         public FakeLocator Locator { get; } = new();
         public FakePermissions Permissions { get; } = new();
@@ -1534,10 +1534,8 @@ public sealed partial class PlanViewTests
         public CellPos CellOf(WorldPosition p) => site.CellOf(p);
         public WorldPosition CornerOf(CellPos c) => site.CornerOf(c);
         public ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to) => site.Inner.CastRay(from, to);
-        public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) => site.StartJob(box, edit, settings);
         public IShaperEditGroup BeginGroup(EditSettings settings) => site.BeginGroup(settings);
         public BuildOptions OptionsFor(EditSettings settings) => site.OptionsFor(settings);
-        public Task<Voxel[]> ReadAsync(CellBox box) => site.ReadAsync(box);
         public Task<bool> LoadAsync(CellBox box) => site.LoadAsync(box);
         public Voxel[] Read(CellBox box) => site.Read(box);
         public CellWrite WriteIfUnchanged(CellBox box, ReadOnlySpan<Voxel> cells, ReadOnlySpan<Voxel> expected, BuildOptions options, ReadOnlySpan<bool> mask) =>

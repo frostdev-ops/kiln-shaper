@@ -19,7 +19,7 @@ public sealed class PipelineGateTests
     private const OperationTraits Fill = OperationTraits.Edits | OperationTraits.NeedsSelection | OperationTraits.Destructive;
     private const OperationTraits Copy = OperationTraits.Read | OperationTraits.NeedsSelection;
 
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, OccupancyFromVoxel = true, Extent = Map };
+    private readonly FakeWorld world = new() { OccupancyFromVoxel = true, Extent = Map };
     private readonly FakeGuard guard = new();
     private readonly FakeLocator players = new();
     private readonly FakePermissions perms = new();
@@ -100,7 +100,6 @@ public sealed class PipelineGateTests
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), clock.Elapsed.ToString());
         Assert.Empty(world.Loads);
         Assert.Empty(world.Reads);
-        Assert.Empty(world.DirectReads);
         Assert.Empty(world.ReadIntos);
     }
 

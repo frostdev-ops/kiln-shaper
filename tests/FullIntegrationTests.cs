@@ -11,7 +11,7 @@ public sealed class FullIntegrationTests
     [Fact]
     public void Altar_room_asks_kiln_and_shows_unknown_where_the_host_has_no_game()
     {
-        // KILN_ALTAR_ROOM is defined (32.16 SDK has AltarClasses.Room()); the host has no game, so Kiln says "not available".
+        // The host has no game, so Kiln's AltarClasses.Room() says "not available".
         using var kiln = new KilnHarness();
         var mod = kiln.Load<KilnShaperMod>();
         kiln.Step();

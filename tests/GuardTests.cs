@@ -34,7 +34,8 @@ public sealed class GuardTests
         public IReadOnlyList<PlacedProp> Props(CellBox box) => Broken ? throw new BuildException("broken") : Objects;
         public bool Broken { get; set; }
         public bool FindsBodies { get; set; } = true;
-        public IReadOnlyList<PropGeometry> Overlapping(CellBox box) { BodyReads++; return []; }
+        public List<PropGeometry> Bodies { get; } = [];
+        public IReadOnlyList<PropGeometry> Overlapping(CellBox box) { BodyReads++; return Bodies; }
         public bool MeasuresBodies => true;
         public WorldAabb? Body(EntityId entity) { BodyReads++; return null; }
         public InventoryContents? Contents(EntityId entity) => Read(entity);
@@ -130,6 +131,27 @@ public sealed class GuardTests
         Assert.Equal(0, kiln.BodyReads);
         Assert.Single(Guard.ProtectedIn(Box, "en"));
         Assert.Equal(1, kiln.BodyReads);
+    }
+
+    [Fact]
+    public void Bodies_a_caller_already_measured_are_not_measured_again()
+    {
+        // GUARD-SITE: a site preview knows them. Box is 0 to 10 m; the bodies were measured for a larger box.
+        static PropGeometry Reaching(uint id, double x0, double x1) =>
+            new(Prop(id, "Prop_FlameAltar") with { Position = new(x1 + 5, 2, 2) }, null, null, "") { Collider = new WorldAabb(new(x0, 1, 1), new(x1, 3, 3)) };
+        PropGeometry inside = Reaching(1, 9, 12), touching = Reaching(2, 10, 12), beside = Reaching(3, 11, 14);
+        var unmeasured = new PropGeometry(Prop(4, "Prop_FlameAltar") with { Position = new(30, 2, 2) }, null, null, "no shape");
+        var found = Guard.ProtectedIn(Box, "en", [inside, touching, beside, unmeasured]);
+        Assert.Equal(0, kiln.BodyReads);
+        Assert.Equal([1u, 4u], found.Select(g => g.Entity.Value));
+        Assert.Equal(inside.Collider, found[0].Extent);
+        // the same answer as Kiln's own question for this box
+        kiln.Bodies.AddRange([inside, unmeasured]);
+        Assert.Equal(found, Guard.ProtectedIn(Box, "en"));
+        Assert.Equal(1, kiln.BodyReads);
+        // not known: it asks
+        Assert.Equal(found, Guard.ProtectedIn(Box, "en", null));
+        Assert.Equal(2, kiln.BodyReads);
     }
 
     [Theory]

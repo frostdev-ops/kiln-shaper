@@ -35,14 +35,22 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
     public string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language)
     {
         if (!kiln.Available) return null;
-        if (ZoneCheck.Denying(kiln.Zones, box, reach, kiln.CornerOf, p => kiln.DeniedAt(player, p)) is not { } zone) return null;
-        return string.IsNullOrWhiteSpace(zone.Name) ? ShaperLocale.In(language, "errors.protected.zone_unnamed")
-            : ShaperLocale.In(language, "errors.protected.zone", zone.Name);
+        return NameOf(ZoneCheck.Denying(kiln.Zones, box, reach, kiln.CornerOf, p => kiln.DeniedAt(player, p)), language);
     }
+
+    public string? ZoneDenyingObject(EntityId player, WorldPosition at, bool taking, string? language) =>
+        kiln.Available ? NameOf(kiln.ObjectDeniedAt(player, at, taking), language) : null;
+
+    private static string? NameOf(ProtectionZone? zone, string? language) => zone is null ? null
+        : string.IsNullOrWhiteSpace(zone.Name) ? ShaperLocale.In(language, "errors.protected.zone_unnamed")
+        : ShaperLocale.In(language, "errors.protected.zone", zone.Name);
 
     public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box) => ProtectedIn(box, ShaperLocale.English);
 
     public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box, string? language) => Protected(box, language, measureBodies: true);
+
+    public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box, string? language, IReadOnlyList<PropGeometry>? bodies) =>
+        Protected(box, language, measureBodies: true, bodies);
 
     public IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language) => Protected(box, language, measureBodies: false);
 
@@ -51,7 +59,7 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
     // brush dab (up to 60 a second), the likely cause of Wulfhram's report (12-21: pulled back while moving with the Level
     // brush; not measured in a game). Build.Props below is not free either: it walks the loaded entities once, but reads only
     // each one's position, then details for those near the box.
-    private IReadOnlyList<GuardedObject> Protected(CellBox box, string? language, bool measureBodies)
+    private IReadOnlyList<GuardedObject> Protected(CellBox box, string? language, bool measureBodies, IReadOnlyList<PropGeometry>? known = null)
     {
         var result = new List<GuardedObject>();
         if (!kiln.Available) return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), default)];
@@ -67,7 +75,8 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
         // the props whose body meets the box though their centre is outside it, and gives each one's body for the pipeline's
         // reach test. Without it, each protected prop is measured on its own (below), or gets the fixed reach.
         Dictionary<uint, WorldAabb?>? bodies = null;
-        if (measureBodies && kiln.FindsBodies)
+        if (known is not null) props = WithOverlapping(props, Meeting(box, known), out bodies);
+        else if (measureBodies && kiln.FindsBodies)
         {
             try { props = WithOverlapping(props, kiln.Overlapping(box), out bodies); }
             catch (Exception e) when (e is KilnUnavailableException or BuildException or ArgumentException) { bodies = null; }
@@ -88,6 +97,15 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
             if (Named(p, altars.Contains(p.Entity.Value), kiln.Contents, familyOf, language) is { } name)
                 result.Add(new(p.Entity, name, p.Position) { Extent = Body(p, bodies, measure) });
         return result;
+    }
+
+    // Of bodies measured for a larger box, those that meet this one (a body that only touches its far faces doesn't, as in
+    // KilnGuardSource.Overlapping). One whose size isn't known counts.
+    private PropGeometry[] Meeting(CellBox box, IReadOnlyList<PropGeometry> bodies)
+    {
+        WorldPosition low = kiln.CornerOf(box.Min), far = kiln.CornerOf(box.End);
+        var area = new WorldAabb(low, new(far.X - KilnGuardSource.Hair, far.Y - KilnGuardSource.Hair, far.Z - KilnGuardSource.Hair));
+        return bodies.Where(b => b.Collider is not { } body || body.Intersects(area)).ToArray();
     }
 
     /// <summary>What a protected object is called in a refusal, or null when an edit may take it: Flame Altars and anything

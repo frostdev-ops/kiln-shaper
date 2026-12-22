@@ -170,7 +170,7 @@ public abstract class HistoryStepOperation : ShaperOperation
         // A paste or cut can hold objects too; the object tools' own steps are checked with their traits.
         if (entry.Objects > 0 && !ctx.Grant.Props)
             return Stays(ctx, OperationOutcome.Refused(RefusalCode.NoProps, ShaperLocale.In(ctx.Language, "errors.no_props")));
-        return await areas.Refusal(ctx, entry.JournalId, pacer) is { } no ? Stays(ctx, no) : null;
+        return await areas.Refusal(ctx, entry.JournalId, pacer, Forward) is { } no ? Stays(ctx, no) : null;
     }
 
     // A step the checks refused, in their words. The panel's "include protected" switch is for its cards, not for an undo's

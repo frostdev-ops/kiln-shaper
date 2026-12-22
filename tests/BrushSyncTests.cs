@@ -120,7 +120,8 @@ public sealed class BrushSyncTests : IDisposable
     public void A_wheel_change_during_a_held_stroke_reaches_the_server_after_a_refused_sync_and_a_later_brush_keeps_it()
     {
         Typed("dig", "6", "0.5");
-        world.Hold = new TaskCompletionSource<JobOutcome>(); // the stroke's dab keeps running
+        var loading = new TaskCompletionSource();
+        world.LoadTurn = loading.Task; // the stroke's dab keeps running
         brush.Tick();
         inputs.Key(ShaperInput.Left, down: true);
         Assert.Single(session.Sent, x => x.Args.Has(BrushAim.RayKey));
@@ -148,7 +149,7 @@ public sealed class BrushSyncTests : IDisposable
         var r = Typed("size=8");
         Assert.StartsWith("Brush set: dig, size 8, strength 55%", r.Text);
         Assert.Equal(0.55, brush.Preset.Strength, 3);
-        world.Hold.SetResult(new JobOutcome(true, false, false, 1, 1, ""));
+        loading.SetResult();
     }
 
     [Fact]

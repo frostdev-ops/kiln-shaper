@@ -43,7 +43,7 @@ public sealed class AirPickerTests
         var draft = panel.DraftFor(panel.CurrentVariant!);
         var args = new KilnShaper.Protocol.ShaperArgs();
         foreach (var (key, value) in draft.Parameters!) args.Set(key, value);
-        var world = new Fakes.FakeWorld { ApplyEdits = true };
+        var world = new Fakes.FakeWorld();
         world.Cells[new(0, 0, 0)] = Kiln.Voxel.Of(9, 255);
         world.Cells[new(1, 0, 0)] = Kiln.Voxel.Of(5, 255);
         var permissions = new Fakes.FakePermissions();

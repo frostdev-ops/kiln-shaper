@@ -19,7 +19,7 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
     public const int DefaultCellsY = 128;
     public const int DefaultCellsZ = 256;
 
-    private readonly FakeWorld inner = new() { ApplyEdits = true };
+    private readonly FakeWorld inner = new();
     private readonly List<SiteUndoEntry> undoStack = [];
     private readonly List<SiteUndoEntry> redoStack = [];
     private readonly Dictionary<SchematicSitePlan, (Func<SchematicSitePlan, string?>? Authorize, bool InBases)> boundOptions = [];
@@ -53,17 +53,14 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
     // Forwarded FakeWorld state for convenience
     public Dictionary<CellPos, Voxel> Cells => inner.Cells;
     public Dictionary<CellPos, Voxel> Written => inner.Written;
-    public List<(CellBox Box, EditSettings Settings)> Jobs => inner.Jobs;
     public bool Available { get => inner.Available; set => inner.Available = value; }
     public string WhyUnavailable { get => inner.WhyUnavailable; set => inner.WhyUnavailable = value; }
     public double CellSize => Grid.CellSize;
     public WorldPosition Origin => Grid.Origin;
     public CellPos CellOf(WorldPosition p) => inner.CellOf(p);
     public WorldPosition CornerOf(CellPos c) => inner.CornerOf(c);
-    public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) => inner.StartJob(box, edit, settings);
     public IShaperEditGroup BeginGroup(EditSettings settings) => inner.BeginGroup(settings);
     public BuildOptions OptionsFor(EditSettings settings) => inner.OptionsFor(settings);
-    public Task<Voxel[]> ReadAsync(CellBox box) => inner.ReadAsync(box);
     public Task<bool> LoadAsync(CellBox box) => inner.LoadAsync(box);
     public Voxel[] Read(CellBox box) => inner.Read(box);
     public CellWrite WriteIfUnchanged(CellBox box, ReadOnlySpan<Voxel> cells, ReadOnlySpan<Voxel> expected, BuildOptions options, ReadOnlySpan<bool> mask) =>

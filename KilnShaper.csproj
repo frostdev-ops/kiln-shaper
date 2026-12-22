@@ -32,18 +32,6 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);core/**;core.tests/**;tests/**;perf/**;reports/**;research_notes/**;dist/**</DefaultItemExcludes>
     <!-- Kiln's game-look UI and its kit (UiKit, the widget set) are experimental (KILNX033): the panel (M3) uses them. -->
     <NoWarn>$(NoWarn);KILNX033</NoWarn>
-    <!-- The 32.16 SDK has AltarClasses.Room() (k9b): the zones tab shows the real altar room (src/Zones/IZonesWorld.cs).
-         KILN_3217: the 32.17 calls (Arg.Suggest, GameInput.HeldItem, LootChests.SetPolicy/ClearPolicy with BuildOptions,
-         BuildOptions.Scale) sit behind thin #if adapters; without it each one quietly falls back. -->
-    <DefineConstants>$(DefineConstants);KILN_ALTAR_ROOM;KILN_3217</DefineConstants>
-    <!-- s8-1218: KILN_3218 compiles the thin Kiln 32.18 adapters (prepared block writes and ReadInto, TryRemoveProp and
-         KeepFilledContainers, TemplateInfo.Family): src/Server/KilnBuildWorld.Kiln3218.cs, src/Props/PropWorld.Kiln3218.cs
-         and the two KILN_3218 blocks in src/Props/PropWorld.cs (ProtectedOptions, FamilyOf). It is on by itself once the
-         Project's Kiln.Sdk is newer than 0.2.0-dev.32.17 (Kiln.Version.props' KilnSdkVersion); on the 32.17 SDK every one of
-         them falls back to the 32.17 path behind the same seams. -->
-    <ShaperKiln3218 Condition="'$(ShaperKiln3218)' == '' and '$(KilnSdkVersion)' == '0.2.0-dev.32.17'">false</ShaperKiln3218>
-    <ShaperKiln3218 Condition="'$(ShaperKiln3218)' == ''">true</ShaperKiln3218>
-    <DefineConstants Condition="'$(ShaperKiln3218)' == 'true'">$(DefineConstants);KILN_3218</DefineConstants>
     <!-- THE minimum Kiln, in one place: the manifest's kiln dependency below and the "needs Kiln ..." refusals in the code
          (src/Server/ShaperKilnVersion.cs reads it back from the assembly) both come from it. Kiln.Water (//set water,
          //fill water, //drain) ships in 32.17; K1-K14 shipped in 0.2.0-dev.32.16; 1.2.0 needed 32.18 (prepared block

@@ -8,14 +8,13 @@ using KilnShaper.Server;
 
 namespace KilnShaper.Ops;
 
-/// <summary>perf-mod: how Shaper reads and writes cells when the world lets it (<see cref="IShaperWorld.DirectCells"/>,
-/// Kiln.Build): reads in blocks a few per tick, and writes in one transaction (one undo entry), compare-and-write, at the
-/// pace the server settings pick (<see cref="ShaperServerSettings.EditMsPerTick"/>,
-/// <see cref="ShaperServerSettings.EditChunksPerTick"/>). s8-1218: on Kiln 32.18 (<see cref="IShaperWorld.PatchCells"/>) the
-/// change is collected off the tick in one patch set and written a few engine blocks a call, each block once
-/// (<c>Build.ApplyPatches</c>); reads go straight into the result (<c>Build.ReadInto</c>). Older worlds write each changed
-/// 32-cell game chunk once (<see cref="IShaperWorld.WriteIfUnchanged"/>), and worlds without transactions read with
-/// <see cref="IShaperWorld.ReadAsync"/> and write with one <see cref="IShaperWorld.StartJob"/>.</summary>
+/// <summary>perf-mod: how Shaper reads and writes cells: reads in blocks a few per tick, and writes in one transaction (one
+/// undo entry), compare-and-write, at the pace the server settings pick (<see cref="ShaperServerSettings.EditMsPerTick"/>,
+/// <see cref="ShaperServerSettings.EditChunksPerTick"/>). s8-1218: with prepared block writes
+/// (<see cref="IShaperWorld.PatchCells"/>) the change is collected off the tick in one patch set and written a few engine
+/// blocks a call, each block once (<c>Build.ApplyPatches</c>); reads go straight into the result (<c>Build.ReadInto</c>).
+/// Without them, and for a write whose exact cells somebody has to know, each changed 32-cell game chunk is written once
+/// (<see cref="IShaperWorld.WriteIfUnchanged"/>).</summary>
 public static class CellIo
 {
     /// <summary>The game's chunk edge in cells: a write never spans two chunks, and each chunk is written once.</summary>
@@ -55,15 +54,14 @@ public static class CellIo
     /// calls before them really took.</summary>
     public const double FirstMsPerBlock = 0.003;
 
-    /// <summary>Reads a box (x fastest, then y, then z). Direct: waits for its tiles (in parts Kiln.Build takes: a change's read
+    /// <summary>Reads a box (x fastest, then y, then z): waits for its tiles (in parts Kiln.Build takes: a change's read
     /// box, its selection and a one-cell border, can be over <see cref="KilnBoxCells"/>), then reads blocks of whole rows
     /// while the tick's time is left, continuing on later ticks (s8-1218: each block straight into the result, where the
-    /// world can; a tile that went away meanwhile is waited for once more). Throws as <see cref="IShaperWorld.ReadAsync"/>
+    /// world can; a tile that went away meanwhile is waited for once more). Throws when the area doesn't load, and as Kiln.Build
     /// does.</summary>
     public static async Task<Voxel[]> ReadAsync(OperationContext ctx, CellBox box)
     {
         var world = ctx.World;
-        if (!world.DirectCells) return await ReadByJobsAsync(ctx, box);
         foreach (var part in KilnParts(box))
             if (!await world.LoadAsync(part)) throw new TimeoutException("The area didn't load in time.");
         ctx.Cancel.ThrowIfCancellationRequested();
@@ -85,24 +83,6 @@ public static class CellIo
             tick.Restart();
             if (!world.ReadInto(part, cells.AsSpan(checked((int)offset), checked((int)part.Count))))
                 throw new BuildException("Part of the area isn't loaded.");
-        }
-        return cells;
-    }
-
-    // s8-1218: a world without direct cells reads with one Kiln.Build call a box, which takes at most KilnBoxCells and
-    // KilnAxisCells a side; a bigger box is read in parts of whole planes or rows and put together here.
-    private static async Task<Voxel[]> ReadByJobsAsync(OperationContext ctx, CellBox box)
-    {
-        var world = ctx.World;
-        if (box.Count <= KilnBoxCells && box.SizeX <= KilnAxisCells && box.SizeY <= KilnAxisCells && box.SizeZ <= KilnAxisCells)
-            return await world.ReadAsync(box);
-        var cells = new Voxel[box.Count];
-        foreach (var (part, offset) in Blocks(box, KilnBoxCells))
-        {
-            ctx.Cancel.ThrowIfCancellationRequested();
-            var got = await world.ReadAsync(part);
-            if (got.Length != part.Count) throw new BuildException("Part of the area couldn't be read.");
-            got.CopyTo(cells.AsSpan(checked((int)offset)));
         }
         return cells;
     }
@@ -328,7 +308,7 @@ public static class CellIo
         }
     }
 
-    /// <summary>Writes a plan as one undo entry in the player's history. Direct: one transaction; first the edit's object
+    /// <summary>Writes a plan as one undo entry in the player's history, in one transaction: first the edit's object
     /// calls (<paramref name="objects"/>: removals, placements, at most <see cref="ObjectsPerTick"/> a tick), then the cells
     /// with a compare-and-write (a cell someone changed since the read is left alone), written while the tick's time is
     /// left, progress to the player. s8-1218: on a world with prepared block writes (<see cref="IShaperWorld.PatchCells"/>)
@@ -343,7 +323,6 @@ public static class CellIo
     /// back whole, anything else keeps what it wrote and says why it stopped. What stands is always
     /// <see cref="JobOutcome.CellsChanged"/>, so costs are settled on it. With a lent <paramref name="transaction"/> the
     /// exception is the caller's; a cancel still comes back as the outcome.
-    /// Otherwise one sliced Kiln.Build job (no object calls: a world without transactions can't pace them).
     /// A composed edit may lend <paramref name="transaction"/> (it remains open) and observe the exact successful
     /// chunk masks with <paramref name="onWritten"/>; observed writes use chunks, not aggregate patch-set totals.</summary>
     public static async Task<JobOutcome> WriteAsync(OperationContext ctx, KernelPlan plan, string? text = null, EditObjects? objects = null,
@@ -351,12 +330,6 @@ public static class CellIo
     {
         var world = ctx.World;
         int calls = objects?.Calls.Count ?? 0;
-        if (!world.DirectCells)
-        {
-            if (calls > 0) throw new NotSupportedException("Object calls need a world with transactions.");
-            if (more is not null) throw new NotSupportedException("A change in parts needs a world with transactions.");
-            return await ctx.RunJob(plan.Box, plan.Edit, text);
-        }
         string label = text ?? ctx.Edit.Label;
         // s8-1218: Kiln 32.18's prepared block writes: the whole change goes into one patch set off the tick. Older worlds
         // write the plan chunk by chunk.
@@ -774,7 +747,7 @@ public sealed class EditObjects(IReadOnlyList<Func<BuildOptions, ObjectCall>> ca
     public bool PutBackOnCancel { get; init; }
 
     /// <summary>With <see cref="PutBackOnCancel"/>: a cancel while the cells go puts everything back too (perf-mod review: a
-    /// cut or move half written leaves the area half moved), as a cancelled Kiln.Build job did. A chunk the world refuses
+    /// cut or move half written leaves the area half moved). A chunk the world refuses
     /// stops it and puts everything back, as a failed object call does; so do an area that unloads and a world that throws.</summary>
     public bool AllOrNothing { get; init; }
 

@@ -328,7 +328,8 @@ public sealed class BrushItemTests : IDisposable
     public async Task Settings_change_while_a_stroke_is_still_running()
     {
         for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) for (int z = -2; z <= 2; z++) world.Cells[new(x, y, z)] = Voxel.Of(5, 255);
-        world.Hold = new TaskCompletionSource<JobOutcome>();
+        var loading = new TaskCompletionSource();
+        world.LoadTurn = loading.Task; // its cells take a while
         var dab = pipe.Submit(new ShaperCaller(Ada, "p"), new ShaperRequest(1, "brush", null,
             new ShaperArgs().Set("kind", "dig").Set("radius", 1).Set("at", "0,0,0"), RequestFlags.None));
         Assert.False(dab.IsCompleted); // the stroke holds the player's change slot
@@ -338,8 +339,8 @@ public sealed class BrushItemTests : IDisposable
         var typed = Brush(Ada, "size=8");
         Assert.True(typed.Ok, typed.Text);
         Assert.StartsWith("Brush set: smooth, size 8, strength 30%", typed.Text);
-        world.Hold.SetResult(new JobOutcome(true, false, false, 1, 1, ""));
-        await dab;
+        loading.SetResult();
+        Assert.True((await dab).Ok);
     }
 
     [Theory]

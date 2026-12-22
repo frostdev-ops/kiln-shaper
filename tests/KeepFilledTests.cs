@@ -18,11 +18,11 @@ public sealed class KeepFilledTests
 {
     private static readonly EntityId Chair = new(31), Chest = new(35), Rock = new(37);
 
-    private static async Task<(ClipboardFixture F, PropsBackendFake Props)> Area(bool direct)
+    private static async Task<(ClipboardFixture F, PropsBackendFake Props)> Area(bool patches)
     {
         var props = PropsClearTests.Backend();
         var f = new ClipboardFixture();
-        f.World.DirectCells = direct;
+        f.World.PatchCells = patches;
         foreach (var op in new IShaperOperation[] { new SetOperation(props), new CutOperation(props), new MoveOperation(props) })
             f.Services.Registry.Register(op);
         await f.Select(0, 0, 0, 3, 1, 1);
@@ -36,9 +36,9 @@ public sealed class KeepFilledTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Without_confirm_a_chest_that_got_items_at_the_removal_stays_and_says_why(bool direct)
+    public async Task Without_confirm_a_chest_that_got_items_at_the_removal_stays_and_says_why(bool patches)
     {
-        var (f, props) = await Area(direct);
+        var (f, props) = await Area(patches);
         props.FilledAtRemoval[Chest] = PropRemoval.HoldsItems;
         var result = await f.Run("set", "air");
         Assert.True(result.Ok, result.Text);
@@ -53,9 +53,9 @@ public sealed class KeepFilledTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Without_confirm_an_object_whose_items_cant_be_read_at_the_removal_stays(bool direct)
+    public async Task Without_confirm_an_object_whose_items_cant_be_read_at_the_removal_stays(bool patches)
     {
-        var (f, props) = await Area(direct);
+        var (f, props) = await Area(patches);
         props.FilledAtRemoval[Chest] = PropRemoval.ItemsUnreadable;
         var result = await f.Run("set", "air");
         Assert.True(result.Ok, result.Text);
@@ -66,9 +66,9 @@ public sealed class KeepFilledTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task With_confirm_the_removals_go_without_the_switch(bool direct)
+    public async Task With_confirm_the_removals_go_without_the_switch(bool patches)
     {
-        var (f, props) = await Area(direct);
+        var (f, props) = await Area(patches);
         props.FilledAtRemoval[Chest] = PropRemoval.HoldsItems;
         var result = await f.Run("set", "air", "confirm");
         Assert.True(result.Ok, result.Text);
@@ -82,9 +82,9 @@ public sealed class KeepFilledTests
     [InlineData(false, "cut")]
     [InlineData(true, "cut")]
     [InlineData(true, "move")]
-    public async Task A_cut_or_move_whose_chest_got_items_goes_back_whole_and_says_how_to_go_ahead(bool direct, string op)
+    public async Task A_cut_or_move_whose_chest_got_items_goes_back_whole_and_says_how_to_go_ahead(bool patches, string op)
     {
-        var (f, props) = await Area(direct);
+        var (f, props) = await Area(patches);
         props.FilledAtRemoval[Chest] = PropRemoval.HoldsItems;
         string[] words = op == "move" ? ["8", "east"] : [];
         var result = await f.Run(op, words);

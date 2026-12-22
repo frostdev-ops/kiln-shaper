@@ -419,7 +419,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (data.GetInt("props") == 0)
             {
                 var whole = w.Action is "cut" or "move" ? new EditObjects([]) { PutBackOnCancel = true, AllOrNothing = true, MovedBy = Moved(w) } : null;
-                var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
+                var tracker = MaterialWriteTracker.For(payment!, plan);
                 JobOutcome written;
                 var before = StoppedWrite.Entries(ctx);
                 try { written = await CellIo.WriteAsync(ctx, plan, OperationText.Name(this, ctx.Language), whole, onWritten: tracker?.Handler); }
@@ -441,98 +441,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 if (done.Ok && written.Succeeded && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
                 return done.Ok ? done with { Data = data } : done;
             }
-            // perf-mod: on a world with transactions, objects and cells go on one transaction, paced.
-            if (ctx.World.DirectCells) return await WithObjectsPaced(ctx, w, plan, data, payment!, note);
-            // Start once, then join prop calls through that job's explicit transaction before yielding to the tick.
-            // perf-mod: the job covers the changed cells' box, not the whole read box (a 4.19M-cell paste read box was 512 ticks).
-            IShaperJob job;
-            try { job = ctx.World.StartJob(plan.Count > 0 ? plan.Box : new CellBox(w.ReadBox.X, w.ReadBox.Y, w.ReadBox.Z, 1, 1, 1), plan.Edit, ctx.Edit); }
-            catch
-            {
-                await payment!.RefundAsync();
-                throw;
-            }
-            using var cancel = ctx.Cancel.Register(job.Cancel);
-            string? propFailure = null, goAhead = "";
-            bool canceled = false;
-            List<(Task<bool> Guard, Func<BuildOptions, bool, bool>? Undo)>? guards = null;
-            try
-            {
-                if (data.GetInt("props") > 0)
-                {
-                    bool keepFilled = !AreaObjects.Confirmed(ctx);
-                    var options = job.Options;
-                    foreach (var p in w.Placing)
-                    {
-                        ctx.Cancel.ThrowIfCancellationRequested();
-                        var template = Props.Catalogue.ResolveObject(p.Template)!;
-                        var placed = PlaceCopy(ctx, w, template, ClipboardProps.Position(ctx, p), ClipboardProps.Rotation(p), options, PropScales.ToPlace(p.Scale));
-                        if (placed.Failure is not null) { propFailure = placed.Failure; break; }
-                        if (placed.Confirmation is { } guard) (guards ??= []).Add((guard, placed.UndoUnconfirmed));
-                    }
-                    if (propFailure is null)
-                        foreach (var p in w.Edit.PropsToRemove)
-                        {
-                            // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled
-                            // object; a cut or move goes whole, so that stops it.
-                            var r = Props.TryRemove(new(checked((uint)p.SourceId)), options, keepFilled);
-                            if (r == PropRemoval.Removed) continue;
-                            propFailure = r is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable ? AreaObjects.KeptFailure(r, ctx.Language) : ShaperLocale.In(ctx.Language, "ops.objects.remove_failed");
-                            if (r is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable) goAhead = AreaObjects.GoAheadLine(ctx);
-                            break;
-                        }
-                    // Join all of the job's prop calls before yielding. A refused guard cancels the entire job.
-                    if (guards is not null && propFailure is null && (await Task.WhenAll(guards.Select(g => g.Guard))).Contains(false))
-                        propFailure = ShaperLocale.In(ctx.Language, "props.failed.empty_copy");
-                }
-            }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            {
-                canceled = e is OperationCanceledException;
-                propFailure = canceled ? ShaperLocale.In(ctx.Language, "ops.kernel.canceled") : ShaperLocale.In(ctx.Language, "ops.cells.objects_unchanged");
-            }
-            if (propFailure is not null) job.Cancel();
-            int tick = 0;
-            while (!job.Completed.IsCompleted)
-            {
-                if (tick++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, OperationText.Name(this, ctx.Language));
-                await ctx.NextTick();
-            }
-            var result = await job.Completed;
-            bool putBack = result.RollbackComplete;
-            if (propFailure is not null && !putBack)
-            {
-                // Awaiting async chest guards can let the job commit before Cancel() arrives; undo that entry.
-                if (result.JournalId != 0)
-                {
-                    try
-                    {
-                        var undo = await ctx.World.UndoEntry(result.JournalId);
-                        putBack = undo is { Complete: true };
-                    }
-                    catch (Exception e) when (e is not OutOfMemoryException)
-                    {
-                        ctx.Services?.Log($"Kiln Shaper: a refused edit couldn't be put back ({e.Message}).");
-                    }
-                }
-                else if (guards is not null && !canceled)
-                {
-                    var undoOpts = new BuildOptions { Actor = ctx.Edit.Actor, Flags = KilnBuildWorld.Flags(ctx.Edit), Journal = false };
-                    foreach (var (guard, undoUnconfirmed) in guards)
-                        if (undoUnconfirmed is not null && (!guard.IsCompletedSuccessfully || !guard.Result))
-                            undoUnconfirmed(undoOpts, true);
-                }
-            }
-            await ctx.NextTick();
-            ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, OperationText.Name(this, ctx.Language));
-            string jobRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, putBack, result.CellsChanged);
-            var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), result.CellsChanged, data.GetInt("props"))
-                + note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
-            if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = (canceled && putBack
-                ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : propFailure + " " + KernelOperation.PutBackWords(ctx, putBack) + goAhead) + jobRefund };
-            if (jobRefund.Length > 0) outcome = outcome with { Text = outcome.Text + jobRefund };
-            if (outcome.Ok && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
-            return outcome with { Data = data };
+            return await WithObjectsPaced(ctx, w, plan, data, payment!, note);
         }
         catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException or KilnUnavailableException or NotSupportedException or TimeoutException or BuildException)
         { return Refusal(e, ctx.Language); }
@@ -541,7 +450,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     /// <summary>perf-mod: objects placed, then objects removed, then the cells, on one transaction (one undo entry), at
     /// most <see cref="ShaperServerSettings.EditObjectsPerTick"/> objects a tick. An object removed is checked again just
     /// before (it was checked before the first write, a few ticks earlier). A failed call, or a cancel while the objects
-    /// go, puts everything back, as the job path did; a cancel during the cells keeps what was written, except for a cut or
+    /// go, puts everything back; a cancel during the cells keeps what was written, except for a cut or
     /// move, which goes back whole.</summary>
     private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, Work w, KernelPlan plan, ShaperArgs data, MaterialPayment payment, string note)
     {
@@ -576,7 +485,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         }
         var edit = new EditObjects(calls) { PutBackOnCancel = true, AllOrNothing = w.Action is "cut" or "move", MovedBy = Moved(w) };
         string name = OperationText.Name(this, ctx.Language);
-        var tracker = MaterialWriteTracker.For(payment, ctx.World, plan);
+        var tracker = MaterialWriteTracker.For(payment, plan);
         JobOutcome result;
         var before = StoppedWrite.Entries(ctx);
         try { result = await CellIo.WriteAsync(ctx, plan, name, edit, onWritten: tracker?.Handler); }
@@ -644,6 +553,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     {
         if (w.Edit is null) return null;
         var pace = new CellIo.Pacer(ctx, 4 * CellIo.ObjectsPerTick(ctx));
+        bool zones = !ctx.Edit.IncludeProtected; // an admin's "include protected objects": zones don't count, as for the cells
         foreach (var p in w.Placing)
         {
             await pace.Step();
@@ -651,7 +561,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (!PropScales.IsNormal(p.Scale) && !Props.ScaleAvailable)
                 return ShaperLocale.In(ctx.Language, "ops.clipboard.no_sizes");
             if (!w.Footprint.Contains(ctx.World.CellOf(ClipboardProps.Position(ctx, p)))) return ShaperLocale.In(ctx.Language, "ops.clipboard.outside_checked");
-            if (Props.MayChange(ctx.Caller.Player, ClipboardProps.Position(ctx, p), false) is { Ok: false } denied) return denied.TextIn(ctx.Language);
+            if (zones && Props.MayChange(ctx.Caller.Player, ClipboardProps.Position(ctx, p), false) is { Ok: false } denied) return denied.TextIn(ctx.Language);
         }
         bool confirmed = AreaObjects.Confirmed(ctx);
         var removed = w.Edit.PropsToRemove.Select(r => r.SourceId).ToHashSet();
@@ -663,7 +573,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (Props.IdentityState(p.Entity) != PropIdentityState.None) return ShaperLocale.In(ctx.Language, "ops.clipboard.special_settings");
             // Items put in a container after the preview (or while the area was read) would be destroyed with it.
             if (!confirmed && Props.ItemsInside(p.Entity) is not 0) return ShaperLocale.In(ctx.Language, "ops.clipboard.container_changed");
-            if (Props.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied) return denied.TextIn(ctx.Language);
+            if (zones && Props.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied) return denied.TextIn(ctx.Language);
         }
         return null;
     }

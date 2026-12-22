@@ -325,6 +325,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     {
         if (change.Remove && change.Before is { } original && IdentityReason(original, context.Language) is { } identity)
             return identity;
+        if (context.Edit.IncludeProtected) return null; // an admin's "include protected objects": zones don't count
         if ((change.Remove || change.InPlace) && change.Before is { } before && Props.MayChange(context.Caller.Player, before.Position, true) is { Ok: false } remove)
             return remove.TextIn(context.Language);
         if (change.Template is not null && Props.MayChange(context.Caller.Player, change.Position, false) is { Ok: false } place)
@@ -453,7 +454,17 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         var bounds = new CellBox(minX, minY, minZ, checked(cells.Max(p => p.X) - minX + 1),
             checked(cells.Max(p => p.Y) - minY + 1), checked(cells.Max(p => p.Z) - minZ + 1));
         return new(bounds, Math.Max(changes.Count, searched))
-        { ProtectedTargets = changes.Where(change => (change.Remove || change.InPlace) && change.Before is not null).Select(change => change.Before!.Entity).ToHashSet() };
+        {
+            ProtectedTargets = changes.Where(change => (change.Remove || change.InPlace) && change.Before is not null).Select(change => change.Before!.Entity).ToHashSet(),
+            Objects = changes.SelectMany(PlacesOf).ToArray(),
+        };
+
+        // As Denied asks before the edit.
+        static IEnumerable<ObjectPlace> PlacesOf(Change change)
+        {
+            if ((change.Remove || change.InPlace) && change.Before is { } before) yield return new(before.Position, Taken: true);
+            if (change.Template is not null) yield return new(change.Position, Taken: false);
+        }
     }
 
     /// <summary>prop-hands: one object picked up (or copied) by hand and put down at an exact spot: <c>entity</c> (the server's

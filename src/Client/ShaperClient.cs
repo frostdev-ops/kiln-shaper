@@ -742,8 +742,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnProgress(ShaperProgress p) => Progress?.Invoke(p);
 
+    /// <summary>What this player's game calls an item, for the answers' sentences (<see cref="AnswerNames"/>).</summary>
+    internal Func<ItemId, string?> ItemName { get; init; } = Panel.ShaperPanel.GameItemName;
+
     public void OnResult(ShaperResult r)
     {
+        r = AnswerNames.Local(r, ItemName);
         if (terrainSample.HandleResult(r))
         {
             Result?.Invoke(r);
@@ -771,6 +775,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnRefusal(ShaperRefusal r)
     {
+        r = AnswerNames.Local(r, ItemName);
         if (terrainSample.HandleRefusal(r))
         {
             Refusal?.Invoke(r);

@@ -39,11 +39,11 @@ public sealed class SitePlacementTests
         public RequestPipeline Pipe { get; }
         private uint reqId;
 
-        public SiteFixture(IMaterialBank? bank = null)
+        public SiteFixture(IMaterialBank? bank = null, Func<SitePropsBackendFake, IWorldGuard>? guard = null)
         {
             World = new FakeSiteWorld(Props);
             var registry = new OperationRegistry();
-            Services = new ShaperServices(World, Guard, Locator, () => Settings, registry)
+            Services = new ShaperServices(World, guard?.Invoke(Props) ?? Guard, Locator, () => Settings, registry)
             {
                 Materials = bank ?? UnavailableMaterialBank.Instance,
             };
@@ -1272,6 +1272,23 @@ public sealed class SitePlacementTests
         var paste = await f.Run("schem", "paste", "bad_site", "at=50,30,50");
         Assert.False(paste.Ok);
         Assert.Equal(RefusalCode.BadArguments, paste.Code);
+    }
+
+    [Fact]
+    public async Task The_bill_and_the_site_s_settings_say_which_items_they_name()
+    {
+        var f = new SiteFixture(new SimpleSiteMaterialBank());
+        await f.CopyCottageWithYardApron();
+        f.FillSlopedGarden(50, 30, 50);
+        Assert.True((await f.Run("site", "auto", "drop=6", $"material={Stone}")).Ok);
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Contains("Wood Block", preview.Data!.GetString(SiteArgs.ResultBill));
+        Assert.Contains(new AnswerName("Wood Block", new(1000u + Wood)), preview.Names!);
+        Assert.Contains(new AnswerName("Stone Block", new(1000u + Stone)), preview.Names!);
+        var status = await f.Run("site", "status");
+        Assert.Contains("Stone Block", status.Text);
+        Assert.Equal([new AnswerName("Stone Block", new(1000u + Stone))], status.Names);
     }
 
     private sealed class SimpleSiteMaterialBank : IMaterialBank

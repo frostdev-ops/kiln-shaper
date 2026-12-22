@@ -32,7 +32,7 @@ internal sealed partial class KilnBuildWorld : IShaperSiteWorld
         return new ShaperSitePlan(plan, [], ServerBound: plan.Ok);
     }
 
-    public VoxelGrid? SiteGrid => Build.Available && SitePlacementAvailable && DirectCells ? Build.Grid : null;
+    public VoxelGrid? SiteGrid => Build.Available && SitePlacementAvailable && Build.TransactionsAvailable ? Build.Grid : null;
 
     /// <summary>The most cells one preview reads for its plan (64 MB while it is made); a bigger site is planned by
     /// Kiln.Build on the tick, as before.</summary>

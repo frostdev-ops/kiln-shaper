@@ -72,8 +72,8 @@ public sealed class PropsClearTests
         var result = await f.Run("set", "air");
         Assert.True(result.Ok, result.Text);
         Assert.Equal(Every.OrderBy(e => e.Value), props.Removed.OrderBy(e => e.Value));
-        Assert.Single(f.World.Jobs);
-        Assert.Same(f.World.LastJob!.Options, props.LastOptions);
+        Assert.Single(f.World.Entries);
+        Assert.Same(f.World.Entries[0].Options, props.LastOptions);
         Assert.Equal(ClipboardFixture.Player, props.LastOptions!.Actor);
         Assert.Contains("removed 7 objects", result.Text);
         Assert.Contains("2 Flame Altars or protected objects were left in place", result.Text);
@@ -118,7 +118,7 @@ public sealed class PropsClearTests
         f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
         Assert.True((await f.Run("excavate", word)).Ok);
         Assert.Empty(props.Removed);
-        Assert.Equal(2, f.World.Jobs.Count);
+        Assert.Equal(2, f.World.Entries.Count);
     }
 
     [Theory]
@@ -145,7 +145,7 @@ public sealed class PropsClearTests
         var result = await f.Run(words[0], words[1..]);
         Assert.True(result.Ok, result.Text);
         Assert.Equal(7, props.Removed.Count);
-        Assert.Single(f.World.Jobs);
+        Assert.Single(f.World.Entries);
     }
 
     [Fact]
@@ -158,11 +158,11 @@ public sealed class PropsClearTests
         var result = await f.Run("set", "air");
         Assert.True(result.Ok, result.Text);
         Assert.Equal(new EntityId(32), Assert.Single(props.Removed));
-        Assert.Single(f.World.Jobs);
+        Assert.Single(f.World.Entries);
         Assert.Contains("removed 1 object", result.Text);
-        // The job covers only the tree's cell and writes none of it (the fake counts every cell of a job as changed).
-        Assert.Equal(new CellBox(0, 0, 0, 1, 1, 1), f.World.Jobs[0].Box);
-        Assert.Equal($"Fill: {result.CellsChanged} cell, 1 object", f.Services.HistoryLabels.For(result.JournalId, "Fill"));
+        Assert.Empty(f.World.Written);
+        Assert.Equal(0, result.CellsChanged);
+        Assert.Equal("Fill: 1 object", f.Services.HistoryLabels.For(result.JournalId, "Fill"));
     }
 
     [Fact]
@@ -256,7 +256,7 @@ public sealed class PropsClearTests
             Assert.Equal("This would change 7 objects; your limit is 6 per edit. Add props=no to leave objects alone.", refused.Text);
         }
         Assert.Empty(props.Removed);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.True((await f.Run("copy")).Ok); // copying changes no object
         Assert.Equal(RefusalCode.TooLarge, (await f.Run("paste", "at=8,0,0")).Code);
         Assert.True((await f.Run("set", "air", "props=no")).Ok);
@@ -301,7 +301,7 @@ public sealed class PropsClearTests
         Assert.Contains("would change", preview.Text);
         Assert.Contains("remove 7 objects", preview.Text);
         Assert.Empty(props.Removed);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.Equal(Voxel.Of(5), f.World.Cells[new(0, 0, 0)]);
         var red = f.Replies.Previews.Where(p => p.Page.Kind == PreviewKind.Removed).ToArray();
         Assert.NotEmpty(red);
@@ -333,10 +333,10 @@ public sealed class PropsClearTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Pasted_loot_only_marks_the_new_world_chest_by_default_even_if_the_client_requests_loot(bool direct)
+    public async Task Pasted_loot_only_marks_the_new_world_chest_by_default_even_if_the_client_requests_loot(bool patches)
     {
         var (f, props) = await Area();
-        f.World.DirectCells = direct;
+        f.World.PatchCells = patches;
         Assert.True((await f.Run("copy")).Ok);
         Assert.Empty(props.GuardedChests);
         var result = await f.Run("paste", "at=8,0,0", "loot=yes");
@@ -351,10 +351,10 @@ public sealed class PropsClearTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Pasted_loot_a_failed_guard_refuses_the_paste(bool direct)
+    public async Task Pasted_loot_a_failed_guard_refuses_the_paste(bool patches)
     {
         var (f, props) = await Area();
-        f.World.DirectCells = direct;
+        f.World.PatchCells = patches;
         props.FailGuard = true;
         Assert.True((await f.Run("copy")).Ok);
         var result = await f.Run("paste", "at=8,0,0");
@@ -366,10 +366,10 @@ public sealed class PropsClearTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Pasted_loot_is_opt_in_on_the_server_and_applies_to_blueprints_and_repeat(bool direct)
+    public async Task Pasted_loot_is_opt_in_on_the_server_and_applies_to_blueprints_and_repeat(bool patches)
     {
         var (f, props) = await Area();
-        f.World.DirectCells = direct;
+        f.World.PatchCells = patches;
         Assert.False(f.Settings.AllowPastedChestLoot);
         Assert.True((await f.Run("schem", "save", "chest")).Ok);
         Assert.True((await f.Run("schem", "load", "chest")).Ok);
@@ -479,10 +479,10 @@ public sealed class PropsClearTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Pasted_loot_guards_clipboard_move_by_default(bool direct)
+    public async Task Pasted_loot_guards_clipboard_move_by_default(bool patches)
     {
         var (f, props) = await Area();
-        f.World.DirectCells = direct;
+        f.World.PatchCells = patches;
         var moved = await f.Run("move", "8", "east");
         Assert.True(moved.Ok, moved.Text);
         var id = Assert.Single(props.GuardedChests);
@@ -491,10 +491,9 @@ public sealed class PropsClearTests
     }
 
     [Fact]
-    public async Task Pasted_loot_non_direct_job_undoes_committed_entry_when_async_guard_fails()
+    public async Task Pasted_loot_undoes_the_edit_s_own_entry_when_an_async_guard_fails()
     {
         var (f, props) = await Area();
-        f.World.DirectCells = false;
         Assert.True((await f.Run("copy")).Ok);
         var started = new TaskCompletionSource<EntityId>(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -506,7 +505,7 @@ public sealed class PropsClearTests
         gate.SetResult(false);
         var result = await task;
         Assert.False(result.Ok);
-        Assert.Equal([42L], f.World.UndoneEntries);
+        Assert.Equal([77L], f.World.UndoneEntries);
         Assert.Contains("Everything was put back.", result.Text);
     }
 
@@ -519,7 +518,6 @@ public sealed class PropsClearTests
     {
         var props = Backend();
         var f = WithObjects(props);
-        f.World.DirectCells = true;
         f.World.CellHistory = new Fakes.FakeCellHistory(f.World);
         await f.Select(0, 0, 0, 1, 1, 1);
         if (hasPriorProp) props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
@@ -703,7 +701,7 @@ public sealed class PropsClearTests
         var cut = await f.Run("cut");
         Assert.True(cut.Ok, cut.Text);
         Assert.Equal(Every.OrderBy(e => e.Value), props.Removed.OrderBy(e => e.Value));
-        Assert.Single(f.World.Jobs);
+        Assert.Single(f.World.Entries);
         Assert.DoesNotContain("usual size", cut.Text); // s8-1218: Kiln 32.18's undo keeps each one's size
         var paste = await f.Run("paste", "at=8,0,0");
         Assert.True(paste.Ok, paste.Text);
@@ -805,8 +803,20 @@ public sealed class PropsClearTests
         var result = await f.Run("set", "air");
         Assert.False(result.Ok);
         Assert.Contains("zone", result.Text);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.Empty(props.Removed);
+    }
+
+    [Fact]
+    public async Task Set_air_takes_a_zones_objects_when_an_admin_includes_protected_objects()
+    {
+        var (f, props) = await Area();
+        props.DenyChanges = true;
+        var result = await f.RunFlags("set", RequestFlags.IncludeProtected, "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(Every.OrderBy(e => e.Value), props.Removed.OrderBy(e => e.Value)); // the same objects as without a zone
+        Assert.Single(f.World.Entries);
+        Assert.Equal(default(Voxel), f.World.Cells[new(0, 0, 0)]);
     }
 
     [Fact]
@@ -828,23 +838,24 @@ public sealed class PropsClearTests
         Assert.False(result.Ok);
         Assert.Equal(RefusalCode.WorldRefused, result.Code);
         Assert.Contains("couldn't be removed", result.Text);
-        Assert.True(f.World.LastJob!.Canceled);
+        Assert.Single(f.World.UndoneEntries); // the objects already gone came back through the edit's own entry
+        Assert.Empty(f.World.Written);
     }
 
-    [Theory]
-    [InlineData(true, "Canceled. Nothing was changed.")]
-    [InlineData(false, "Canceled. Some changes remain; use Undo to put them back.")]
-    public async Task Canceling_while_objects_are_removed_says_canceled_not_failed(bool putBack, string words)
+    [Fact]
+    public async Task Canceling_while_objects_are_removed_says_how_far_it_got_and_keeps_it_as_one_undo_entry()
     {
         // props-clear review: a cancel between two removals was worded as a failure ("The objects couldn't be removed.").
         var (f, props) = await Area();
-        f.World.Hold = new();
-        f.World.Hold.SetResult(new JobOutcome(false, true, putBack, 0, 0, ""));
         f.Services.Registry.Register(new SetOperation(new CancelingRemoval(props, () => f.Pipe.StateOf(ClipboardFixture.Player).Job?.Cancel.Cancel())));
         var result = await f.Run("set", "air");
-        Assert.False(result.Ok);
-        Assert.Equal(words, result.Text);
-        Assert.True(f.World.LastJob!.Canceled);
+        Assert.True(result.Ok, result.Text);
+        Assert.StartsWith("Stopped partway: 0 cells changed and 1 object removed. Undo takes them back.", result.Text);
+        Assert.Single(props.Removed);
+        Assert.Empty(f.World.Written);
+        Assert.Single(f.World.Entries);
+        Assert.Equal(77, result.JournalId);
+        Assert.Empty(f.World.UndoneEntries);
     }
 
     [Theory]
@@ -906,7 +917,7 @@ public sealed class PropsClearTests
         Assert.False(result.Ok, result.Text);
         Assert.Contains("A container changed since the preview", result.Text);
         Assert.Empty(props.Removed);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Fact]

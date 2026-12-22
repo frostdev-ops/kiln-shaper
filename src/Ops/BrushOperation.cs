@@ -81,7 +81,7 @@ public sealed class BrushOperation : ShaperOperation
         var b = box.Value;
         var target = new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, new CuboidSelection(b),
             p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick)
-        { Edit = ctx.Edit with { Label = settings.LabelIn(ctx.Language) } };
+        { Edit = ctx.Edit with { Label = settings.LabelIn(ctx.Language) }, Names = ctx.Names };
         var center = new CellPos(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2);
         return Landed(new BrushKernel(settings, center).RunAsync(target), center, settings.Radius);
     }
@@ -126,8 +126,8 @@ public sealed class BrushOperation : ShaperOperation
         if (set == BrushPreset.Sync) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.brush.kept"));
         bool panel = set.Length > 0 && !ctx.Caller.FromCommand;
         bool typedAny = typed.Count > 0 || panel;
-        string text = typedAny ? ShaperLocale.In(ctx.Language, "ops.brush.set", preset.Describe(ctx.Language))
-            : ShaperLocale.In(ctx.Language, "ops.brush.yours", preset.Describe(ctx.Language));
+        string text = typedAny ? ShaperLocale.In(ctx.Language, "ops.brush.set", preset.Describe(ctx.Language, ctx.MaterialName))
+            : ShaperLocale.In(ctx.Language, "ops.brush.yours", preset.Describe(ctx.Language, ctx.MaterialName));
         if (Tools.ShaperBrushItem.Id is not null && ctx.State.GivingItem) text += " " + ShaperLocale.In(ctx.Language, "ops.brush.item_on_its_way");
         else if (Tools.ShaperBrushItem.Id is not null && !Tools.ShaperBrushItem.Item.InBag(ctx.Caller.Player))
         {
