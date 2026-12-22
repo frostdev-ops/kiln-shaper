@@ -141,23 +141,25 @@ public static class CellIo
     /// (compared), and which cells are written.</summary>
     public sealed record ChunkWrite(CellBox Box, Voxel[] After, Voxel[] Expected, bool[] Mask, int Cells);
 
-    /// <summary>The plan's writes, one per game chunk that has changes, chunks in z, y, x order. Pure: built off the tick.</summary>
-    public static List<ChunkWrite> Chunks(KernelPlan plan, CancellationToken cancel = default) => Chunks(plan, ChunkCells, 0, cancel);
+    /// <summary>The plan's writes, one per game chunk that has changes, chunks in z, y, x order (<paramref name="moved"/>:
+    /// <see cref="EditObjects.MovedBy"/>). Pure: built off the tick.</summary>
+    public static List<ChunkWrite> Chunks(KernelPlan plan, CancellationToken cancel = default, CellPos moved = default) =>
+        Chunks(plan, ChunkCells, 0, cancel, moved);
 
-    /// <summary>s8-1218: <see cref="Chunks(KernelPlan, CancellationToken)"/> over cubes of <paramref name="edge"/> cells,
+    /// <summary>s8-1218: <see cref="Chunks(KernelPlan, CancellationToken, CellPos)"/> over cubes of <paramref name="edge"/> cells,
     /// leaving out the first <paramref name="skip"/> (a patch set's groups already written). Pure: built off the tick.</summary>
-    public static List<ChunkWrite> Chunks(KernelPlan plan, int edge, int skip, CancellationToken cancel = default)
+    public static List<ChunkWrite> Chunks(KernelPlan plan, int edge, int skip, CancellationToken cancel = default, CellPos moved = default)
     {
         var result = new List<ChunkWrite>();
         int index = 0;
-        ForEachChunk(plan, edge, cancel, (box, after, expected, mask, n) =>
+        ForEachChunk(plan, edge, moved, cancel, (box, after, expected, mask, n) =>
         {
             if (index++ >= skip) result.Add(new ChunkWrite(box, after.ToArray(), expected.ToArray(), mask.ToArray(), n));
         });
         return result;
     }
 
-    /// <summary>s8-1218: one group of a patch set: the cells of one cube of the plan (<see cref="GroupEdge"/>), in the order
+    /// <summary>s8-1218: one group of a patch set: the cells of one cube of the plan (<see cref="GroupEdge(int)"/>), in the order
     /// they went into the set, and the set's block count once they were in (so the blocks applied tell the groups done).</summary>
     public readonly record struct PatchGroup(CellBox Box, int Cells, int BlockEnd);
 
@@ -165,12 +167,17 @@ public static class CellIo
     /// (32 cells for Enshrouded's 8-cell blocks), so no block is shared by two groups.</summary>
     public static int GroupEdge(int blockEdge) => blockEdge <= 0 ? ChunkCells : (ChunkCells + blockEdge - 1) / blockEdge * blockEdge;
 
+    // A move's set is filled engine block by engine block: a call can end after any block, and the order has to hold there too.
+    private static int GroupEdge(int blockEdge, CellPos moved) => moved == default || blockEdge <= 0 ? GroupEdge(blockEdge) : blockEdge;
+
     /// <summary>s8-1218: fills <paramref name="set"/> with the plan's changes, each compared with the cell as read, cube by cube
-    /// (<see cref="GroupEdge"/>) in z, y, x order, and returns the groups. Pure apart from the set: built off the tick.</summary>
-    public static List<PatchGroup> Fill(KernelPlan plan, IShaperPatchSet set, CancellationToken cancel = default)
+    /// (<see cref="GroupEdge(int)"/>) in z, y, x order, and returns the groups. A move (<paramref name="moved"/>,
+    /// <see cref="EditObjects.MovedBy"/>) goes engine block by engine block instead, from the end it moves toward. Pure apart
+    /// from the set: built off the tick.</summary>
+    public static List<PatchGroup> Fill(KernelPlan plan, IShaperPatchSet set, CancellationToken cancel = default, CellPos moved = default)
     {
         var groups = new List<PatchGroup>();
-        ForEachChunk(plan, GroupEdge(set.BlockEdge), cancel, (box, after, expected, mask, n) =>
+        ForEachChunk(plan, GroupEdge(set.BlockEdge, moved), moved, cancel, (box, after, expected, mask, n) =>
         {
             set.Add(box, after, expected, mask);
             groups.Add(new PatchGroup(box, n, set.Blocks));
@@ -181,8 +188,10 @@ public static class CellIo
     private delegate void ChunkVisit(CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected, ReadOnlySpan<bool> mask, int cells);
 
     /// <summary>Each cube of <paramref name="edge"/> cells that holds changes, in z, y, x order: the changed cells' tight box
-    /// in it, the voxels to write, the voxels read and which cells change (spans over buffers reused for the next cube).</summary>
-    private static void ForEachChunk(KernelPlan plan, int edge, CancellationToken cancel, ChunkVisit visit)
+    /// in it, the voxels to write, the voxels read and which cells change (spans over buffers reused for the next cube).
+    /// <paramref name="moved"/>: where a move goes. Each axis then runs against it, so the cube a cell goes to always comes
+    /// before (or is) the cube it leaves.</summary>
+    private static void ForEachChunk(KernelPlan plan, int edge, CellPos moved, CancellationToken cancel, ChunkVisit visit)
     {
         if (plan.Count == 0) return;
         var b = plan.Box;
@@ -196,12 +205,14 @@ public static class CellIo
         var mask = ArrayPool<bool>.Shared.Rent(most);
         try
         {
-            for (int cz = cz0; cz <= cz1; cz++)
+            for (int kz = cz0; kz <= cz1; kz++)
             {
                 cancel.ThrowIfCancellationRequested();
-                for (int cy = cy0; cy <= cy1; cy++)
-                for (int cx = cx0; cx <= cx1; cx++)
+                int cz = moved.Z > 0 ? cz1 - (kz - cz0) : kz;
+                for (int ky = cy0; ky <= cy1; ky++)
+                for (int kx = cx0; kx <= cx1; kx++)
                 {
+                    int cy = moved.Y > 0 ? cy1 - (ky - cy0) : ky, cx = moved.X > 0 ? cx1 - (kx - cx0) : kx;
                     // The chunk's part of the plan box, plan-relative.
                     int x0 = Math.Max(cx * edge, b.X) - b.X, x1 = Math.Min((cx + 1) * edge, b.X + b.SizeX) - b.X;
                     int y0 = Math.Max(cy * edge, b.Y) - b.Y, y1 = Math.Min((cy + 1) * edge, b.Y + b.SizeY) - b.Y;
@@ -345,8 +356,9 @@ public static class CellIo
         // An observer needs the exact successful compare mask (replace-to-water must never pour a skipped cell).
         // Patch sets report totals only, so observed cuts use the same paced chunk path as older worlds.
         IShaperPatchSet? set = plan.Count > 0 && world.PatchCells && onWritten is null ? world.NewPatchSet() : null;
-        List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(plan, set, cancel));
-        var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, cancel)) : [];
+        var moved = objects?.MovedBy ?? default;
+        List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(plan, set, cancel, moved));
+        var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, cancel, moved)) : [];
         long total = plan.Count + calls, done = 0, changed = 0, refused = 0;
         string stop = "";
         bool notLoaded = false;
@@ -544,7 +556,7 @@ public static class CellIo
                     }
                     if (fallBack && !Stopped())
                     {
-                        chunks = await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, GroupEdge(set.BlockEdge), groupsDone, cancel));
+                        chunks = await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, GroupEdge(set.BlockEdge, moved), groupsDone, cancel, moved));
                         if (chunks.Count > 0 && !Stopped()) await ctx.NextTick();
                     }
                 }
@@ -749,4 +761,9 @@ public sealed class EditObjects(IReadOnlyList<Func<BuildOptions, ObjectCall>> ca
     /// cut or move half written leaves the area half moved), as a cancelled Kiln.Build job did. A chunk the world refuses
     /// stops it and puts everything back, as a failed object call does; so do an area that unloads and a world that throws.</summary>
     public bool AllOrNothing { get; init; }
+
+    /// <summary>How far a move carries its cells (default: not a move). The cells are then written from the end it moves
+    /// toward, so every copy stands before its original goes: a move cut off for good (the server stops, which also ends any
+    /// put-back) leaves blocks twice at worst, never nowhere.</summary>
+    public CellPos MovedBy { get; init; }
 }
