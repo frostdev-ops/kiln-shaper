@@ -382,7 +382,7 @@ public sealed class RequestPipeline
         if (!grant.Admin && grant.OwnBasesOnly && !(reach?.Covered(OwnAreas(touched)) ?? Covered(box, OwnAreas(touched))))
             return OperationOutcome.Refused(RefusalCode.OutsideOwnBases, ShaperLocale.In(language, "errors.bases.keep_inside"));
         bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
-        // Kiln checks each write against the zones too, but only at points up to 4 m apart, so it can miss a small one. Asked
+        // Kiln checks each write against the zones too, before 33.26 only at points up to 4 m apart, so it can miss a small one. Asked
         // first, an edit that only partly reaches into a zone also changes nothing and costs nothing. Objects are checked one by
         // one where they stand (IPropWorld.MayChange, HistoryAreas).
         if ((traits & (OperationTraits.Destructive | OperationTraits.Water)) != 0 && (traits & OperationTraits.Props) == 0 && !includeProtected &&
@@ -418,7 +418,11 @@ public sealed class RequestPipeline
             return sight = SightOf(Services, player, grant);
         }
 
-        string? ZoneIn(CellBox area) => Services.Guard.ZoneDenying(player, area, reach is null ? null : FootprintReach.For(footprint), language);
+        string? ZoneIn(CellBox area)
+        {
+            int sides = (traits & OperationTraits.Water) != 0 ? Services.Guard.WaterSides : 0;
+            return Services.Guard.ZoneDenying(player, FootprintReach.Beside(area, sides), reach is null ? null : FootprintReach.For(footprint, sides: sides), language);
+        }
 
         OperationOutcome TooFar() => OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
 

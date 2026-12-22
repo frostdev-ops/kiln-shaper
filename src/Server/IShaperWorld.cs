@@ -306,6 +306,13 @@ public interface IWorldGuard
     /// <summary>The protected zone that stops <paramref name="player"/> from placing an object at a point, or from taking one
     /// away there (<paramref name="taking"/>), named as <see cref="ZoneDenying"/> does, or null. Defaults to none.</summary>
     string? ZoneDenyingObject(EntityId player, WorldPosition at, bool taking, string? language) => null;
+
+    /// <summary>The protected zone that keeps a new object of <paramref name="player"/>'s away from a point, a zone right beside it
+    /// included where Kiln counts one, or null. An undo asks <see cref="ZoneDenyingObject"/>: Kiln itself asks nothing then.</summary>
+    string? ZoneDenyingPlacing(EntityId player, WorldPosition at, string? language) => ZoneDenyingObject(player, at, taking: false, language);
+
+    /// <summary>How many cells beside water poured or drained have to be free of zones too.</summary>
+    int WaterSides => 0;
 }
 
 /// <summary>A base an edit reaches into.</summary>

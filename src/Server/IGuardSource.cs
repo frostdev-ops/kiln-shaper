@@ -54,6 +54,10 @@ internal interface IGuardSource
     /// <summary>The zone that stops <paramref name="player"/> from placing an object at a point (<paramref name="taking"/>: from
     /// taking one away), or null: what <c>IPropWorld.MayChange</c> asks.</summary>
     ProtectionZone? ObjectDeniedAt(EntityId player, WorldPosition at, bool taking) => DeniedAt(player, at);
+
+    /// <summary>The zone Kiln stops a new object at <paramref name="at"/> for, or null. Unlike <see cref="ObjectDeniedAt"/> it counts
+    /// a zone just beside the point where Kiln does.</summary>
+    ProtectionZone? PlacingDeniedAt(EntityId player, WorldPosition at) => ObjectDeniedAt(player, at, taking: false);
 }
 
 /// <summary>A player's right to build in a base.</summary>
@@ -128,18 +132,33 @@ internal sealed class KilnGuardSource : IGuardSource
     public WorldPosition CornerOf(CellPos cell) => Build.Available ? Build.CornerOf(cell) : throw Off();
 
     // Without kiln.gameplay nobody can register a zone, so none is in force (KilnBuildWorld.Flags goes by the same rule).
-    public IReadOnlyList<ProtectionZone> Zones => Gameplay.Available ? Gameplay.Zones.Select(z => z.Zone).ToArray() : [];
+    public IReadOnlyList<ProtectionZone> Zones => InForce();
+
+    private static IReadOnlyList<ProtectionZone> InForce() => Gameplay.Available ? Gameplay.Zones.Select(z => z.Zone).ToArray() : [];
 
     // Kiln 33.26 takes a centimetre off each side of an edit before it asks for zones. An older Kiln refuses the write that
     // touches one, and then Shaper has to say so first.
-    public double ZoneTouch => (touchIsOutside ??= ShaperKilnVersion.IsAtLeast(Game.KilnVersion, 33, 26)) ? 0.01 : 0;
+    public double ZoneTouch => Touch;
 
-    private bool? touchIsOutside;
+    internal static double Touch => (touchIsOutside ??= ShaperKilnVersion.IsAtLeast(Game.KilnVersion, 33, 26)) ? 0.01 : 0;
+
+    private static bool? touchIsOutside;
 
     public ProtectionZone? DeniedAt(EntityId player, WorldPosition at) => DeniedAt(player, at, ZoneCheck.CellEdits);
 
     public ProtectionZone? ObjectDeniedAt(EntityId player, WorldPosition at, bool taking) =>
         DeniedAt(player, at, taking ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build);
+
+    public ProtectionZone? PlacingDeniedAt(EntityId player, WorldPosition at) => PlacingDenied(player, at, ZoneTouch);
+
+    /// <summary>What stops a new object: any zone within half a metre, as Kiln asks. An older Kiln (<paramref name="touch"/> 0) is
+    /// asked about the point alone, as before. One sphere first: most objects have no zone near them.</summary>
+    internal static ProtectionZone? PlacingDenied(EntityId player, WorldPosition at, double touch)
+    {
+        if (touch <= 0) return DeniedAt(player, at, GameplayActions.Build);
+        if (!Gameplay.Available || !Gameplay.IsDeniedInSphere(player, at, ZoneCheck.AroundObject * Math.Sqrt(3), GameplayActions.Build, out _)) return null;
+        return ZoneCheck.DenyingObject(InForce(), at, p => DeniedAt(player, p, GameplayActions.Build), touch);
+    }
 
     private static ProtectionZone? DeniedAt(EntityId player, WorldPosition at, GameplayActions actions)
     {

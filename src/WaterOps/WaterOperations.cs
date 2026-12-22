@@ -58,8 +58,9 @@ public static class WaterIds
 /// <item>Bases: the pipeline checks the area first. Kiln checks every column again as it writes, the pour's one-cell
 /// fringe included: a player edits only bases they may build in, admins any base.</item>
 /// <item>Protected areas: the exact columns are checked against building and terraforming zones before the first one
-/// changes, and Kiln checks them again (<c>RespectZones</c>), but only at their corners, so a zone lower than a slab could lie
-/// between them. An admin's "include protected" skips both.</item>
+/// changes, and Kiln checks them again (<c>RespectZones</c>), before 33.26 only at their corners, so a zone lower than a slab could
+/// lie between them. It counts the pour's fringe too, so water keeps a cell away from a zone that blocks may touch
+/// (<see cref="IWorldGuard.WaterSides"/>). An admin's "include protected" skips both.</item>
 /// <item>Water is not a voxel and not destructive: altars and chests are never touched, so the protected-object check of
 /// cell edits does not apply.</item>
 /// </list></summary>

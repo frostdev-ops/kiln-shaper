@@ -29,13 +29,13 @@ public sealed class FootprintReach
 
     private readonly ISelection selection;
     private readonly CellBox box, bounds;
-    private readonly int border;
+    private readonly int border, sides;
     private readonly IReadOnlyList<CellBox> extra;
     private readonly long weight;
     private long budget;
     private Dictionary<CellBox, bool>? known;
 
-    private FootprintReach(ISelection selection, CellBox box, int border, IReadOnlyList<CellBox> extra, long budget)
+    private FootprintReach(ISelection selection, CellBox box, int border, IReadOnlyList<CellBox> extra, long budget, int sides)
     {
         this.selection = selection;
         this.box = box;
@@ -43,6 +43,7 @@ public sealed class FootprintReach
         this.border = border;
         this.extra = extra;
         this.budget = budget;
+        this.sides = sides;
         weight = TestWeight(selection);
     }
 
@@ -79,14 +80,19 @@ public sealed class FootprintReach
     public bool OutOfBudget { get; private set; }
 
     /// <summary>The reach of <paramref name="footprint"/>, or null when its whole box counts (no scope, a plain box, or a
-    /// scope whose selection pokes out of the box: the box check stays as it always was).</summary>
-    public static FootprintReach? For(OperationFootprint footprint, long budget = DefaultBudget)
+    /// scope whose selection pokes out of the box: the box check stays as it always was). <paramref name="sides"/>: how many cells
+    /// on the four sides of the reached ones count as reached too, also past the box (<see cref="IWorldGuard.WaterSides"/>).</summary>
+    public static FootprintReach? For(OperationFootprint footprint, long budget = DefaultBudget, int sides = 0)
     {
         if (footprint.Box is not { IsEmpty: false } box || footprint.Scope is not { } scope) return null;
         var s = scope.Selection;
         if (s.Shape == SelectionShape.Cuboid || s.Bounds.IsEmpty || Intersect(s.Bounds, box) != s.Bounds) return null;
-        return new(s, box, Math.Max(1, scope.Border), scope.Extra ?? [], budget);
+        return new(s, Beside(box, sides), Math.Max(1, scope.Border), scope.Extra ?? [], budget, sides);
     }
+
+    /// <summary>A box with <paramref name="sides"/> more cells to the north, south, east and west, none above or below.</summary>
+    internal static CellBox Beside(CellBox b, int sides) => sides == 0 || b.IsEmpty ? b
+        : new(b.X - sides, b.Y, b.Z - sides, b.SizeX + 2 * sides, b.SizeY, b.SizeZ + 2 * sides);
 
     /// <summary>Whether any reached cell lies in <paramref name="area"/> (true when the budget runs out).</summary>
     public bool Reaches(CellBox area)
@@ -100,7 +106,7 @@ public sealed class FootprintReach
             foreach (var e in extra)
                 if (BoxMath.Overlaps(e, clip)) return true;
         }
-        if (Intersect(clip, bounds) is not { } inside) return false;
+        if (Intersect(Beside(clip, sides), bounds) is not { } inside) return false;
         // A selected cell within the border of the part inside the bounds reaches it.
         var search = Intersect(Grow(inside, border), bounds)!.Value;
         if (selection is ChangedCells changed)
@@ -150,7 +156,7 @@ public sealed class FootprintReach
         if (extra.Count > 0 && !Spend(extra.Count)) return clip;
         foreach (var e in extra)
             if (Intersect(e, clip) is { } part) Add(part);
-        if (Intersect(clip, bounds) is not { } inside) return found;
+        if (Intersect(Beside(clip, sides), bounds) is not { } inside) return found;
         var search = Intersect(Grow(inside, border), bounds)!.Value;
         long cost = search.Count;
         if (cost > budget / weight) { Exhausted(); return clip; }
@@ -160,7 +166,8 @@ public sealed class FootprintReach
         for (int z = search.Z; z < end.Z; z++)
             for (int y = search.Y; y < end.Y; y++)
                 for (int x = search.X; x < end.X; x++)
-                    if (selection.Contains(new CellPos(x, y, z)) && Intersect(Grow(new CellBox(x, y, z, 1, 1, 1), border), inside) is { } cells) Add(cells);
+                    if (selection.Contains(new CellPos(x, y, z)) && Intersect(Grow(new CellBox(x, y, z, 1, 1, 1), border), inside) is { } cells &&
+                        Intersect(Beside(cells, sides), clip) is { } part) Add(part);
         return found;
 
         void Add(CellBox part) => found = found is { } so ? BoxMath.Union(so, part) : part;

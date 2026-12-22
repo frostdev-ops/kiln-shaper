@@ -20,6 +20,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
     public override string DisplayName => "Replace with water";
     public override string Usage => "replace <from material> water";
     public override string? PermissionNode => WaterIds.FillNode;
+    public override OperationTraits Traits => base.Traits | OperationTraits.Water;
 
     public static bool NamesWater(ShaperArgs args) =>
         (args.Get(Ids.Pattern) ?? args.Get(Ids.Material) ?? args.Positional(args.Has(Ids.From) ? 0 : 1)) is { } word && KernelArgs.IsWater(word);

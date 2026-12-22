@@ -128,8 +128,8 @@ public sealed class ChestOperation : ChestOperationBase
         if (!TryChestBox(context.World, prepared.At, out var box))
         { refusal = Bad(ShaperLocale.In(context.Language, "chests.refusals.outside_grid")); return OperationFootprint.None; }
         if (prepared.Action != "place") return new(box, 1);
-        // Kiln looks for zones only half a metre around a new object, so it can miss a smaller one.
-        if (!context.Edit.IncludeProtected && context.Services?.Guard.ZoneDenyingObject(context.Caller.Player, prepared.At, taking: false, context.Language) is { } zone)
+        // Kiln would only say that the chest couldn't be placed, and before 33.26 it can miss a small zone.
+        if (!context.Edit.IncludeProtected && context.Services?.Guard.ZoneDenyingPlacing(context.Caller.Player, prepared.At, context.Language) is { } zone)
         {
             // The card has no "include protected" switch, so an admin there reads about the zone's rules instead.
             refusal = context.Grant.Admin && !context.Caller.FromCommand

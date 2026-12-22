@@ -40,6 +40,9 @@ public sealed class SmallZoneTests
         public ProtectionZone? DeniedAt(EntityId player, WorldPosition at) => Denied(at, ZoneCheck.CellEdits);
         public ProtectionZone? ObjectDeniedAt(EntityId player, WorldPosition at, bool taking) =>
             Denied(at, taking ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build);
+        public double ZoneTouch { get; set; } // 0.01: Kiln 33.26 and newer
+        public ProtectionZone? PlacingDeniedAt(EntityId player, WorldPosition at) => ZoneTouch > 0
+            ? ZoneCheck.DenyingObject(List, at, p => Denied(p, GameplayActions.Build), ZoneTouch) : Denied(at, GameplayActions.Build);
         private ProtectionZone? Denied(WorldPosition at, GameplayActions actions) =>
             List.Where(z => z.Contains(at)).OrderBy(z => (z.Max.X - z.Min.X) * (z.Max.Y - z.Min.Y) * (z.Max.Z - z.Min.Z)).FirstOrDefault() is { } z && (z.Deny & actions) != 0 ? z : null;
     }
@@ -222,6 +225,59 @@ public sealed class SmallZoneTests
         Assert.Empty(water.Calls);
     }
 
+    // Kiln asks about the columns round each one it pours into, and round each one whose water an undo puts back or takes. Right beside
+    // a zone it would stop with a part of the water poured.
+    [Theory]
+    [InlineData("set", "water")]
+    [InlineData("drain")]
+    [InlineData("replace", "5", "water")]
+    public async Task Water_keeps_one_cell_away_from_a_zone_that_blocks_may_touch(params string[] words)
+    {
+        water.Wet = _ => true;
+        if (words[0] == "replace") for (int x = 0; x < 32; x++) for (int z = 0; z < 32; z++) for (int y = 0; y < 32; y++) world.Cells[new(x, y, z)] = Voxel.Of(5, 255);
+        zones.ZoneTouch = 0.01;
+        foreach (var beside in new CellBox[] { new(13, 11, 11, 3, 2, 2), new(8, 11, 11, 3, 2, 2), new(11, 11, 13, 2, 2, 3), new(11, 11, 8, 2, 2, 3) })
+        {
+            Select(Ada, new CuboidSelection(beside)); // the zone is the cells 11 and 12
+            Stopped(await Typed(Ada, RequestFlags.Preview, words));
+            Stopped(await Typed(Ada, RequestFlags.None, words));
+        }
+        Assert.Empty(water.Calls);
+        Assert.Empty(world.Written);
+        foreach (var free in new CellBox[] { new(14, 11, 11, 3, 2, 2), new(11, 11, 14, 2, 2, 3), new(11, 13, 11, 2, 2, 2) }) // the last one stands on it
+        {
+            Select(Ada, new CuboidSelection(free));
+            var done = await Typed(Ada, RequestFlags.None, words);
+            Assert.True(done.Ok, done.Text);
+        }
+        // Blocks go right beside it.
+        Select(Ada, new CuboidSelection(new CellBox(13, 11, 11, 3, 2, 2)));
+        var built = await Typed(Ada, RequestFlags.None, "set", "9");
+        Assert.True(built.Ok, built.Text);
+    }
+
+    [Fact]
+    public async Task On_an_older_kiln_water_is_checked_as_before()
+    {
+        Select(Ada, new CuboidSelection(new CellBox(13, 11, 11, 3, 2, 2)));
+        Stopped(await Typed(Ada, RequestFlags.None, "set", "water"));
+        Select(Ada, new CuboidSelection(new CellBox(14, 11, 11, 3, 2, 2)));
+        Assert.True((await Typed(Ada, RequestFlags.None, "set", "water")).Ok);
+    }
+
+    [Fact]
+    public async Task Water_right_beside_a_zone_set_up_since_does_not_go_back_in_part()
+    {
+        zones.List.Clear();
+        zones.ZoneTouch = 0.01;
+        Select(Ada, new CuboidSelection(new CellBox(13, 11, 11, 3, 2, 2)));
+        Assert.True((await Typed(Ada, RequestFlags.None, "set", "water")).Ok);
+        Recorded("Water");
+        zones.List.Add(Shrine);
+        Assert.StartsWith("The zone \"Shrine\" is protected", (await Typed(Ada, RequestFlags.None, "undo")).Text);
+        Assert.Empty(world.Undos);
+    }
+
     private static ShaperArgs ObjectArgs(string op, WorldPosition from) => op switch
     {
         "prop-place" => PropsFixture.Position(Inside.X, Inside.Y, Inside.Z).Set("template", "Prop_Chair"),
@@ -337,6 +393,20 @@ public sealed class SmallZoneTests
         perms.Nodes[Root.Value].Clear();
         perms.Grant(Root, ShaperNodes.Use, ShaperNodes.Props);
         Assert.Equal(RefusalCode.Protected, (await Send(Root, "undo", RequestFlags.None, new ShaperArgs())).Code);
+    }
+
+    // Kiln 33.26 lets blocks touch a zone, but asks about half a metre round a new object.
+    [Fact]
+    public async Task A_new_loot_chest_beside_a_zone()
+    {
+        ShaperArgs At(double x) => new ChestDraft { Look = "box", Loot = "supplies" }.ToArgs().Set("action", "place").Set("x", x).Set("y", 6.0).Set("z", 6.0);
+        zones.ZoneTouch = 0.01; // the zone ends at 6.5 m
+        Stopped(await Send(Ada, "chest", RequestFlags.Preview, At(6.9)));
+        Stopped(await Send(Ada, "chest", RequestFlags.None, At(6.9)));
+        Assert.Equal(0, chests.Placements);
+        Assert.True((await Send(Ada, "chest", RequestFlags.None, At(7.0))).Ok);
+        zones.ZoneTouch = 0; // an older Kiln: the point alone
+        Assert.True((await Send(Ada, "chest", RequestFlags.None, At(6.9))).Ok);
     }
 
     // Released ground goes back at the next restart, the protected part with it.

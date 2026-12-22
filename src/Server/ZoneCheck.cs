@@ -21,6 +21,8 @@ internal static class ZoneCheck
     private const int LookCells = 32; // the largest piece a shape is asked about at once
     private const int MostSteps = 8; // points a side, like Kiln's
     private const int MostPoints = 10_000; // with more zones in one place, only every 4 m
+    private const int MostPieces = 1_000; // looked at for a gap between round zones
+    private const double Seam = 0.001; // metres: a gap this narrow between two zones is rounding, to Kiln too
 
     /// <summary>The first zone that stops an edit of <paramref name="box"/>, or null. <paramref name="reach"/> narrows the
     /// box to the cells a shaped edit really reaches. <paramref name="corner"/> is a cell's low corner in the world;
@@ -42,11 +44,27 @@ internal static class ZoneCheck
             if (contested is null && deniedAt(Closest(zone, all)) is null) continue; // this player may build in it
             var by = reach is null ? null : Inside(zone, box, contested, reach, corner, deniedAt, touch);
             // No shape, or one too big to look at: its box.
-            if (by is null && reach is not { OutOfBudget: false }) by = DeniedIn(zone, all, contested, deniedAt);
+            if (by is null && reach is not { OutOfBudget: false }) by = DeniedIn(zone, all, contested, deniedAt, touch);
             if (by is not null) return by;
         }
         return null;
     }
+
+    /// <summary>The first zone that stops an object from being placed at a point, or null: Kiln asks about half a metre on every side
+    /// of its position. <paramref name="deniedAt"/> and <paramref name="touch"/> as for an edit of cells.</summary>
+    public static ProtectionZone? DenyingObject(IReadOnlyList<ProtectionZone> zones, WorldPosition at,
+        Func<WorldPosition, ProtectionZone?> deniedAt, double touch)
+    {
+        double r = AroundObject - touch;
+        var around = new Span3(new(at.X - r, at.Y - r, at.Z - r), new(at.X + r, at.Y + r, at.Z + r));
+        var near = zones.Where(z => z.Contains(Closest(z, around))).ToArray();
+        foreach (var zone in near)
+            if ((zone.Deny & GameplayActions.Build) != 0 && DeniedIn(zone, around, near, deniedAt, touch) is { } by) return by;
+        return null;
+    }
+
+    /// <summary>How far around a new object Kiln looks for zones, in metres.</summary>
+    internal const double AroundObject = 0.5;
 
     // contested: the zones near the edit when another one may decide at another point, else null.
     private static ProtectionZone? Inside(ProtectionZone zone, CellBox box, ProtectionZone[]? contested, FootprintReach reach, Func<CellPos, WorldPosition> corner,
@@ -57,23 +75,63 @@ internal static class ZoneCheck
         if (box.SizeX <= LookCells && box.SizeY <= LookCells && box.SizeZ <= LookCells && !reach.Reaches(box)) return null;
         var pieces = Pieces(box);
         if (pieces.Count == 1)
-            return reach.Within(box) is { } cells && !reach.OutOfBudget ? DeniedIn(zone, Metres(cells, corner, touch), contested, deniedAt) : null;
+            return reach.Within(box) is { } cells && !reach.OutOfBudget ? DeniedIn(zone, Metres(cells, corner, touch), contested, deniedAt, touch) : null;
         foreach (var piece in pieces)
             if (Inside(zone, piece, contested, reach, corner, deniedAt, touch) is { } by) return by;
         return null;
     }
 
-    private static ProtectionZone? DeniedIn(ProtectionZone zone, Span3 part, ProtectionZone[]? contested, Func<WorldPosition, ProtectionZone?> deniedAt)
+    private static ProtectionZone? DeniedIn(ProtectionZone zone, Span3 part, ProtectionZone[]? contested, Func<WorldPosition, ProtectionZone?> deniedAt, double touch)
     {
         var closest = Closest(zone, part);
         if (!zone.Contains(closest)) return null;
         var at = deniedAt(closest);
         if (at is not null || contested is null) return at;
         var both = Overlap(zone, part);
-        foreach (var p in Points(both, contested.Where(z => z.Overlap == ZoneOverlap.SmallestWins).Select(z => Overlap(z, both)).ToArray()))
+        var ranked = contested.Where(z => z.Overlap == ZoneOverlap.SmallestWins).ToArray();
+        foreach (var p in Points(both, ranked.Select(z => Overlap(z, both)).ToArray(), touch > 0 ? Seam : 0))
             if (zone.Contains(p) && deniedAt(p) is { } by) return by;
+        // The Kiln that lets an edit touch a zone also finds every gap between round ones; an older one asks at points only.
+        return touch > 0 && ranked.Any(z => !ReferenceEquals(z, zone) && z.Shape != ZoneShape.Box) ? InGap(zone, both, ranked, deniedAt) : null;
+    }
+
+    // Whether `zone` decides somewhere between the smaller zones that lift it: the area is halved until each piece is in one of
+    // them, or no bigger than a cell.
+    private static ProtectionZone? InGap(ProtectionZone zone, Span3 area, ProtectionZone[] ranked, Func<WorldPosition, ProtectionZone?> deniedAt)
+    {
+        double volume = Volume(zone);
+        var others = ranked.Where(z => !ReferenceEquals(z, zone) && Volume(z) <= volume).ToArray();
+        var smaller = others.Where(z => Volume(z) < volume).ToArray();
+        var pieces = new Queue<Span3>([area]);
+        for (int left = MostPieces; left > 0 && pieces.TryDequeue(out var piece); left--)
+        {
+            if (!zone.Contains(Closest(zone, piece))) continue;
+            WorldPosition lo = piece.Lo, hi = piece.Hi, middle = new((lo.X + hi.X) / 2, (lo.Y + hi.Y) / 2, (lo.Z + hi.Z) / 2);
+            WorldPosition[] corners = [lo, new(hi.X, lo.Y, lo.Z), new(lo.X, hi.Y, lo.Z), new(hi.X, hi.Y, lo.Z),
+                new(lo.X, lo.Y, hi.Z), new(hi.X, lo.Y, hi.Z), new(lo.X, hi.Y, hi.Z), hi];
+            if (smaller.Any(z => corners.All(z.Contains))) continue; // zones have no dents: all of the piece is in it
+            foreach (var p in corners.Append(middle))
+            {
+                if (!zone.Contains(p)) continue;
+                if (deniedAt(p) is { } by) return by;
+                if (!others.Any(z => z.Contains(p))) return null; // `zone` itself decided: this player may build in it
+            }
+            double wide = hi.X - lo.X, tall = hi.Y - lo.Y, deep = hi.Z - lo.Z;
+            if (Math.Max(wide, Math.Max(tall, deep)) <= 0.5) continue;
+            var (first, second) = wide >= tall && wide >= deep ? (hi with { X = middle.X }, lo with { X = middle.X })
+                : tall >= deep ? (hi with { Y = middle.Y }, lo with { Y = middle.Y }) : (hi with { Z = middle.Z }, lo with { Z = middle.Z });
+            pieces.Enqueue(new(lo, first));
+            pieces.Enqueue(new(second, hi));
+        }
         return null;
     }
+
+    private static double Volume(ProtectionZone z) => z.Shape switch
+    {
+        ZoneShape.Sphere => 4d / 3 * Math.PI * z.Radius * z.Radius * z.Radius,
+        ZoneShape.Cylinder => Math.PI * z.Radius * z.Radius * (z.Max.Y - z.Min.Y),
+        _ => (z.Max.X - z.Min.X) * (z.Max.Y - z.Min.Y) * (z.Max.Z - z.Min.Z),
+    };
 
     private readonly record struct Span3(WorldPosition Lo, WorldPosition Hi);
 
@@ -112,7 +170,7 @@ internal static class ZoneCheck
     }
 
     // Every 4 m, and in the middle between every two edges of the zones there: which zone decides only changes at an edge.
-    private static IEnumerable<WorldPosition> Points(Span3 a, Span3[] zones)
+    private static IEnumerable<WorldPosition> Points(Span3 a, Span3[] zones, double seam)
     {
         List<double> xs = Steps(a.Lo.X, a.Hi.X), ys = Steps(a.Lo.Y, a.Hi.Y), zs = Steps(a.Lo.Z, a.Hi.Z);
         List<double> mx = Between(a.Lo.X, a.Hi.X, zones.SelectMany(z => new[] { z.Lo.X, z.Hi.X })),
@@ -135,10 +193,10 @@ internal static class ZoneCheck
             return Enumerable.Range(0, n + 1).Select(i => i == n ? hi : lo + (hi - lo) * i / n).ToList();
         }
 
-        static List<double> Between(double lo, double hi, IEnumerable<double> edges)
+        List<double> Between(double lo, double hi, IEnumerable<double> edges)
         {
             var cuts = edges.Where(e => e > lo && e < hi).Append(lo).Append(hi).Distinct().Order().ToArray();
-            return cuts.Zip(cuts.Skip(1), (p, q) => (p + q) / 2).ToList();
+            return cuts.Zip(cuts.Skip(1)).Where(c => c.Second - c.First > seam).Select(c => (c.First + c.Second) / 2).ToList();
         }
     }
 

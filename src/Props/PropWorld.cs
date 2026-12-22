@@ -93,6 +93,8 @@ internal interface IPropKiln
     bool IsHeld(EntityId entity);
     bool GameplayAvailable { get; }
     bool IsDenied(EntityId player, WorldPosition position, GameplayActions actions);
+    /// <summary>Whether a zone keeps a new object away from there: also one just beside the point, where Kiln counts it.</summary>
+    bool PlacingDenied(EntityId player, WorldPosition position) => IsDenied(player, position, GameplayActions.Build);
     bool RollsLoot(EntityId entity);
     bool TemplatesAvailable { get; }
     IReadOnlyList<TemplateInfo> Templates { get; }
@@ -135,6 +137,8 @@ internal sealed class PropKiln : IPropKiln
     public bool GameplayAvailable => Gameplay.Available;
     [RequiresCapability("kiln.gameplay")]
     public bool IsDenied(EntityId player, WorldPosition position, GameplayActions actions) => Gameplay.IsDenied(player, position, actions, out _);
+    public bool PlacingDenied(EntityId player, WorldPosition position) =>
+        Server.KilnGuardSource.PlacingDenied(player, position, Server.KilnGuardSource.Touch) is not null;
     public bool RollsLoot(EntityId entity) => World.Available && World.Has(entity, "RandomLoot") && World.Has(entity, "RandomLootContainer");
     public bool TemplatesAvailable => Spawn.Available;
     public IReadOnlyList<TemplateInfo> Templates => Spawn.Templates;
@@ -261,7 +265,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal)
     {
         if (!kiln.GameplayAvailable) return PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.protection_unavailable"));
-        return kiln.IsDenied(player, position, removal ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build)
+        return (removal ? kiln.IsDenied(player, position, GameplayActions.Build | GameplayActions.Break) : kiln.PlacingDenied(player, position))
             ? PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.area_protected")) : PropActionResult.Done();
     }
     public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null)

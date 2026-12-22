@@ -317,6 +317,78 @@ public sealed class GuardTests
         Assert.Null(Zone(new CellBox(7, 6, 6, 1, 1, 1)));
     }
 
+    [Fact]
+    public void Water_in_a_round_area_reaches_one_cell_past_each_of_its_sides()
+    {
+        var ball = Ball(new CellBox(0, 0, 0, 9, 9, 9));
+        var footprint = new OperationFootprint(ball.Bounds, 0) { Scope = new FootprintScope(ball, 1) };
+        FootprintReach plain = FootprintReach.For(footprint, long.MaxValue)!, wet = FootprintReach.For(footprint, long.MaxValue, sides: 1)!;
+        for (int x = -2; x < 11; x++)
+        for (int y = -2; y < 11; y++)
+        for (int z = -2; z < 11; z++)
+        {
+            var cell = new CellBox(x, y, z, 1, 1, 1);
+            bool expected = plain.Reaches(new CellBox(x - 1, y, z - 1, 3, 1, 3));
+            Assert.Equal(expected, wet.Reaches(cell));
+            Assert.Equal(expected ? cell : null, wet.Within(cell));
+        }
+        Assert.Equal(new CellBox(-1, 0, -1, 11, 9, 11), wet.Within(new CellBox(-4, -4, -4, 20, 20, 20)));
+    }
+
+    [Fact]
+    public void A_gap_between_round_plots_is_found_as_kiln_finds_it()
+    {
+        // Everybody may build in the two round plots; between them the town decides. No point 4 m apart lies there.
+        ProtectionZone Plot(double x, double z) => new()
+        {
+            Name = "Plot", Shape = ZoneShape.Cylinder, Center = new(x, 0, z), Radius = 10, Min = new(0, 0, 0), Max = new(0, 16, 0),
+            Deny = GameplayActions.None, Overlap = ZoneOverlap.SmallestWins,
+        };
+        kiln.ZoneTouch = 0.01;
+        kiln.ZoneList.AddRange([Plot(0, 0), Plot(13.4, 13.4), new()
+        {
+            Name = "Town", Shape = ZoneShape.Box, Min = new(-64, 0, -64), Max = new(64, 16, 64), Radius = 64, Deny = GameplayActions.Build, Overlap = ZoneOverlap.SmallestWins,
+        }]);
+        Assert.Equal("The zone \"Town\"", Zone(new CellBox(4, 8, 8, 28, 4, 4)));
+        // Inside one of them, and where both together hold it all.
+        Assert.Null(Zone(new CellBox(-8, 8, -8, 16, 4, 16)));
+        Assert.Null(Zone(new CellBox(12, 8, 12, 3, 4, 3)));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(0.01, false)]
+    public void A_seam_between_two_plots_counts_only_where_kiln_counts_it(double touch, bool stops)
+    {
+        ProtectionZone Of(string name, double from, double to, double size, GameplayActions deny) => new()
+        {
+            Name = name, Shape = ZoneShape.Box, Min = new(from, 0, 0), Max = new(to, 16, 16), Radius = size, Deny = deny, Overlap = ZoneOverlap.SmallestWins,
+        };
+        kiln.ZoneTouch = touch;
+        kiln.ZoneList.AddRange([Of("Town", -64, 64, 64, GameplayActions.Build), Of("West", 0, 7.9998, 8, GameplayActions.None), Of("East", 8.0002, 16, 8, GameplayActions.None)]);
+        Assert.Equal(stops ? "The zone \"Town\"" : null, Zone(new CellBox(12, 4, 4, 9, 4, 4)));
+        // A gap of a centimetre is one on every Kiln.
+        kiln.ZoneList[2] = Of("East", 8.01, 16, 8, GameplayActions.None);
+        Assert.Equal("The zone \"Town\"", Zone(new CellBox(12, 4, 4, 9, 4, 4)));
+    }
+
+    [Fact]
+    public void A_new_object_keeps_half_a_metre_from_a_zone_where_kiln_asks_so()
+    {
+        ProtectionZone[] zones = [new() { Name = "House", Shape = ZoneShape.Box, Min = new(5, 5, 5), Max = new(10, 10, 10), Deny = GameplayActions.Build }];
+        string? At(double x, double y, double z) => ZoneCheck.DenyingObject(zones, new(x, y, z), p => zones.FirstOrDefault(h => h.Contains(p)), 0.01)?.Name;
+        foreach (double near in new[] { 0.1, 0.48 })
+        {
+            Assert.Equal("House", At(5 - near, 7, 7));
+            Assert.Equal("House", At(7, 10 + near, 7));
+            Assert.Equal("House", At(10 + near, 10 + near, 10 + near)); // a box round the object, not a ball
+        }
+        Assert.Null(At(4.5, 7, 7));
+        Assert.Null(At(7, 10.5, 7));
+        zones[0] = zones[0] with { Deny = GameplayActions.Break }; // it only keeps what is there
+        Assert.Null(At(7, 7, 7));
+    }
+
     [Theory]
     [InlineData("0.2.0-dev.33.7", false)]
     [InlineData("0.2.0-dev.33.25", false)]

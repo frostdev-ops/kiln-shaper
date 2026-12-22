@@ -71,6 +71,14 @@ public sealed class PropWorldKilnTests
     }
 
     [Fact]
+    public void Beside_a_protected_area_only_a_placement_is_stopped()
+    {
+        kiln.BesideZone = true;
+        Assert.False(world.MayChange(Player, new(1, 2, 3), removal: false).Ok);
+        Assert.True(world.MayChange(Player, new(1, 2, 3), removal: true).Ok);
+    }
+
+    [Fact]
     public void An_area_that_only_forbids_breaking_stops_removals_and_not_placements()
     {
         kiln.Denied = GameplayActions.Break;
@@ -272,6 +280,8 @@ public sealed class PropWorldKilnTests
         public bool IsHeld(EntityId entity) => Held;
         public bool GameplayAvailable { get; set; } = true;
         public bool IsDenied(EntityId player, WorldPosition position, GameplayActions actions) => (actions & Denied) != 0;
+        public bool BesideZone;
+        public bool PlacingDenied(EntityId player, WorldPosition position) => BesideZone || IsDenied(player, position, GameplayActions.Build);
         public bool RollsLoot(EntityId entity) => Rolls;
         public bool TemplatesAvailable => true;
         public IReadOnlyList<TemplateInfo> Templates
