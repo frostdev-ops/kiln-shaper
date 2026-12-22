@@ -49,6 +49,8 @@ public sealed class HandRenewalTests
     [Fact]
     public void A_preview_left_on_screen_is_asked_for_again_without_a_word_and_enter_makes_the_newest() => Run(r =>
     {
+        // The server forgets a plan after 30 s: time enough to ask again, also when the first answer is late.
+        Assert.True(ShaperPanel.RenewAfterMs <= 25_000 && ShaperPanel.PlanGoneMs is > 25_000 and < 30_000);
         var first = r.Session.Sent[^1];
         uint shown = r.Panel.State.PreviewId;
         string message = r.Panel.Message;
