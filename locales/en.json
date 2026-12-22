@@ -4214,31 +4214,25 @@
       "exterior_safe_note": "What stands around it stays. Only its own blocks, the rooms inside and the supports change the world.",
       // {0} W,H,D footprint, {1} additions, {2} clearances, {3} supports
       "footprint": "Size: {0} · {1:N0} cells added · {2:N0} cleared · {3:N0} in supports",
-      "heading": "Rooms and supports",
-      "include_terrain": "Include terrain",
-      "legacy_note": "Off: it's placed as it is, without supports.",
+      "include_terrain": "Bring its ground along",
       // {0} material bill summary
       "material_bill": "Needs: {0}",
-      "max_drop": "Deepest supports (cells)",
+      "max_drop": "Deepest supports",
       "mode_legacy": "Placed as it is",
       "mode_site": "Fit it to the ground",
       "pick_support_material": "Pick a support material",
       // {0} count, {1} description of obstructing props
       "props_risk": "Objects in the way ({0}): {1}",
-      // {0} exact refusal message
-      "refusal_reason": "Why: {0}",
       "replace_buildings": "Replace buildings in the way",
       "reset": "Reset these settings",
       "summary_heading": "Preview",
       "support_all": "Whole floor",
       "support_corners": "Corners",
-      // {0} chosen material name
-      "support_material_label": "Support: {0}",
+      "support_material": "Support material",
       "support_none": "None",
       "support_perimeter": "Floor's edge",
       "support_picker_caption": "SUPPORT MATERIAL",
       "supports_heading": "Supports under the floor",
-      "toggle": "Fit it to the ground",
       // {0} explanation of unsupported columns
       "unsupported_span": "Too deep: {0}"
     },

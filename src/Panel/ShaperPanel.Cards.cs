@@ -287,7 +287,7 @@ public sealed partial class ShaperPanel
     internal OptionsNamed OptionsOn(JobVariant v)
     {
         bool masks = !WaterTool(v) && v.Op != "clearcube";
-        int on = (includeProtected && OffersProtected(v) ? 1 : 0) | (temporaryOnce && !temporary ? 2 : 0) | (masks && maskCategory == "Ground" ? 4 : 0) |
+        int on = Fitted(v) ? 0 : (includeProtected && OffersProtected(v) ? 1 : 0) | (temporaryOnce && !temporary ? 2 : 0) | (masks && maskCategory == "Ground" ? 4 : 0) |
             (masks && maskCategory == "Blocks" ? 8 : 0) | (masks && maskSurface ? 16 : 0) | (masks && maskSolid ? 32 : 0) | (masks && maskAir ? 64 : 0);
         return optionsOn.On == on && optionsOn.Words == footerWords ? optionsOn : optionsOn = NameOptions(on, footerWords);
     }
@@ -321,6 +321,13 @@ public sealed partial class ShaperPanel
     {
         if (!moreOpen || !HasMoreOptions(v)) return false;
         Section(ui, k, ShaperLocale.Get("panel.options.more"));
+        if (Fitted(v))
+        {
+            // the server places all of a fitted copy, for good and nothing protected with it: its options are how it fits
+            DrawSiteControls(ui, k);
+            if (SmallLine(ui, k, "more", ShaperLocale.Get("panel.options.fewer"), selected: true)) ToggleMoreOptions();
+            return true;
+        }
         bool changed = false;
         if (WaterTool(v)) Sentence(ui, k, WaterNoMask);
         else if (v.Op != "clearcube")
