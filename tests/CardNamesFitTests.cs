@@ -48,4 +48,13 @@ public sealed class CardNamesFitTests
         foreach (string name in new[] { "Refined Fell Thicket Wood Block", "Chiseled Flintstone Half-Timbered Block" })
             Assert.True(RingTextFont.Width(name, 14 * 1.4f) <= Content, name);
     }
+
+    [Fact]
+    public void Words_wider_than_their_tile_get_smaller_until_they_fit()
+    {
+        Assert.Equal(13, PanelLayout.SizeInside(60, 60, 13));
+        Assert.Equal(13, PanelLayout.SizeInside(0, 60, 13));
+        Assert.Equal(9.75f, PanelLayout.SizeInside(80, 60, 13), 3);
+        Assert.Equal(0, PanelLayout.SizeInside(80, -2, 13));
+    }
 }

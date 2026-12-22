@@ -11,19 +11,27 @@
 #   tests/screens/build-shim.sh <kiln repository> <out folder> [kiln tag]
 # Linux or macOS. Where there is no Kiln repository, a folder with that version's files (the paths of git archive below) will do.
 # SHAPER_SCREEN_FONTS: a folder with NotoSerif-{Regular,Bold,Italic,BoldItalic}.ttf, NotoSans-Regular.ttf and
-# LiberationSans-{Regular,Bold}.ttf where the system has none (macOS).
+# LiberationSans-{Regular,Bold}.ttf where the system has none (macOS). With the files of korean_letters.py in it too, Korean words
+# have their letters.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 kiln=$1 out=$2 tag=${3:-v0.2.0-dev.33.7}
 mkdir -p "$out"
 so=$out/libshaper_screens.so
-key=$(cat "$here/shim_extra.cpp" "$here/build-shim.sh" "$here/game_width_fonts.py" <(echo "$tag $out ${SHAPER_SCREEN_FONTS:-}") | sha256sum)
+# the fonts by themselves: a new Korean letter needs no new library
+shopt -s nullglob
+letters=$(cat "$here/game_width_fonts.py" ${SHAPER_SCREEN_FONTS:+"$SHAPER_SCREEN_FONTS"/Korean-*.ttf} | sha256sum)
+if [[ $(cat "$out/fonts/key" 2>/dev/null) != "$letters" ]]; then
+  python3 -I "$here/game_width_fonts.py" "$out/fonts"
+  echo "$letters" > "$out/fonts/key"
+fi
+shopt -u nullglob
+key=$(cat "$here/shim_extra.cpp" "$here/build-shim.sh" <(echo "$tag $out ${SHAPER_SCREEN_FONTS:-}") | sha256sum)
 if [[ -f $so && $(cat "$so.key" 2>/dev/null) == "$key" ]]; then echo "$so"; exit 0; fi
 src=$(mktemp -d); trap 'rm -rf -- "$src"' EXIT
 if [[ -e $kiln/.git ]]; then
   git -C "$kiln" archive "$tag" tools/ui-preview native/services native/core/abi native/third_party/imgui native/third_party/bc7enc native/third_party/stb | tar -x -C "$src"
 else cp -R "$kiln/tools" "$kiln/native" "$src/"; fi
-python3 -I "$here/game_width_fonts.py" "$out/fonts"
 # change <file> <old text> <new text>: exactly one place, or stop
 change() {
   python3 -I - "$@" <<'PY'
@@ -47,7 +55,7 @@ change "$shim" 't.image_load = &p_image_load;' 't.image_load = &p_image_load;
     t.image_state = &p_image_state;'
 change "$shim" 'f.capturing = 1;' 'f.capturing = menu_open || g_shaper_capture ? 1 : 0;'
 change "$src/native/services/ui/tests/render_harness/placeholders.h" 'const char* dirs[] = {' "const char* dirs[] = {\"$out/fonts/StandIn-\", "
-[[ -z ${SHAPER_SCREEN_FONTS:-} ]] || change "$shim" '{base_font, ' "{base_font, \"$SHAPER_SCREEN_FONTS/NotoSans-Regular.ttf\", "
+[[ -z ${SHAPER_SCREEN_FONTS:-} ]] || change "$shim" '{base_font, ' "{base_font, \"$out/fonts/Plain.ttf\", "
 b=$src/obj; mkdir -p "$b"
 whole=(-Wl,--no-undefined); [[ $(uname) != Darwin ]] || whole=() # macOS always asks for every name
 im=$src/native/third_party/imgui ui=$src/native/services/ui

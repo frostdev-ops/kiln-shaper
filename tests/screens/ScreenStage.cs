@@ -210,6 +210,7 @@ internal sealed class ScreenServer : IShaperTransport, IShaperReplies
     }
 
     public bool CanSend => true;
+    public void Language(string language) => Pipeline.SetLanguage(Me, language);
     public void Hello(ShaperHello hello) => answers.Enqueue(new ShaperWelcome(ShaperProtocol.Version, Pipeline.Grant(Me), World.CellSize, World.Origin));
     public void Request(ShaperRequest request) => asked.Enqueue(request);
     public void Cancel(uint id) => Pipeline.Cancel(Me, id);
