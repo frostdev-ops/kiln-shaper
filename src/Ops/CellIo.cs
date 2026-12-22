@@ -635,7 +635,11 @@ public static class CellIo
             bool temporaryFull = ctx.Edit.Temporary && error is BuildException { Code: KilnUnavailable } && world.Available;
             // Nothing written (the journal has no entry either: a writer's fault can leave cells it never counted): the
             // caller hears the exception itself.
-            if (changed == 0 && journal == 0 && objects is not { Done: > 0 } && !temporaryFull) broke.Throw();
+            if (changed == 0 && journal == 0 && objects is not { Done: > 0 } && !temporaryFull)
+            {
+                EndPutBack();
+                broke.Throw();
+            }
             ctx.Services?.Log($"Kiln Shaper: {label} broke off while it was written ({error}).");
             if (!canceled)
             {
