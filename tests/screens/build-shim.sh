@@ -9,15 +9,20 @@
 # - it takes no pictures made of pixels, which is how item pictures come.
 # - its stand-in serif is Noto Serif as it is; here the copy narrowed to the game's text widths (game_width_fonts.py).
 #   tests/screens/build-shim.sh <kiln repository> <out folder> [kiln tag]
+# Linux or macOS. Where there is no Kiln repository, a folder with that version's files (the paths of git archive below) will do.
+# SHAPER_SCREEN_FONTS: a folder with NotoSerif-{Regular,Bold,Italic,BoldItalic}.ttf, NotoSans-Regular.ttf and
+# LiberationSans-{Regular,Bold}.ttf where the system has none (macOS).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 kiln=$1 out=$2 tag=${3:-v0.2.0-dev.33.7}
 mkdir -p "$out"
 so=$out/libshaper_screens.so
-key=$(cat "$here/shim_extra.cpp" "$here/build-shim.sh" "$here/game_width_fonts.py" <(echo "$tag $out") | sha256sum)
+key=$(cat "$here/shim_extra.cpp" "$here/build-shim.sh" "$here/game_width_fonts.py" <(echo "$tag $out ${SHAPER_SCREEN_FONTS:-}") | sha256sum)
 if [[ -f $so && $(cat "$so.key" 2>/dev/null) == "$key" ]]; then echo "$so"; exit 0; fi
 src=$(mktemp -d); trap 'rm -rf -- "$src"' EXIT
-git -C "$kiln" archive "$tag" tools/ui-preview native/services native/core/abi native/third_party/imgui native/third_party/bc7enc native/third_party/stb | tar -x -C "$src"
+if [[ -e $kiln/.git ]]; then
+  git -C "$kiln" archive "$tag" tools/ui-preview native/services native/core/abi native/third_party/imgui native/third_party/bc7enc native/third_party/stb | tar -x -C "$src"
+else cp -R "$kiln/tools" "$kiln/native" "$src/"; fi
 python3 -I "$here/game_width_fonts.py" "$out/fonts"
 # change <file> <old text> <new text>: exactly one place, or stop
 change() {
@@ -42,7 +47,9 @@ change "$shim" 't.image_load = &p_image_load;' 't.image_load = &p_image_load;
     t.image_state = &p_image_state;'
 change "$shim" 'f.capturing = 1;' 'f.capturing = menu_open || g_shaper_capture ? 1 : 0;'
 change "$src/native/services/ui/tests/render_harness/placeholders.h" 'const char* dirs[] = {' "const char* dirs[] = {\"$out/fonts/StandIn-\", "
+[[ -z ${SHAPER_SCREEN_FONTS:-} ]] || change "$shim" '{base_font, ' "{base_font, \"$SHAPER_SCREEN_FONTS/NotoSans-Regular.ttf\", "
 b=$src/obj; mkdir -p "$b"
+whole=(-Wl,--no-undefined); [[ $(uname) != Darwin ]] || whole=() # macOS always asks for every name
 im=$src/native/third_party/imgui ui=$src/native/services/ui
 inc=(-I"$ui/tests/stubs" -I"$ui" -I"$src/native/core/abi" -I"$im" -I"$im/vulkan-headers/include" -I"$src/native/third_party"
      -I"$src/native/services" -I"$ui/tests/render_harness" -DVK_NO_PROTOTYPES)
@@ -51,7 +58,7 @@ cc() {
   local s=$1 o=$b/$2.o; shift 2
   objs+=("$o")
   if ((${#pids[@]} >= 4)); then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
-  g++ -std=c++20 -O2 -fPIC -w -c "$s" -o "$o" "$@" & pids+=($!)
+  c++ -std=c++20 -O2 -fPIC -w -c "$s" -o "$o" "$@" & pids+=($!)
 }
 for f in imgui imgui_draw imgui_tables imgui_widgets; do cc "$im/$f.cpp" "$f" -I"$im"; done
 for f in bc7decomp rgbcx; do cc "$src/native/third_party/bc7enc/$f.cpp" "$f"; done
@@ -61,7 +68,7 @@ cc "$here/shim_extra.cpp" shim_extra "${inc[@]}"
 for f in style theme game_art ui_scale render window_skin; do cc "$ui/$f.cpp" "ui-$f" "${inc[@]}"; done
 for f in "$ui"/widgets*.cpp; do cc "$f" "ui-$(basename "$f" .cpp)" "${inc[@]}"; done
 rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done; ((rc == 0)) || exit 1
-g++ -shared -pthread -Wl,--no-undefined "${objs[@]}" -lz -o "$so.$$"
+c++ -shared -pthread "${whole[@]}" "${objs[@]}" -lz -o "$so.$$"
 mv "$so.$$" "$so"
 echo "$key" > "$so.key"
 echo "$so"
