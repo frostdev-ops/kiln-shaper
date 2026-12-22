@@ -138,7 +138,7 @@ public sealed partial class ShaperPanel
         if (cellSize > 0) facts.Add(new(ShaperLocale.Get("panel.strip.metres", b.SizeX * cellSize, b.SizeY * cellSize, b.SizeZ * cellSize), SpareMetres));
     }
 
-    private static string Box(int x, int y, int z) => SelectionDisplay.Label(new(default, new(x - 1, y - 1, z - 1)));
+    private static string Box(int x, int y, int z) => SelectionDisplay.Label(new(0, 0, 0, x - 1, y - 1, z - 1));
 
     // "3 cells up", "1 cell across".
     private static string Cells(int n, string way) => ShaperLocale.Get("panel.strip." + way + (n == 1 ? "_one" : "_other"), n); // text-keys: panel.strip.across_*, panel.strip.up_*, panel.strip.down_*

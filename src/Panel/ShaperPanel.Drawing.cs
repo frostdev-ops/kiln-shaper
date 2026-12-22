@@ -212,12 +212,7 @@ public sealed partial class ShaperPanel
         var tile = FeelDraw.Tile(k, "##card.tools", x, y, x + side, y + side, Palette.Open, now: now);
         if (GlyphImage(job!.Icon, 255, 251, 236) is { } icon) PanelLayout.Picture(ui, k, icon, tile.X0 + k.U(8), tile.Y0 + k.U(8), tile.Width - k.U(16));
         FeelDraw.TileFront(k, tile);
-        if (Pointed(k, tile.Item))
-        {
-            string all = ShaperLocale.Get("panel.card.all_tools", ShaperLocale.Key("tools"));
-            k.Tip(x, y + side + k.U(4), all, right);
-            Hint(all);
-        }
+        if (Pointed(k, tile.Item)) Hint(ShaperLocale.Get("panel.pick_tool"));
         if (tile.Clicked) { if (Palette.Open) Palette.Escape(); else Palette.Browse(); }
         // a new job or variant: its title slides in from the left
         // Kiln's Text size: the caption, the title and the key line grow; the title moves down under a taller caption and

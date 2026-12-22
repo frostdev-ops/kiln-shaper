@@ -267,7 +267,6 @@
     },
     "needs_kiln_controls": "셰이퍼 패널에는 Kiln의 게임 UI 컨트롤이 필요합니다. Kiln을 다시 설치하세요.",
     "card": {
-      "all_tools": "모든 도구 · {0}",
       "world_short": "{0} · 세계",
       "world": "{0} · 세계로 돌아가기",
       "fewer": "접기",

@@ -323,7 +323,6 @@
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
     "card": {
       // the card's header; Tab and G are key caps
-      "all_tools": "All tools · {0}",
       "world_short": "{0} · World",
       "world": "{0} · Back to the world",
       // the last tile when a job has more tiles than fit
