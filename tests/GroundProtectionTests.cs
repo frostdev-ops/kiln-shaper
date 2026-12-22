@@ -239,6 +239,48 @@ public sealed class GroundProtectionTests
         foreach (string op in new[] { "raise", "lower", "flatten" }) Refused(RefusalCode.BadArguments, Run(op, marked: marked));
     }
 
+    [Fact]
+    public void Whatever_is_asked_nothing_changes_at_a_base_a_zone_or_an_altar()
+    {
+        var random = new Random(11);
+        int went = 0, stopped = 0;
+        for (int round = 0; round < 150; round++)
+        {
+            var f = new GroundProtectionTests();
+            for (int i = 0; i < 8; i++) // hollows, bumps and roofs
+            {
+                CellPos from = new(random.Next(0, 10), random.Next(2, 34), random.Next(0, 10)), size = new(random.Next(1, 6), random.Next(1, 6), random.Next(1, 6));
+                for (int x = 0; x < size.X; x++)
+                for (int z = 0; z < size.Z; z++)
+                for (int y = 0; y < size.Y; y++)
+                    if (i % 2 == 0) f.world.Cells.Remove(new(from.X + x, from.Y + y, from.Z + z));
+                    else f.world.Cells[new(from.X + x, from.Y + y, from.Z + z)] = Voxel.Of(5, (byte)random.Next(1, 256));
+            }
+            var area = new CellBox(random.Next(0, 10), random.Next(2, 34), random.Next(0, 10), 2, 3, 2);
+            int around = 1;
+            if (round % 3 == 0) f.guard.Bases.Add(new TouchedBase("Bob's base", area, false, "You can't build in Bob's base."));
+            else if (round % 3 == 1) f.guard.Zones.Add(("The zone \"Lawn\"", area));
+            else
+            {
+                area = new CellBox(area.X, area.Y, area.Z, 1, 1, 1);
+                f.Put(Altar, area.X, area.Y, area.Z);
+                around = 3; // its body and the metre around it
+            }
+            string op = new[] { "raise", "lower", "flatten" }[random.Next(3)];
+            int low = random.Next(0, 38);
+            string marked = $"{low},{low + random.Next(0, 6)}";
+            var preview = f.Run(op, Preview, marked: marked);
+            var r = f.Run(op, marked: marked);
+            Assert.Equal((preview.Ok, preview.Code), (r.Ok, r.Code));
+            if (r.Ok) went++;
+            else if (r.Code is RefusalCode.Base or RefusalCode.Protected) stopped++;
+            if (!r.Ok) f.world.AssertUntouched();
+            Assert.DoesNotContain(f.world.Written.Keys, c => c.X >= area.X - around && c.X < area.X + area.SizeX + around &&
+                c.Y >= area.Y - around && c.Y < area.Y + area.SizeY + around && c.Z >= area.Z - around && c.Z < area.Z + area.SizeZ + around);
+        }
+        Assert.True(went > 20 && stopped > 20, $"{went} went, {stopped} stopped");
+    }
+
     // ---- things that come later ----
 
     [Fact]
