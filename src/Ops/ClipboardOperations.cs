@@ -397,6 +397,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 // Objects that go (cut, move) show as red posts: they have no cells of their own.
                 var markers = ProposedSurface.ObjectMarkers(w.Edit.PropsToRemove.Select(p => ctx.World.CellOf(ClipboardProps.Position(ctx, p))));
                 int sent = await KernelOperation.SendPreview(ctx, plan, touched: w.Action == "paste", removedObjects: markers);
+                ctx.Cancel.ThrowIfCancellationRequested(); // replaced meanwhile: the plan kept is the newer preview's
                 string token = Guid.NewGuid().ToString("N");
                 long expires = Environment.TickCount64 + 30_000;
                 var saved = new Saved(token, Id, Arguments(ctx.Args), ctx.Request.Flags & ~RequestFlags.Preview, ctx.Request.Seed, SelectionKey(ctx), expires, w);

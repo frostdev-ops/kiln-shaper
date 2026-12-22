@@ -93,6 +93,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         plans.Remove(context);
         if (context.PreviewOnly)
         {
+            context.Cancel.ThrowIfCancellationRequested(); // replaced meanwhile: the plan kept is the newer preview's
             var box = plan.Footprint.Box!.Value;
             var lo = context.World.CornerOf(box.Min);
             var hi = context.World.CornerOf(box.End);

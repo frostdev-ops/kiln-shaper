@@ -42,6 +42,19 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick, Func<string?>? 
         return item.Answer.Task;
     }
 
+    /// <summary>The player asked for a preview themselves. The server keeps one plan per player, so an automatic one that finished after
+    /// theirs would take its place: the waiting one is dropped and the running one stops.</summary>
+    public void Supersede()
+    {
+        Pending? active;
+        lock (gate)
+        {
+            pending?.Answer.TrySetResult(Replaced()); pending = null;
+            active = running;
+        }
+        Stop(active);
+    }
+
     // Outside the lock: a cancel runs its callbacks (a Kiln task's cancel) at once.
     private static void Stop(Pending? item)
     {
