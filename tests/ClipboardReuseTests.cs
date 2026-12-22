@@ -121,4 +121,47 @@ public sealed class ClipboardReuseTests
         Assert.Equal(costs ? 2 : 0, tasks.Runs.Count(r => r.Name == "shaper.costs"));
         Assert.All(tasks.Runs, r => Assert.NotEqual(tick.ThreadId, r.Thread));
     }
+
+    [Fact]
+    public async Task An_expired_paste_preview_is_let_go()
+    {
+        await CopyRoom();
+        Assert.True((await f.RunFlags("paste", RequestFlags.Preview, "at=20,0,0")).Ok);
+        var held = f.Pipe.StateOf(ClipboardFixture.Player).Extra;
+        var memory = ClipboardMemory.For(f.Services);
+        memory.Sweep(Environment.TickCount64 + 20_000);
+        Assert.True(held.ContainsKey(PreviewKey));
+        memory.Sweep(Environment.TickCount64 + 31_000);
+        Assert.False(held.ContainsKey(PreviewKey));
+    }
+
+    [Fact]
+    public void The_servers_tick_lets_go_of_expired_previews_only()
+    {
+        string root = Path.Combine(Environment.GetEnvironmentVariable("SHAPER_TEST_TEMP") ?? AppContext.BaseDirectory, "memory-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var context = (ModContext)Activator.CreateInstance(typeof(ModContext), BindingFlags.Instance | BindingFlags.NonPublic,
+                null, [new ModInfo("kiln-shaper", "Shaper", "1", root), null, root], null)!;
+            using var runtime = new ShareServerRuntime(context, f.Services);
+            var state = new PlayerShaperState(ClipboardFixture.Player);
+            var memory = ClipboardMemory.For(f.Services);
+            memory.Keep(state, "old", new object(), Environment.TickCount64 - 1);
+            memory.Keep(state, "new", new object(), Environment.TickCount64 + 30_000);
+            typeof(TickEvents).GetMethod("RaisePre", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(context.Tick, [default(TickInfo)]);
+            Assert.Equal(["new"], state.Extra.Keys);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void A_decoded_Blueprint_nobody_uses_is_let_go()
+    {
+        byte[] file = Guid.NewGuid().ToByteArray();
+        DecodeCache.Put(file, new(new(() => throw new InvalidOperationException()), new(0, 0, 0, 1, 1, 1), [], default, .5));
+        DecodeCache.ForgetIdle(Environment.TickCount64 - ClipboardMemory.IdleMs);
+        Assert.True(DecodeCache.TryGet(file, out _));
+        DecodeCache.ForgetIdle(Environment.TickCount64 + 1000);
+        Assert.False(DecodeCache.TryGet(file, out _));
+    }
 }

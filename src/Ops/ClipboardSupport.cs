@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Adapters;
 using KilnShaper.Core.Clipboard;
@@ -262,5 +263,36 @@ internal static class StoppedWrite
         bool nothing = tracker is not null && placed == 0 && objects == 0;
         return OperationOutcome.Refused(RefusalCode.Unavailable,
             (nothing ? ShaperLocale.In(ctx.Language, "ops.cells.unreadable") : ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_unsure")) + refund);
+    }
+}
+
+/// <summary>What the clipboard tools of one server keep for a while and then let go: a preview's plan until it expires (a
+/// 4-million-cell paste keeps about 33 MB) and what was worked out for a Blueprint or a site nobody uses any more. Swept from
+/// the server's tick. Tick thread only.</summary>
+internal sealed class ClipboardMemory
+{
+    /// <summary>How long a decoded Blueprint or a prepared site waits for its next use.</summary>
+    internal const long IdleMs = 5 * 60_000;
+    private static readonly ConditionalWeakTable<ShaperServices, ClipboardMemory> All = new();
+    private readonly List<(PlayerShaperState State, string Key, object Value, long Expires)> held = [];
+
+    public static ClipboardMemory For(ShaperServices services) => All.GetValue(services, _ => new());
+
+    /// <summary>Puts <paramref name="value"/> in the player's <see cref="PlayerShaperState.Extra"/> until <paramref name="expires"/>
+    /// (<see cref="Environment.TickCount64"/>).</summary>
+    public void Keep(PlayerShaperState state, string key, object value, long expires)
+    {
+        state.Extra[key] = value;
+        held.RemoveAll(h => ReferenceEquals(h.State, state) && h.Key == key);
+        held.Add((state, key, value, expires));
+    }
+
+    public void Sweep(long now)
+    {
+        foreach (var (state, key, value, expires) in held)
+            if (expires < now && ReferenceEquals(state.Extra.GetValueOrDefault(key), value)) state.Extra.Remove(key);
+        held.RemoveAll(h => h.Expires < now);
+        DecodeCache.ForgetIdle(now - IdleMs);
+        SitePasteRunner.ForgetIdle(now - IdleMs);
     }
 }

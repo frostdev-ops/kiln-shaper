@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
+using KilnShaper.Ops;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
 
@@ -21,6 +22,8 @@ public sealed class ShareServerRuntime : IShaperServerFeature
 {
     private readonly ShareTransferStore store;
     private readonly SharePullStore pulls;
+    private readonly ClipboardMemory memory;
+    private long nextMemory;
     private readonly ModContext context;
     private readonly IDisposable left, stopping;
     public ShareServerRuntime(ModContext context, ShaperServices services)
@@ -28,12 +31,19 @@ public sealed class ShareServerRuntime : IShaperServerFeature
         this.context = context;
         services.Library = new ShareServerLibrary(Path.Combine(context.DataDirectory, "schematics"));
         Permissions.Register(ShareLibraryOperation.Permission, PermissionLevel.Admin, ShaperLocale.Get("share.permission"));
-        store = ShareServerState.For(services); pulls = ShareServerState.Pulls(services);
+        store = ShareServerState.For(services); pulls = ShareServerState.Pulls(services); memory = ClipboardMemory.For(services);
         left = Events.On<PlayerLeftEvent>(e => { store.Drop(e.Player.Entity.Value); pulls.Drop(e.Player.Entity.Value); });
         stopping = Events.On<ServerStoppingEvent>(_ => { store.Dispose(); pulls.Dispose(); });
         context.Tick.Pre += Tick;
     }
-    private void Tick(in TickInfo tick) { store.Sweep(); pulls.Sweep(); }
+    private void Tick(in TickInfo tick)
+    {
+        store.Sweep(); pulls.Sweep();
+        long now = Environment.TickCount64;
+        if (now < nextMemory) return;
+        nextMemory = now + 1000;
+        memory.Sweep(now);
+    }
     public void Dispose() { context.Tick.Pre -= Tick; left.Dispose(); stopping.Dispose(); store.Dispose(); pulls.Dispose(); }
 }
 

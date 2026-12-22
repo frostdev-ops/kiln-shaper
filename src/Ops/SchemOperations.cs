@@ -455,22 +455,22 @@ internal static class DecodeCache
 
     private const int Keep = 2;
     private static readonly object Gate = new();
-    private static readonly List<(byte[] Bytes, Entry Value)> Entries = [];
+    private static readonly List<Kept> Entries = [];
+    private sealed class Kept(byte[] bytes, Entry value) { public byte[] Bytes = bytes; public readonly Entry Value = value; public long Used = Environment.TickCount64; }
 
     public static bool TryGet(byte[] bytes, out Entry entry)
     {
         lock (Gate)
         {
             // The same array (the session inbox) needs no compare.
-            foreach (var e in Entries)
-                if (ReferenceEquals(e.Bytes, bytes)) { entry = e.Value; return true; }
-            for (int i = 0; i < Entries.Count; i++)
-                if (Entries[i].Bytes.AsSpan().SequenceEqual(bytes))
-                {
-                    entry = Entries[i].Value;
-                    Entries[i] = (bytes, entry);
-                    return true;
-                }
+            var found = Entries.Find(e => ReferenceEquals(e.Bytes, bytes)) ?? Entries.Find(e => e.Bytes.AsSpan().SequenceEqual(bytes));
+            if (found is not null)
+            {
+                found.Bytes = bytes;
+                found.Used = Environment.TickCount64;
+                entry = found.Value;
+                return true;
+            }
         }
         entry = null!;
         return false;
@@ -482,8 +482,14 @@ internal static class DecodeCache
         {
             Entries.RemoveAll(e => ReferenceEquals(e.Bytes, bytes) || e.Bytes.AsSpan().SequenceEqual(bytes));
             if (Entries.Count >= Keep) Entries.RemoveAt(0);
-            Entries.Add((bytes, entry));
+            Entries.Add(new(bytes, entry));
         }
+    }
+
+    /// <summary>Forgets what nobody asked for since <paramref name="since"/>.</summary>
+    public static void ForgetIdle(long since)
+    {
+        lock (Gate) Entries.RemoveAll(e => e.Used < since);
     }
 
     /// <summary>Forgets every entry (tests).</summary>

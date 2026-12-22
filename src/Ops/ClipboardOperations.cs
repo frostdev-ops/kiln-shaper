@@ -390,8 +390,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 var markers = ProposedSurface.ObjectMarkers(w.Edit.PropsToRemove.Select(p => ctx.World.CellOf(ClipboardProps.Position(ctx, p))));
                 int sent = await KernelOperation.SendPreview(ctx, plan, touched: w.Action == "paste", removedObjects: markers);
                 string token = Guid.NewGuid().ToString("N");
-                ctx.State.Extra[PreviewKey] = new Saved(token, Id, Arguments(ctx.Args), ctx.Request.Flags & ~RequestFlags.Preview,
-                    ctx.Request.Seed, SelectionKey(ctx), Environment.TickCount64 + 30_000, w);
+                long expires = Environment.TickCount64 + 30_000;
+                var saved = new Saved(token, Id, Arguments(ctx.Args), ctx.Request.Flags & ~RequestFlags.Preview, ctx.Request.Seed, SelectionKey(ctx), expires, w);
+                if (ctx.Services is { } services) ClipboardMemory.For(services).Keep(ctx.State, PreviewKey, saved, expires);
+                else ctx.State.Extra[PreviewKey] = saved;
                 data.Set("faces", sent).Set("preview.token", token);
                 // M3 binds preview.token from marker results, including cell-only surface previews.
                 PreviewMarkers.Box(w.Footprint, ctx.World, OperationText.Name(this, ctx.Language), data);
