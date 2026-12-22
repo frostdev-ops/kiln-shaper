@@ -50,6 +50,12 @@ public sealed class ClientHandsTests
         public void Dispose() => Active = false;
     }
 
+    /// <summary>A feature that wants nothing: a real client always has a few.</summary>
+    private sealed class Quiet : IShaperClientFeature
+    {
+        public void Dispose() { }
+    }
+
     private sealed class Rig : IDisposable
     {
         public readonly KilnHarness Kiln = new();
@@ -79,7 +85,7 @@ public sealed class ClientHandsTests
                 WarnLine = Toasts.Add,
                 Clock = () => Now,
                 OverlayOpen = () => Overlay,
-                TestFeatures = [],
+                TestFeatures = [new Quiet()],
             });
             Panel = new ShaperPanel(Client) { Clock = () => Now };
             Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), new(120, 124, 130, 255)), new(12, "Limestone", "Ground", new(88), new(190, 180, 152, 255))]);
@@ -333,6 +339,9 @@ public sealed class ClientHandsTests
         var costly = rig.Client.TickSteps.Where(p => p.Name is not ("hello" or "panel"))
             .Select(p => (p.Name, Bytes: Allocated(p.Step))).Where(p => p.Bytes != 0).ToArray();
         Assert.Empty(costly);
+        // The render thread asks the board for its row every frame too, with nothing on it.
+        var board = new ShaperHintBoard();
+        Assert.Equal(0, Allocated(() => board.Draw(null!, 1920, 1080, 1)));
     }
 
     /// <summary>What one call allocates on this thread once warm, in bytes.</summary>

@@ -156,7 +156,12 @@ public sealed class ShaperHintBoard
     /// HUD shows.</summary>
     public void Draw(RenderDraw d, float width, float height, float u)
     {
-        if (Top is not { } row) return;
+        if (Top is { } row) Draw(d, row, width, height, u);
+    }
+
+    // Apart from the check above: the lambda below costs an object as soon as its method starts, every frame in every world.
+    private static void Draw(RenderDraw d, ShaperHintRow row, float width, float height, float u)
+    {
         foreach (var p in Lay(row, width, height, u, (text, size) => d.MeasureText(text, size).Width, ShaperTextScale.Current))
         {
             switch (p.Piece)
