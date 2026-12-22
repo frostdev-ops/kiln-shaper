@@ -852,7 +852,7 @@ public sealed partial class PlanViewTests
         Assert.Equal(foreignLease, rig.Camera.ActiveLease);
         // CRITICAL: Plan View made ZERO calls to End or SetLocal after being superseded!
         Assert.Empty(rig.Camera.Calls);
-        Assert.Contains(rig.Toasts, t => t.Contains("another camera", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(rig.Toasts, t => t.Contains("something else moves the camera", StringComparison.OrdinalIgnoreCase));
 
         // Attempting to re-enter while Owner B still holds the camera -> Busy refusal, Owner B untouched!
         Assert.True(rig.Feature.Enter()); // SetLocal returns Busy synchronously -> callback exits immediately

@@ -238,8 +238,8 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
         return string.Join(", ", parts);
     }
 
-    /// <summary>The hint chip: "Smooth · 6", in the game's language (the client's).</summary>
-    public string Status => ShaperLocale.Get("ops.brush.status", ShaperLocale.Get("ops.brush.kind_name." + Kind), Size); // text-keys: ops.brush.kind_name.*
+    /// <summary>The hint chip: "Smooth · 9 across", in the game's language (the client's), with the tool's name on its card.</summary>
+    public string Status => ShaperLocale.Get("ops.brush.status", Client.ShaperToolText.BrushName(Kind), Preview.BrushFootprint.Across(Size));
 
     private static string MaterialText(string pattern, string? language, Func<byte, string> nameOf)
     {

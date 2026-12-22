@@ -310,7 +310,7 @@ public sealed class ShaperModeWiringTests
         r.Client.SwitchMode(true);
         r.Said.Clear();
         r.Input.Press(Esc);
-        Assert.Equal(["Selection cleared"], r.Said);
+        Assert.Equal(["Area unmarked"], r.Said);
         Assert.Contains(r.Transport.Requests, q => q.Op == "sel");
     });
 

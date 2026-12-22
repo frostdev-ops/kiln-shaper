@@ -365,7 +365,7 @@ public sealed class BrushControllerTests : IDisposable
         Assert.True(inputs.Wheel(WandInput.WheelDown, KeyMods.Alt));
         Assert.Equal(0.45, brush.Preset.Strength, 3);
         Assert.Empty(saved); // kept after a pause, with the server's copy
-        Assert.Equal("Dig · 7", board.Top!.Status);
+        Assert.Equal("Dig · 15 across", board.Top!.Status);
         inputs.Key(Q, down: true);
         Assert.True(inputs.Wheel(WandInput.WheelUp));
         Assert.True(inputs.Wheel(WandInput.WheelUp, KeyMods.Shift)); // Q wins
@@ -389,10 +389,10 @@ public sealed class BrushControllerTests : IDisposable
     public void New_settings_apply_to_the_brush_in_hand_and_its_hints()
     {
         brush.Tick();
-        Assert.Equal("Dig · 6", board.Top!.Status);
+        Assert.Equal("Dig · 13 across", board.Top!.Status);
         int version = HeldBrush.Version;
         brush.Use(new BrushPreset("add", 3, 1, "none", Pattern: "9"));
-        Assert.Equal("Add · 3", board.Top!.Status);
+        Assert.Equal("Raise · 7 across", board.Top!.Status);
         Assert.NotEqual(version, HeldBrush.Version);
         Assert.Equal("add", HeldBrush.Preset.Kind);
         inputs.Key(Left, down: true);

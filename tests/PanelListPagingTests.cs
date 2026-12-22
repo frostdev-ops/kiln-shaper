@@ -37,9 +37,9 @@ public sealed class PanelListPagingTests
             .Set("area.1.index", 2).Set("area.1.chunks", 1).Set("area.1.box", "0,0,0,64,32,64")    // around the player
             .Set("area.2.index", 3).Set("area.2.chunks", 2));                                      // an older server says no place
         p.Tick();
-        Assert.Equal("Saved area 1 · 4 parts (about 120 m north)", p.KeptLines[0]);
-        Assert.Equal("Saved area 2 · 1 parts (right next to you)", p.KeptLines[1]);
-        Assert.Equal("Saved area 3 · 2 parts", p.KeptLines[2]);
+        Assert.Equal("Kept area 1 · 4 parts (about 120 m north)", p.KeptLines[0]);
+        Assert.Equal("Kept area 2 · 1 parts (right next to you)", p.KeptLines[1]);
+        Assert.Equal("Kept area 3 · 2 parts", p.KeptLines[2]);
     }
 
     private static (PanelSessionTests.Session Session, ShaperPanel Panel) WithOneKeptArea(bool admin)

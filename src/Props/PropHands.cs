@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using Kiln;
@@ -138,9 +137,8 @@ internal static class PropHands
     /// <summary>How far from the crosshair's hit the aimed object's own point may be.</summary>
     public const double LookMetres = 2;
 
-    /// <summary>Why <paramref name="prop"/> can't be picked up (null: it can). <paramref name="target"/>: the spot it goes to,
-    /// for the exact typed command; null for the aimed-object answer.</summary>
-    public static string? MoveRefusal(OperationContext ctx, IPropWorld props, PlacedProp prop, WorldPosition? target, out string? brief)
+    /// <summary>Why <paramref name="prop"/> can't be picked up (null: it can).</summary>
+    public static string? MoveRefusal(OperationContext ctx, IPropWorld props, PlacedProp prop, out string? brief)
     {
         string language = ctx.Language;
         if (Kind(props, prop, HandVerb.PickUp, language, out brief) is { } kind) return kind;
@@ -166,11 +164,10 @@ internal static class PropHands
         {
             case null:
                 brief = ShaperLocale.In(language, "props.hands.brief.cant_check");
-                return ShaperLocale.In(language, "props.hands.cant_check_items", TypedMove(prop, target, language));
+                return ShaperLocale.In(language, "props.hands.cant_check_items");
             case > 0:
                 brief = ShaperLocale.In(language, "props.hands.brief.has_items");
-                return KernelOperation.UndoWorks(ctx) ? ShaperLocale.In(language, "props.hands.has_items", props.NameOf(prop), TypedMove(prop, target, language))
-                    : ShaperLocale.In(language, "props.hands.has_items_no_undo", props.NameOf(prop));
+                return ShaperLocale.In(language, "props.hands.has_items", props.NameOf(prop));
         }
         // The area edits' rule has the last word: whatever it leaves, a pick-up leaves too.
         var pick = AreaObjects.Classify(ctx, props, AreaObjectUse.Move, [prop]);
@@ -243,20 +240,11 @@ internal static class PropHands
         var template = (prop.Flags & PropFlags.Altar) != 0 ? null : props.Catalogue.ResolveObject(prop.Template);
         string name = props.NameOf(prop);
         if (name.Length > 256) name = name[..256];
-        string? move = MoveRefusal(ctx, props, prop, null, out var moveBrief);
+        string? move = MoveRefusal(ctx, props, prop, out var moveBrief);
         string? copy = CopyRefusal(ctx, props, prop, out var copyBrief);
         return new(prop.Entity.Value, name, template, prop.Position, Quaternion.Normalize(prop.Rotation), PlaceSize(props, prop),
             template?.ItemId is { } item and not 0 ? item : prop.ItemId is not (0 or uint.MaxValue) ? prop.ItemId : 0,
             move, moveBrief, copy, copyBrief, PlaceRefusal(ctx, props, prop));
-    }
-
-    /// <summary>The exact command that moves <paramref name="prop"/> to <paramref name="target"/> anyway (losing its items).</summary>
-    public static string TypedMove(PlacedProp prop, WorldPosition? target, string? language = null)
-    {
-        static string M(double v) => Math.Round(v, 3).ToString("0.###", CultureInfo.InvariantCulture);
-        var to = target ?? prop.Position;
-        string line = $"/sh prop-move entity={prop.Entity.Value.ToString(CultureInfo.InvariantCulture)} dx={M(to.X - prop.Position.X)} dy={M(to.Y - prop.Position.Y)} dz={M(to.Z - prop.Position.Z)} confirm";
-        return target is null ? ShaperLocale.In(language, "props.hands.typed_move_how", line) : line;
     }
 
     /// <summary>What a hand does with an object, for the sentences that say it can't.</summary>

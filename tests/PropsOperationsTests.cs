@@ -1,5 +1,6 @@
 using System.Numerics;
 using Kiln;
+using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
@@ -246,7 +247,7 @@ public sealed class PropsOperationsTests
         var area = id == "prop-place" ? null : new CuboidSelection(new(0, 0, 0, 8, 8, 8));
 
         op.Footprint(f.Context(id, args, selection: area), out var without);
-        Assert.Contains("zone", without!.Text);
+        Assert.Equal("This area doesn't allow changing objects.", without!.Text);
 
         var ctx = f.Context(id, args, RequestFlags.IncludeProtected, area);
         op.Footprint(ctx, out var refusal);
@@ -311,8 +312,8 @@ public sealed class PropsOperationsTests
     }
 
     [Theory]
-    [InlineData("prop-move", 1, "This is a set-up loot chest. Clear its loot settings first (World tools > Loot chests > Saved chests), move it, then set it up again.")]
-    [InlineData("prop-rotate", 1, "This is a set-up loot chest. Clear its loot settings first (World tools > Loot chests > Saved chests), move it, then set it up again.")]
+    [InlineData("prop-move", 1, "This is a set-up loot chest. Remove its loot settings first (World tools > Loot chests > Saved chests), move it, then set it up again.")]
+    [InlineData("prop-rotate", 1, "This is a set-up loot chest. Remove its loot settings first (World tools > Loot chests > Saved chests), move it, then set it up again.")]
     [InlineData("prop-move", 2, "This altar has special settings")]
     [InlineData("prop-rotate", 2, "This altar has special settings")]
     [InlineData("prop-move", 4, "This prop is hidden from some players")]
@@ -431,7 +432,7 @@ internal sealed class PropsBackendFake : IPropWorld
     public bool LootWaiting(PlacedProp prop) => Unopened.Contains(prop.Entity);
     /// <summary>Where a protected zone is, for one that doesn't cover everything.</summary>
     public Func<WorldPosition, bool>? ZoneAt;
-    public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => DenyChanges || ZoneAt?.Invoke(position) == true ? PropActionResult.Refused("A zone doesn't allow changing props here.") : PropActionResult.Done();
+    public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => DenyChanges || ZoneAt?.Invoke(position) == true ? PropActionResult.Refused(TextRef.Of("props.refusals.area_protected")) : PropActionResult.Done();
     private uint next = 100;
     public PlacedProp? Get(EntityId e) => Live.GetValueOrDefault(e);
     /// <summary>PERF-5: the boxes the objects were asked for in.</summary>

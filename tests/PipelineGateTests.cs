@@ -234,7 +234,7 @@ public sealed class PipelineGateTests
         Select(Ada, new CellBox(0, 0, 0, 2, 2, 2));
         var first = Send(Ada, "slowstart");
         var second = await Send(Ada, "slowstart");
-        Assert.Equal((RefusalCode.Busy, "Your last change is still running. Wait for it, or type /sh cancel."), (second.Code, second.Text));
+        Assert.Equal((RefusalCode.Busy, "Your last change is still running. Wait for it, or press Esc to stop it."), (second.Code, second.Text));
         Assert.Single(op.Warming);
         op.Warming[0].SetResult();
         Assert.True((await first).Ok);
@@ -393,7 +393,7 @@ public sealed class PipelineGateTests
         var far = await Send(Ada, "testfill");
         Assert.Equal((RefusalCode.Protected, "Something protected is in that area."), (far.Code, far.Text));
         guard.Zones.Add(("The zone \"Spawn\"", new CellBox(40, 0, 0, 50, 50, 50)));
-        Assert.Equal("The zone \"Spawn\" is protected and in the way.", (await Send(Ada, "testfill")).Text);
+        Assert.Equal("The zone \"Spawn\" is protected, so nothing was changed.", (await Send(Ada, "testfill")).Text);
     }
 
     // ---- tiers ----

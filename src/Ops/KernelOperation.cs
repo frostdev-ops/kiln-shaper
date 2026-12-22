@@ -133,7 +133,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         try { pick = warmed.TryGetValue(context, out var read) ? read : AreaObjects.Pick(scoped, objects, AreaObjectUse.Remove); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException or InvalidOperationException)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(context.Language, "ops.objects.unreadable"));
+            refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(context.Language, "ops.objects.unreadable") + AreaObjects.LeaveOutLine(context));
             return OperationFootprint.None;
         }
         if (AreaObjects.OverLimit(context, pick.Taken.Length) is { } tooMany)
@@ -410,7 +410,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 if (!ctx.Edit.IncludeProtected && world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
                 {
                     string deniedRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
-                    return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.TextIn(ctx.Language) + deniedRefund);
+                    return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.TextFor(ctx) + deniedRefund);
                 }
                 still.Add(p);
             }

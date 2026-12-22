@@ -101,7 +101,7 @@ public sealed class ClipboardPropsTests
         props.IdentityStates.Clear();
         result = await f.RunFlags("cut", RequestFlags.Temporary);
         Assert.False(result.Ok);
-        Assert.Contains("Temporary", result.Text);
+        Assert.Contains("Choose Kept in Settings", result.Text);
         f.World.AssertUntouched();
         Assert.Empty(props.Removed);
     }
@@ -166,7 +166,7 @@ public sealed class ClipboardPropsTests
         props.DenyChanges = true;
         var result = await f.Run("paste", "at=8,0,0");
         Assert.False(result.Ok);
-        Assert.Contains("zone", result.Text);
+        Assert.Contains("This area doesn't allow changing objects.", result.Text);
         f.World.AssertUntouched();
         Assert.Empty(props.Placements);
     }
@@ -188,7 +188,7 @@ public sealed class ClipboardPropsTests
         string[] words = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var without = await f.Run(action, words);
         Assert.False(without.Ok);
-        Assert.Contains("zone", without.Text);
+        Assert.Contains("add -p to the command", without.Text);
         f.World.AssertUntouched();
         var result = await f.RunFlags(action, RequestFlags.IncludeProtected, words);
         Assert.True(result.Ok, result.Text);
@@ -313,7 +313,7 @@ public sealed class ClipboardPropsTests
         var stale = await f.Run("paste", "at=8,0,0", "preview.token=" + token);
         Assert.False(stale.Ok);
         Assert.Contains("turned or changed", stale.Text);
-        Assert.Contains("preview the paste again", stale.Text);
+        Assert.Contains("so nothing was placed", stale.Text);
         f.World.AssertUntouched();
         var again = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
         Assert.True((await f.Run("paste", "at=8,0,0", "preview.token=" + again.Data!.GetString("preview.token"))).Ok);

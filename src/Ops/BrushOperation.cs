@@ -23,7 +23,7 @@ public sealed class BrushOperation : ShaperOperation
     /// <inheritdoc/>
     public override string Id => "brush";
     /// <inheritdoc/>
-    public override string DisplayName => "Brush stroke (one sample)";
+    public override string DisplayName => "Brush stroke";
     /// <inheritdoc/>
     public override ShaperTabs Tab => ShaperTabs.Brush;
     /// <inheritdoc/>
@@ -119,7 +119,7 @@ public sealed class BrushOperation : ShaperOperation
         {
             long largest = 0;
             while ((2 * largest + 3) * (2 * largest + 3) * (2 * largest + 3) <= ctx.Grant.MaxCells && largest < BrushPreset.MaxSize) largest++;
-            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.brush.size_limit", largest));
+            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.brush.size_limit", Preview.BrushFootprint.Across(largest), largest));
         }
         string? mask = merged.Get(Ids.Mask);
         var preset = new BrushPreset(settings.Kind.ToString().ToLowerInvariant(), settings.Radius, settings.Strength, settings.Falloff,
@@ -383,7 +383,8 @@ internal sealed record BrushSettings(BrushKind Kind, double Radius, double Stren
             if (KernelArgs.TryMaterial(fromText, out byte m)) from = m;
             else error = ShaperLocale.In(ctx.Language, "ops.brush.bad_from");
         }
-        if (error is null && kind == BrushKind.Replace && from is null) error = ShaperLocale.In(ctx.Language, "ops.brush.needs_from");
+        if (error is null && kind == BrushKind.Replace && from is null) error = ctx.Caller.FromCommand
+            ? ShaperLocale.In(ctx.Language, "ops.brush.needs_from_typed") : ShaperLocale.In(ctx.Language, "ops.brush.needs_from");
         int? flattenY = null;
         if (error is null && ctx.Args.Has("y"))
         {

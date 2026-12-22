@@ -1,6 +1,7 @@
 using System.Numerics;
 using Kiln;
 using KilnShaper.Core.Texts;
+using KilnShaper.Operations;
 using KilnShaper.Server;
 
 namespace KilnShaper.Props;
@@ -17,6 +18,14 @@ public sealed record PropActionResult(bool Ok, string Text, TextRef? Words = nul
 
     /// <summary>The result's text in <paramref name="language"/> (a player's).</summary>
     public string TextIn(string? language) => Words is { } words ? ShaperLocale.ResolveIn(language, words) : Text;
+
+    /// <summary>A refusal of <see cref="IPropWorld.MayChange"/> for the caller: an admin also reads what to do about the zone. A typed
+    /// command takes -p; the area tools' cards have the switch (<paramref name="hasSwitch"/>), the Props tool's has none.</summary>
+    public string TextFor(OperationContext ctx, bool hasSwitch = true) =>
+        !ctx.Grant.Admin || Words is not { Key: "props.refusals.area_protected" } ? TextIn(ctx.Language)
+        : ctx.Caller.FromCommand ? ShaperLocale.In(ctx.Language, "props.refusals.area_protected_admin_typed")
+        : hasSwitch ? ShaperLocale.In(ctx.Language, "props.refusals.area_protected_admin")
+        : ShaperLocale.In(ctx.Language, "props.refusals.area_protected_admin_zone");
 }
 
 public interface IPropCursorHost { bool Available { get; } IPropCursorSession Begin(); }

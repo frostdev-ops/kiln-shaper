@@ -115,7 +115,7 @@ public sealed class PipelineTests
         Add("fill", Fill);
         var r = Run(Ada, Req("fill"));
         Assert.Equal(RefusalCode.NoSelection, r.Code);
-        Assert.Contains("corners", r.Text);
+        Assert.Contains("click one corner", r.Text);
     }
 
     [Fact]

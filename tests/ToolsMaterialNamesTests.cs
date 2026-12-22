@@ -206,7 +206,7 @@ public sealed class ToolsMaterialNamesTests : IDisposable
         {
             var r = kiln.RunCommand(ada, line);
             Assert.True(r.Found, line);
-            Assert.Contains("Select an area first", r.Text);
+            Assert.Contains("Mark an area first", r.Text);
         }
     }
 
@@ -228,7 +228,7 @@ public sealed class ToolsMaterialNamesTests : IDisposable
         {
             var r = kiln.RunCommand(ada, line);
             Assert.True(r.Found, line);
-            Assert.Contains("Select an area first", r.Text);
+            Assert.Contains("Mark an area first", r.Text);
         }
     }
 

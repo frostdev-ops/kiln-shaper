@@ -530,7 +530,7 @@ public sealed class VoiceTests : IDisposable
         Assert.Equal(("Shaper mode on", "Shaper mode off"), (ShaperModeText.On, ShaperModeText.Off));
         Assert.Equal("Shaper mode · Mark area", ShaperModeText.Badge(null));
         Assert.Equal("Hold the Shaper Wand or the Shaper Brush to use Shaper mode. Type //wand to get a wand.", ShaperLocale.Get("toasts.mode_key_needs_wand"));
-        Assert.EndsWith("Hold it and press T for all tools.", ShaperLocale.Get("ops.wand.given"));
+        Assert.EndsWith("T opens all tools.", ShaperLocale.Get("ops.wand.given"));
     });
 
     // ---- the reminders ----

@@ -63,12 +63,12 @@ public sealed class BrushHelpTests
     }
 
     [Fact]
-    public async Task Overview_is_short_grouped_and_puts_select_first()
+    public async Task Overview_is_short_grouped_and_puts_marking_first()
     {
         var result = await Help();
         Assert.True(result.Ok, result.Text);
         Assert.InRange(Encoding.UTF8.GetByteCount(result.Text), 1, 900);
-        string[] groups = ["Select", "Fill and shape", "Brushes", "Clipboard", "Blueprints", "Props", "Zones", "History"];
+        string[] groups = ["Mark area", "Fill and shape", "Brushes", "Copy and paste", "Blueprints", "Props", "Zones", "History"];
         int previous = -1;
         foreach (string group in groups)
         {

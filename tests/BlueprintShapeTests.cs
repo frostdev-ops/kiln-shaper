@@ -157,7 +157,7 @@ public sealed class BlueprintShapeTests
         Assert.True(store.TrySet(clip, null));
         var saved = await f.Run("schem", "save", "large", "clipboard=yes");
         Assert.True(saved.Ok, saved.Text);
-        Assert.Contains("Site fit settings", saved.Text);
+        Assert.Contains("too large to keep its settings for Fit it to the ground", saved.Text);
         Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "large", out var bytes));
         Assert.False(SchematicSitePackage.IsPackage(bytes));
         Assert.Equal(cells.Length, ShareFiles.Validate(bytes).CellCount);

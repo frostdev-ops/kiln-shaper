@@ -312,7 +312,7 @@ public static class HandWords
     };
 
     /// <summary>A text that differs between languages and costs nothing to read: kept words are made again when it changes.</summary>
-    internal static string Language => ShaperLocale.Get("badge.select");
+    internal static string Language => ShaperLocale.Get("badge.mark_area");
 }
 
 /// <summary>Makes the <see cref="HandState"/>. Client tick.</summary>
@@ -352,10 +352,10 @@ internal sealed class HandReader(IShaperSession session)
         : counts && preview.IsAimedAt(a.Cell, a.Ray, session.Grid, a.InAir) ? HandAim.OnPreview
         : a.InAir ? HandAim.InAir : HandAim.Elsewhere;
 
-    /// <summary>Select. The badge names the shape the clicks mark, a plain box aside.</summary>
+    /// <summary>Mark area. The badge names the shape the clicks mark, a plain box aside.</summary>
     private static HandTool Nothing(AreaForm marks)
     {
-        string select = ShaperLocale.Get("badge.select");
+        string select = ShaperLocale.Get("badge.mark_area");
         return new(HandKind.Nothing, "", select) { Summary = marks is AreaForm.Box or AreaForm.Curve ? select : AreaGuide.Label(marks) };
     }
 

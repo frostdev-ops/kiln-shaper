@@ -374,7 +374,7 @@ public sealed class RingTextPicturesTests
         // the tool strip, as DrawToolStrip lays it out
         var b = l.Strip;
         svg.Box(b, SlateDark, Edge);
-        string settingsKey = "G · Tool settings", toolsKey = "Tab · Pick tools", settings = "Size 4 · Strength 60 % · Soft edge";
+        string settingsKey = "G · Tool card", toolsKey = "Tab · Pick tools", settings = "Size 4 · Strength 60 % · Soft edge";
         float legend = Math.Max(RingTextFont.Width(settingsKey, 15 * ts * hu), RingTextFont.Width(toolsKey, 12 * ts * hu)) + 14 * hu;
         float room = Math.Max(0, b.Right - legend - 16 * hu - (b.X + 40 * hu));
         svg.Text(b.X + 40 * hu, b.Y + 8 * g * hu, RingWords.Shorten(tool, 16 * ts * hu, room, M), 16 * ts * hu, Gold, "start");

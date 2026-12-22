@@ -55,7 +55,7 @@ public sealed class TabCardLayoutTests
         Assert.Null(m.StageReason("place", new(1, 2, 3)));
         Assert.NotNull(m.Stage("place", new(1, 2, 3)));
         s.Temporary = true;
-        Assert.Contains("Temporary", m.StageReason("place", new(1, 2, 3)));
+        Assert.Contains("Choose Kept in Settings", m.StageReason("place", new(1, 2, 3)));
         Assert.Null(m.StageReason("apply", new(1, 2, 3))); // changing an existing chest is still supported
     }
 

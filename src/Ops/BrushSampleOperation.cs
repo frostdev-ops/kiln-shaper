@@ -44,7 +44,7 @@ public sealed class BrushSampleOperation : ShaperOperation
     public override string Id => BrushSampleKeys.OperationId;
 
     /// <inheritdoc/>
-    public override string DisplayName => "Sample terrain";
+    public override string DisplayName => "Take material";
 
     /// <inheritdoc/>
     public override ShaperTabs Tab => ShaperTabs.Brush;

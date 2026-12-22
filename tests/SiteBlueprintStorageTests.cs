@@ -134,7 +134,7 @@ public sealed class SiteBlueprintStorageTests
         using var actions = new SharePanelActions(new PanelSessionTests.Session(), new(http, null, new MemoryShareOwnerKeys()), root, Path.Combine(root, "exports"), new Desktop());
         var entry = new SchematicLibraryEntry(path, "Hut", new(2, 1, 1), 2, 0, "", [], null, null, 1, DateTime.UtcNow);
         actions.Share(entry); actions.ConfirmShare(); await actions.Completion;
-        Assert.Contains("KS-7H2K-9M3P", actions.Status); Assert.Contains("site settings", actions.Status);
+        Assert.Contains("KS-7H2K-9M3P", actions.Status); Assert.Contains("leaves out its settings for Fit it to the ground", actions.Status);
         Assert.Equal(Plain(), shared);
 
         // Crucible's form takes ordinary blueprints too, so the file to pick is an ordinary copy next to the picture.

@@ -169,7 +169,7 @@ public sealed class PathOperationTests
         rig.Settings.EditPartCells = 32_768;
         rig.Settings.Builder.MaxSelectionCells = 1000;
         var refused = await rig.Run("path", RequestFlags.Preview, Road.ToString());
-        Assert.Equal((RefusalCode.TooLarge, "That path spans too much ground to look at in one piece. Make it shorter, or split it in parts."), (refused.Code, refused.Text));
+        Assert.Equal((RefusalCode.TooLarge, "That path covers too much ground at once. Make it shorter, or make it in parts."), (refused.Code, refused.Text));
         Assert.Empty(rig.World.Reads);
         Assert.Empty(rig.World.ReadIntos);
 

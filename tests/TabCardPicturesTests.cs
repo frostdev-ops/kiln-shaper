@@ -152,7 +152,7 @@ public sealed class TabCardPicturesTests
                     Buttons(["Refresh zones", "New zone"]);
                     if (before) { Heading("Zones in this world"); for (int i = 0; i < 8; i++) { Buttons(["Zone " + (i + 1), "Jump to"]); Note("No building · No gliding"); } }
                     else Note("Enter saves the preview; Esc drops it.");
-                    Heading("Create a zone"); Buttons(["Use current selection", "Follow aimed Flame Altar"]);
+                    Heading("Create a zone"); Buttons(["Use the marked area", "Follow aimed Flame Altar"]);
                     foreach (string rule in new[] { "No building or dismantling", "No ground changes", "No gliding", "No respawning here", "Visitors can interact, but can't take" }) Note("○  " + rule);
                     if (before) Buttons(["Preview new zone"]);
                 }
@@ -167,7 +167,7 @@ public sealed class TabCardPicturesTests
                 else if (!compact) { Heading("Pickaxe size and damage"); Note("Enter saves the preview; Esc drops it. Tool tuning has no undo."); }
                 Number("Size multiplier");
                 if (compact) Note("Enter saves the preview; Esc drops it. Tool tuning has no undo.");
-                Note("Server's active value: 1");
+                Note("What counts on this server now: 1");
                 if (before) Buttons(["Preview value"]);
                 break;
             case "settings":
@@ -175,7 +175,7 @@ public sealed class TabCardPicturesTests
                 float fullWidth = available;
                 if (before) available = (available - 20 * scale) / 2;
                 Heading("Preview"); Number("Preview detail");
-                Note(before ? "○ Keep showing the selection after leaving Shaper mode" : "○ Keep selection visible"); Note("○ Brush hologram");
+                Note(before ? "○ Keep showing the selection after leaving Shaper mode" : "○ Keep selection visible"); Note("○ Show what the brush will change");
                 if (!compact) Note("While you hold the Shaper Brush, a see-through shape shows what it would change: blue for ground it adds or repaints, red for ground it takes away.");
                 if (before) { float saveX = x; x += available + 20 * scale; y = card.Y + 52 * scale; Heading("Undo"); Note("The server keeps your newest 64 undo steps. They are lost at a restart."); Heading("Kept areas"); Buttons(["Refresh kept areas"]); Note("Your kept areas add extra Flame Altars to the world's list."); x = saveX; }
                 else { Heading("Tips"); Note("○ Show control reminders"); }

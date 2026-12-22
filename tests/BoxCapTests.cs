@@ -76,7 +76,7 @@ public sealed class BoxCapTests
         // The only size refusal left for a shape: a box whose cell count overflows (a malformed request).
         Assert.ThrowsAny<Exception>(() => CoreSelection.FromWire(Cylinder(new CellBox(0, 0, 0, 3_000_000, 3_000_000, 3_000_000))));
         Assert.Null(SelectionFactory.TryCreate(Sphere(new CellBox(0, 0, 0, 3_000_000, 3_000_000, 3_000_000)), out var why));
-        Assert.Equal("That selection doesn't fit together.", why);
+        Assert.Equal("The marked area is damaged. Mark it again.", why);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class BoxCapTests
         Assert.Equal(RefusalCode.TooLarge, (await Send(Builder, "sel", Outline(new CellBox(0, 0, 0, 100, 1, 100), (0, 0), (99, 0), (99, 99), (0, 99)))).Code);
         var r = await Send(Builder, "set", Sphere(new CellBox(0, 0, 0, 30, 30, 30)), "9");
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Equal("That sphere spans far more than you can change at once (2,000 cells). Make it smaller.", r.Text);
+        Assert.Equal("That ball or oval spans far more than you can change at once (2,000 cells). Make it smaller.", r.Text);
         Assert.Null(f.Pipe.StateOf(Builder).Selection);
 
         // Up to 4 × the limit is held (with the usual "more than you can change" note), as a curve is.

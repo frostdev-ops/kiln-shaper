@@ -82,7 +82,7 @@ public sealed partial class ShaperPanel
     /// <summary>The back key's cap for the sample toast ("Esc"), or null when it is unbound.</summary>
     private string? BackKeyLabel() => Shortcuts["back"].IsNone ? null : Shortcuts.Label("back", "Esc");
 
-    /// <summary>What a sample is about to leave (null: nothing it can go back to): the panel's own tool, an area tool, Select,
+    /// <summary>What a sample is about to leave (null: nothing it can go back to): the panel's own tool, an area tool, Mark area,
     /// a typed //brush, or a feature's tool that can come back (<see cref="IShaperTool.ComeBack"/>).</summary>
     private SampleReturn? BeforeSample(bool isExternalBrush)
     {
@@ -91,7 +91,7 @@ public sealed partial class ShaperPanel
         var current = VariantOf(job);
         bool external = isExternalBrush && armedTool is BrushDabTool;
         if (armedTool is not null && !external && (current is null || KindOf(current) is not (JobKind.Aimed or JobKind.Brush))) return null;
-        string name = armedTool?.Name ?? (current is { } v && KindOf(v) == JobKind.Area ? AreaToolLabel(v) : ShaperLocale.Get("badge.select"));
+        string name = armedTool?.Name ?? (current is { } v && KindOf(v) == JobKind.Area ? AreaToolLabel(v) : ShaperLocale.Get("badge.mark_area"));
         PanelDraft? draft = external && armedTool is BrushDabTool ext
             ? new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(ext.Settings), includeProtected)
             : null;

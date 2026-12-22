@@ -110,7 +110,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>What the player holds since the last tick in Shaper mode; null before the first. Any thread.</summary>
     internal HandState? Hand => hand;
     // panel-fix: Shaper mode's badge and hints, and Esc
-    private volatile string badgeTool = ShaperLocale.Get("badge.select"), modeKeyText = "T", modeLeaveText = "T";
+    private volatile string badgeTool = ShaperLocale.Get("badge.mark_area"), modeKeyText = "T", modeLeaveText = "T";
     private KeyChord? modeKeyNamed; // the mode key those two name
     private ModIcon? modIcon;
     private bool escapeOwned, enterOwned;

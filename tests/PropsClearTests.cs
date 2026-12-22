@@ -253,7 +253,7 @@ public sealed class PropsClearTests
         {
             var refused = await f.Run(op, op == "set" ? new[] { "air" } : Array.Empty<string>());
             Assert.Equal(RefusalCode.TooLarge, refused.Code);
-            Assert.Equal("This would change 7 objects; your limit is 6 per edit. Add props=no to leave objects alone.", refused.Text);
+            Assert.Equal("That's 7 objects. You can change up to 6 at once. Mark a smaller area. props=no leaves objects alone.", refused.Text);
         }
         Assert.Empty(props.Removed);
         f.World.AssertUntouched();
@@ -802,7 +802,7 @@ public sealed class PropsClearTests
         props.DenyChanges = true;
         var result = await f.Run("set", "air");
         Assert.False(result.Ok);
-        Assert.Contains("zone", result.Text);
+        Assert.Contains("add -p to the command", result.Text);
         f.World.AssertUntouched();
         Assert.Empty(props.Removed);
     }
@@ -915,7 +915,7 @@ public sealed class PropsClearTests
         props.ItemsIn[new(35)] = 2;
         var result = await f.Run("cut", "preview.token=" + preview.Data!.GetString("preview.token"));
         Assert.False(result.Ok, result.Text);
-        Assert.Contains("A container changed since the preview", result.Text);
+        Assert.Contains("The items in a container changed since the preview", result.Text);
         Assert.Empty(props.Removed);
         f.World.AssertUntouched();
     }
@@ -1053,7 +1053,7 @@ public sealed class PropsClearTests
         f.Props.IdentityStates[new(33)] = (int)PropIdentityState.NetworkHold;
         var result = await RunTool(f, id, new ShaperArgs().Set("dx", 1), TabSelection);
         Assert.True(result.Ok, result.Text);
-        Assert.Contains("1 object with special settings stayed where it is; clear its settings to include it.", result.Text);
+        Assert.Contains("1 object with special settings stayed where it is. Remove its settings to include it.", result.Text);
         Assert.DoesNotContain(new EntityId(33), f.Props.Removed);
         Assert.Equal(3, f.Props.Removed.Count);
         // One aimed object with special settings gets the exact reason instead of a count.
@@ -1069,7 +1069,7 @@ public sealed class PropsClearTests
         f.Props.IdentityStates[new(31)] = (int)PropIdentityState.LootChest;
         var single = await RunTool(f, "prop-delete", new ShaperArgs().Set("entity", 31));
         Assert.False(single.Ok);
-        Assert.Equal("This is a set-up loot chest. Clear its loot settings first (World tools > Loot chests > Saved chests), then remove it.", single.Text);
+        Assert.Equal("This is a set-up loot chest. Remove its loot settings first (World tools > Loot chests > Saved chests), then the chest.", single.Text);
         Assert.Empty(f.Props.Removed);
     }
 
