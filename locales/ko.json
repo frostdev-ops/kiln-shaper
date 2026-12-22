@@ -1633,6 +1633,7 @@
       "confirm_undo_off": "이 서버는 실행 취소가 꺼져 있습니다. 진행하려면: {0}",
       "ground_refused": "월드가 땅 변경의 일부를 거부했습니다.",
       "couldnt_finish": "변경을 끝낼 수 없었습니다.",
+      "took_none": "게임이 지금은 이곳에 물을 받지 않았습니다. 다시 시도하세요.",
       "canceled": "멈췄습니다.",
       "terrain_back": "땅을 원래대로 되돌렸습니다.",
       "terrain_not_back": "땅의 일부를 되돌리지 못했습니다.",

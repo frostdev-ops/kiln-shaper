@@ -297,32 +297,80 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     internal readonly record struct Pass(double Added, double Removed, int Done, string Why, bool Canceled);
 
     /// <summary>Pours across each horizontal slab, lowest first, using the drain's cost-matched tick budget. Spans may
-    /// have gaps (replace water); cutting them never includes those gaps. Counts are distinct columns, not slab visits.</summary>
-    internal static async Task<Pass> Pour(OperationContext ctx, IShaperWaterEdit edit, DrainPlan plan, int columns, string label)
+    /// have gaps (replace water); cutting them never includes those gaps. Counts are distinct columns, not slab visits.
+    /// <para><paramref name="justCut"/> (the water to read back): every cell of the plan was solid a moment ago. The game's
+    /// water can take such a cell for solid for a few ticks more and answer a pour with nothing (lab, 12-22: 3 of 5 pours
+    /// right after the cut left an empty hole). A slab's columns that are short are poured again in the ticks that follow.</para></summary>
+    internal static async Task<Pass> Pour(OperationContext ctx, IShaperWaterEdit edit, DrainPlan plan, int columns, string label, IShaperWater? justCut = null)
     {
         double added = 0, removed = 0;
-        int calls = 0;
+        int calls = 0, patience = SettleTicks;
         long work = await WaterSpans.Over(ctx, plan.Spans, () => plan.Work()), worked = 0;
         var touched = new HashSet<(int X, int Z)>(columns); // its memory now: if it runs out, nothing is changed yet
+        var dry = new List<(CellBox Box, double Missing)>(); // just cut, and short of water: this slab's
+        int slab = 0;
         foreach (var (box, tickAfter) in plan.Steps())
         {
+            bool above = false;
+            while (slab < plan.Slabs.Count - 1 && box.Y >= plan.Slabs[slab].Hi) { slab++; above = true; }
+            if (above && await Again() is { } refused) return refused;
             if (ctx.Cancel.IsCancellationRequested) return new(added, removed, touched.Count, "", true);
             if (calls++ % ProgressEvery == 0)
                 ctx.Progress(ShaperJobState.Running, work == 0 ? 0 : (long)(columns * (double)worked / work), columns, label);
             int n = box.SizeX * box.SizeZ;
             // A short, loaded slab is cheap to read. Unknown/unloaded: let Kiln load and check it as usual.
-            bool solid = false;
-            try { solid = ctx.World.Read(box).All(v => !v.IsAir || v.IsBuilding); }
-            catch (Exception e) when (e is BuildException or KilnUnavailableException or ArgumentException or NotSupportedException) { }
-            var r = solid ? new WaterCall(true, "", 0, 0, n, 0) : await edit.Fill(box);
+            var r = Solid(ctx, box) ? new WaterCall(true, "", 0, 0, n, 0) : await edit.Fill(box);
             added += r.Added;
             removed += r.Removed;
+            if (justCut is not null && r.Ok && box.Count - r.Added >= Short) dry.Add((box, box.Count - r.Added));
             Touch(touched, box, r.Ok ? n : Math.Clamp(r.Columns, 0, n));
             if (!r.Ok) return new(added, removed, touched.Count, string.IsNullOrWhiteSpace(r.Reason) ? "the game refused" : r.Reason, false);
             worked += n;
             if (tickAfter) await ctx.NextTick();
         }
+        if (await Again() is { } last) return last;
         return new(added, removed, columns, "", ctx.Cancel.IsCancellationRequested);
+
+        // Pours the slab's dry columns again, all of them each tick (at the plan's pace), until they have their water.
+        // Before the slab above: its water would run down into them. Not null: the game refused.
+        async Task<Pass?> Again()
+        {
+            while (dry.Count > 0 && patience > 0 && !ctx.Cancel.IsCancellationRequested)
+            {
+                await ctx.NextTick();
+                double got = 0;
+                int kept = 0, slice = 0;
+                for (int i = 0; i < dry.Count; i++)
+                {
+                    if (slice++ == plan.Pace) { slice = 1; await ctx.NextTick(); }
+                    if (ctx.Cancel.IsCancellationRequested) return null;
+                    var (box, missing) = dry[i];
+                    // Full by now (water beside it flowed in), or somebody built there.
+                    if (justCut!.WaterIn(box) is { } there && there > box.Count - Short || Solid(ctx, box)) continue;
+                    var r = await edit.Fill(box);
+                    added += r.Added;
+                    got += r.Added;
+                    if (!r.Ok) return new(added, removed, touched.Count, string.IsNullOrWhiteSpace(r.Reason) ? "the game refused" : r.Reason, false);
+                    if (missing - r.Added >= Short) dry[kept++] = (box, missing - r.Added);
+                }
+                dry.RemoveRange(kept, dry.Count - kept);
+                patience = got >= Short ? SettleTicks : patience - 1;
+            }
+            dry.Clear();
+            return null;
+        }
+    }
+
+    /// <summary>How many ticks in a row a pour into cells just cut goes on trying without getting any water in.</summary>
+    internal const int SettleTicks = 32;
+
+    /// <summary>Cells of water a column may be short of before it is poured again (the game counts in 1/256 of a cell).</summary>
+    private const double Short = 0.5;
+
+    private static bool Solid(OperationContext ctx, CellBox box)
+    {
+        try { return ctx.World.Read(box).All(v => !v.IsAir || v.IsBuilding); }
+        catch (Exception e) when (e is BuildException or KilnUnavailableException or ArgumentException or NotSupportedException) { return false; }
     }
 
     /// <summary>drain-order: drains slab by slab, highest first: every column of a slab, then the next slab down. Done is

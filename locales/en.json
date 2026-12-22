@@ -1972,6 +1972,7 @@
       "confirm_undo_off": "Undo is off on this server. To do it: {0}",
       "ground_refused": "The world refused part of the ground change.",
       "couldnt_finish": "The change couldn't finish.",
+      "took_none": "The game took no water here just now. Try again.",
       "canceled": "Stopped.",
       "terrain_back": "The ground is back as it was.",
       "terrain_not_back": "Some of the ground couldn't be put back.",
