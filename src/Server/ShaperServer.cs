@@ -136,7 +136,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         state.Protocol = hello.Protocol;
         state.Brushes = Math.Clamp(hello.Brushes, 1, Tools.ShaperBrushItem.Count);
         state.CopySizeSaid = null;
-        Tools.WandHeldServer.Resync(net.Player, hello.ReadsHand);
+        Tools.WandHeldServer.Resync(net.Player, hello.ReadsHand, state.Brushes);
         net.Reply(Welcome(net.Player, hello.Protocol));
     }
 
@@ -213,7 +213,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         state.Protocol = hello.Protocol;
         state.Brushes = Math.Clamp(hello.Brushes, 1, Tools.ShaperBrushItem.Count);
         state.CopySizeSaid = null;
-        Tools.WandHeldServer.Resync(player, hello.ReadsHand);
+        Tools.WandHeldServer.Resync(player, hello.ReadsHand, state.Brushes);
         SendTo(player, Welcome(player, hello.Protocol));
     }
 

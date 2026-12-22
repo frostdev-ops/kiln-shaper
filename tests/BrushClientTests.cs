@@ -206,6 +206,9 @@ public sealed class BrushClientTests
         Assert.True(panel.Choose("ground", "ground.smooth"));
         int shown = can == ServerCan.None ? 0 : inHand;
         Assert.Equal(label, panel.BrushItemButton(shown).Label);
+        var brief = panel.BrushItemButton(shown, brief: true);
+        Assert.Equal(shown == 0 ? label : "Set up this brush", brief.Label);
+        if (shown == 2) Assert.StartsWith("This is Shaper Brush 2.", brief.Hint);
         panel.GiveBrushItem();
         panel.Tick();
         var setUp = Assert.Single(session.Sent, s => s.Op == "brush");
@@ -224,6 +227,8 @@ public sealed class BrushClientTests
         var armed = Assert.IsType<Ops.BrushDabTool>(panel.ArmedTool); // as after any typed //brush
         Assert.Equal("dig", armed.Settings["kind"]);
         Assert.False(armed.Settings.ContainsKey(Ops.BrushPreset.NumberKey));
+        runtime.TryCommand("brush", args.Set(Ops.BrushPreset.NumberKey, 9)); // one this version doesn't have: no brush changes
+        Assert.Equal([3], session.BrushNumbers);
     }
 
     [Fact]

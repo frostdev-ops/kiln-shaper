@@ -136,17 +136,26 @@ public sealed partial class ShaperPanel
     /// or a server that keeps only one brush.</summary>
     private int BrushOnButton => (session.ServerCan & ServerCan.NumberedBrushes) != 0 ? session.BrushInHand : 0;
 
-    private (int Number, int Words, string Label, string Hint) brushButton = (-1, -1, "", "");
+    // Kept apart: a card short of room looks at both each frame.
+    private (int Number, int Words, string Label, string Hint) brushButton = (-1, -1, "", ""), brushButtonShort = (-1, -1, "", "");
 
-    /// <summary>The card's button for the item, and what it does, with <paramref name="inHand"/> in the player's hand.</summary>
-    internal (string Label, string Hint) BrushItemButton(int inHand)
+    /// <summary>The card's button for the item, and what it does, with <paramref name="inHand"/> in the player's hand.
+    /// <paramref name="brief"/>: where the brush's name has no room (<see cref="BrushButtonIsBrief"/>); the hint then names it.</summary>
+    internal (string Label, string Hint) BrushItemButton(int inHand, bool brief = false)
     {
-        if (brushButton.Number != inHand || brushButton.Words != footerWords)
-            brushButton = inHand > 0
-                ? (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_set_up", Tools.ShaperBrushItem.Name(inHand)), ShaperLocale.Get("panel.ground.brush_set_up_hint"))
-                : (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_item"), ShaperLocale.Get("panel.ground.brush_item_hint"));
-        return (brushButton.Label, brushButton.Hint);
+        brief &= inHand > 0;
+        ref var kept = ref brief ? ref brushButtonShort : ref brushButton;
+        if (kept.Number != inHand || kept.Words != footerWords)
+            kept = inHand <= 0 ? (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_item"), ShaperLocale.Get("panel.ground.brush_item_hint"))
+                : brief ? (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_set_up_short"), ShaperLocale.Get("panel.ground.brush_set_up_short_hint", Tools.ShaperBrushItem.Name(inHand)))
+                : (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_set_up", Tools.ShaperBrushItem.Name(inHand)), ShaperLocale.Get("panel.ground.brush_set_up_hint"));
+        return (kept.Label, kept.Hint);
     }
+
+    /// <summary>Whether the button's whole <paramref name="label"/> leaves too little of the row for More options and what stands
+    /// after it (<paramref name="beside"/>: how many options are on; 0: none), all in UI units.</summary>
+    internal static bool BrushButtonIsBrief(float label, float more, float beside, float width) =>
+        label + more + 2 * CardBody.ButtonPad + CardBody.Gap + (beside > 0 ? 2 * CardBody.Gap + beside : 0) > width;
 
     /// <summary>The Shaper Brush item, set up as the brush on the card: the one in the hand, else a new one (the server says so
     /// when one in the bag is already set up like this). Only when the player asks for it; the server's answer says what

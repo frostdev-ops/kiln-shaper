@@ -587,6 +587,38 @@ public sealed class CardFooterTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ko")]
+    public void Every_answer_of_the_brush_s_button_and_its_hints_show_whole(string lang)
+    {
+        string name = Tools.ShaperBrushItem.NameIn(lang, 8);
+        // the longest a card can set: Swap material, a mix, what it changes, and every mask
+        var longest = new Ops.BrushPreset("replace", 12, .45, "linear", Pattern: "9:2,12:1", From: "5", Mask: "surface,solid,air,ground");
+        string set = ShaperLocale.In(lang, "ops.brush.set", name, longest.Describe(lang, m => lang == "ko" ? "거친 돌" + m : "Rough Stone " + m));
+        string[] answers =
+        [
+            set + " " + ShaperLocale.In(lang, "ops.brush.item_given_hold", name),
+            set + " " + ShaperLocale.In(lang, "ops.brush.hold_to_shape", name),
+            set + " " + ShaperLocale.In(lang, "ops.brush.bag_full", name),
+            ShaperLocale.In(lang, "ops.brush.all_in_bag"), ShaperLocale.In(lang, "ops.brush.already_set_up", name),
+            ShaperLocale.In(lang, "ops.brush.still_on_its_way"),
+            ShaperLocale.In(lang, "panel.ground.brush_item_hint"), ShaperLocale.In(lang, "panel.ground.brush_set_up_hint"),
+            ShaperLocale.In(lang, "panel.ground.brush_set_up_short_hint", name),
+        ];
+        var over = new List<string>();
+        foreach (float ts in new[] { 1f, 1.2f, 1.4f })
+            foreach (string text in answers)
+            {
+                Assert.DoesNotContain("{", text);
+                float area = CardAreaUnits(true, ts), room = PanelLayout.FooterRoom(area, 8, 1);
+                var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, ts, text, esc: "Close · Esc##footer.esc", room: room), new Font());
+                var rooms = PanelLayout.CardRooms(area, l, 8, 1, false);
+                if (!l.FitsIn(rooms.Footer)) over.Add($"{ts}: {l.Lines} lines, {rooms.Footer} of {l.Height}: {text}");
+            }
+        Assert.True(over.Count == 0, lang + ":\n" + string.Join("\n", over));
+    }
+
     [Fact]
     public void A_footer_that_cannot_get_all_it_asks_scrolls_rather_than_cutting_its_words()
     {

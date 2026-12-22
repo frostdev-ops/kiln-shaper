@@ -329,6 +329,35 @@ public sealed class BrushItemTests : IDisposable
     }
 
     [Fact]
+    public void With_every_number_in_the_bag_the_card_still_names_the_one_set_up_like_it()
+    {
+        KnowsAll(Ada);
+        bag.UnionWith(Enumerable.Range(1, ShaperBrushItem.Count));
+        (string, string)[] dig = [("kind", "dig"), ("radius", "2"), ("strength", "1"), ("falloff", "none")];
+        var no = Card(Ada, BrushPreset.New, dig);
+        Assert.False(no.Ok);
+        Assert.Contains("Hold the one you want to change", no.Text);
+        Assert.True(Card(Ada, "5", dig).Ok);
+        Assert.Equal("Your Shaper Brush 5 is already set up like this.", Card(Ada, BrushPreset.New, dig).Text);
+        Assert.Empty(given);
+    }
+
+    [Fact]
+    public void A_game_that_knows_one_brush_is_not_told_of_another_in_its_hand()
+    {
+        // it would dab with its only setup
+        Assert.Equal(ShaperHeld.None, WandHeldServer.HeldOf(IdOf(2), 1, out int number));
+        Assert.Equal(0, number);
+        Assert.Equal(ShaperHeld.Brush, WandHeldServer.HeldOf(IdOf(1), 1, out number));
+        Assert.Equal(1, number);
+        Assert.Equal(ShaperHeld.Brush, WandHeldServer.HeldOf(IdOf(2), ShaperBrushItem.Count, out number));
+        Assert.Equal(2, number);
+        // and a number from a newer server is no brush here, never number 1
+        var newer = new WandHeldNotice(false, true, ShaperBrushItem.Count + 1);
+        Assert.Equal((ShaperHeld.None, 0), (newer.Item, newer.BrushNumber));
+    }
+
+    [Fact]
     public void The_card_sets_the_number_it_names_and_leaves_the_others()
     {
         KnowsAll(Ada);
@@ -354,7 +383,7 @@ public sealed class BrushItemTests : IDisposable
         var asked = Card(Ada, number, ("kind", "dig"));
         Assert.False(asked.Ok);
         Assert.Equal($"There's no Shaper Brush {number}.", asked.Text);
-        Assert.False(Brush(Ada, "new", "add").Ok); // number 1 is in the bag
+        Assert.Equal("Update Kiln Shaper in your game to get more than one Shaper Brush.", Brush(Ada, "new", "add").Text);
         Assert.Empty(given);
     }
 

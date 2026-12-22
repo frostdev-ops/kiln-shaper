@@ -60,18 +60,39 @@ public sealed class CardBodyTests
 
     [Theory]
     [InlineData("en", 1f)]
+    [InlineData("en", 1.2f)]
+    [InlineData("en", 1.4f)]
+    [InlineData("ko", 1f)]
+    [InlineData("ko", 1.2f)]
+    [InlineData("ko", 1.4f)]
+    public void The_brush_s_set_up_button_leaves_room_for_More_options_and_how_many_are_on(string language, float text)
+    {
+        string more = ShaperLocale.In(language, "panel.options.more");
+        for (int n = 1; n <= KilnShaper.Tools.ShaperBrushItem.Count; n++)
+            foreach (int on in new[] { 0, 6 })
+            {
+                string set = ShaperLocale.In(language, "panel.ground.brush_set_up", KilnShaper.Tools.ShaperBrushItem.NameIn(language, n));
+                float count = on == 0 ? 0 : Wide(ShaperLocale.In(language, "panel.options.on_count", on), CardBody.Text * text);
+                bool brief = ShaperPanel.BrushButtonIsBrief(Wide(set, CardBody.ButtonText * text), Wide(more, CardBody.ButtonText * text), count, Room);
+                if (text == 1) Assert.False(brief, set); // the brush's name shows at the usual text size
+                if (brief) set = ShaperLocale.In(language, "panel.ground.brush_set_up_short");
+                var row = Buttons(null, text, set, more);
+                Assert.Equal((1, 1f), (row.Lines, row.Words)); // one row, the words at their full size
+                float end = row.X[^1] + row.Width[^1] + (on == 0 ? 0 : 2 * CardBody.Gap + count);
+                Assert.True(end <= Room + .01f, $"{language} {text} {set}, {on} on: ends at {end} of {Room}");
+            }
+    }
+
+    [Theory]
+    [InlineData("en", 1f)]
     [InlineData("en", 1.4f)]
     [InlineData("ko", 1f)]
     [InlineData("ko", 1.4f)]
-    public void The_brush_s_item_button_stands_beside_More_options(string language, float text)
+    public void The_button_that_gets_a_brush_stands_beside_More_options(string language, float text)
     {
-        string set = ShaperLocale.In(language, "panel.ground.brush_set_up", KilnShaper.Tools.ShaperBrushItem.NameIn(language, 8));
-        foreach (string item in new[] { set, ShaperLocale.In(language, "panel.ground.brush_item") })
-        {
-            var row = Buttons(null, text, item, ShaperLocale.In(language, "panel.options.more"));
-            Assert.Equal(1, row.Lines);
-            Assert.True(row.X[^1] + row.Width[^1] <= Room + .01f, item);
-        }
+        var row = Buttons(null, text, ShaperLocale.In(language, "panel.ground.brush_item"), ShaperLocale.In(language, "panel.options.more"));
+        Assert.Equal(1, row.Lines);
+        Assert.True(row.X[^1] + row.Width[^1] <= Room + .01f);
     }
 
     [Fact]

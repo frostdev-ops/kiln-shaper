@@ -153,9 +153,9 @@ public sealed record WandHeldNotice(bool Held, bool Brush = false, int Number = 
         held == ShaperHeld.Brush ? Math.Max(1, number) : 0);
 
     /// <summary>What it says is held.</summary>
-    public ShaperHeld Item => Held ? ShaperHeld.Wand : Brush ? ShaperHeld.Brush : ShaperHeld.None;
+    public ShaperHeld Item => Held ? ShaperHeld.Wand : Brush && Number <= ShaperBrushItem.Count ? ShaperHeld.Brush : ShaperHeld.None;
 
-    /// <summary>The number of the brush it says is held; 0: no brush.</summary>
+    /// <summary>The number of the brush it says is held; 0: no brush, or one this version doesn't know.</summary>
     public int BrushNumber => Item == ShaperHeld.Brush ? Math.Max(1, Number) : 0;
 
     /// <inheritdoc/>
@@ -297,13 +297,15 @@ public sealed class WandHeldServer : IShaperServerFeature
     /// <summary>Ticks between reads.</summary>
     public const int PollTicks = 6;
 
-    private static event Action<EntityId, bool>? ResyncRequested;
+    private static event Action<EntityId, bool, int>? ResyncRequested;
     /// <summary>A client said hello in its new world session: send its current held state again, or (s6-adopt) stop polling a
-    /// player whose client reads its own hand (<paramref name="readsHand"/>).</summary>
-    internal static void Resync(EntityId player, bool readsHand = false) => ResyncRequested?.Invoke(player, readsHand);
+    /// player whose client reads its own hand (<paramref name="readsHand"/>). <paramref name="brushes"/>: how many numbered
+    /// brushes it knows; a higher number in its hand is told as none.</summary>
+    internal static void Resync(EntityId player, bool readsHand = false, int brushes = 1) => ResyncRequested?.Invoke(player, readsHand, brushes);
     private readonly ModContext context;
     private readonly WandHeldTracker tracker = new();
     private readonly HandReaders readers = new();
+    private readonly Dictionary<EntityId, int> known = []; // how many brushes a player's game knows (its hello; else 1)
     private readonly List<(EntityId, ShaperHeld, int)> now = [];
     private int countdown;
     private bool off;
@@ -316,13 +318,14 @@ public sealed class WandHeldServer : IShaperServerFeature
         WandHeldChannel.Acquire();
         context.Tick.Pre += OnTick;
         ResyncRequested += OnResync;
-        left = Events.On<PlayerLeftEvent>(e => { tracker.Forget(e.Player.Entity); readers.Forget(e.Player.Entity); });
-        stopping = Events.On<ServerStoppingEvent>(_ => { tracker.Clear(); readers.Clear(); });
+        left = Events.On<PlayerLeftEvent>(e => { tracker.Forget(e.Player.Entity); readers.Forget(e.Player.Entity); known.Remove(e.Player.Entity); });
+        stopping = Events.On<ServerStoppingEvent>(_ => { tracker.Clear(); readers.Clear(); known.Clear(); });
     }
 
-    private void OnResync(EntityId player, bool readsHand)
+    private void OnResync(EntityId player, bool readsHand, int brushes)
     {
         readers.Said(player, readsHand);
+        known[player] = brushes;
         tracker.Forget(player);
         countdown = 0;
     }
@@ -336,7 +339,7 @@ public sealed class WandHeldServer : IShaperServerFeature
         try
         {
             foreach (var p in Players.All)
-                if (readers.Polled(p.Entity)) now.Add((p.Entity, HeldOf(Items.Held(p.Entity).Item, out int brush), brush));
+                if (readers.Polled(p.Entity)) now.Add((p.Entity, HeldOf(Items.Held(p.Entity).Item, known.GetValueOrDefault(p.Entity, 1), out int brush), brush));
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
@@ -348,14 +351,16 @@ public sealed class WandHeldServer : IShaperServerFeature
     }
 
     /// <summary>Which of Shaper's items <paramref name="item"/> is.</summary>
-    public static ShaperHeld HeldOf(ItemId item) => HeldOf(item, out _);
+    public static ShaperHeld HeldOf(ItemId item) => HeldOf(item, ShaperBrushItem.Count, out _);
 
-    /// <summary><see cref="HeldOf(ItemId)"/>, and the brush's number (0: not a brush).</summary>
-    public static ShaperHeld HeldOf(ItemId item, out int brush)
+    /// <summary><see cref="HeldOf(ItemId)"/> for a game that knows <paramref name="known"/> brushes, and the brush's number
+    /// (0: not a brush, or one that game would take for its only one).</summary>
+    public static ShaperHeld HeldOf(ItemId item, int known, out int brush)
     {
         brush = 0;
         if (ShaperWandItem.Is(item)) return ShaperHeld.Wand;
         brush = ShaperBrushItem.NumberOf(item);
+        if (brush > known) brush = 0;
         return brush > 0 ? ShaperHeld.Brush : ShaperHeld.None;
     }
 

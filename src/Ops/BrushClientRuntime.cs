@@ -21,9 +21,11 @@ public sealed class BrushClientRuntime : IShaperClientFeature
     {
         if (disposed || op != "brush" || !session.Connected || !session.Grant.CanUse || !args.Has(ShaperToolIds.Kind)) return false;
         bool used = false;
-        if (BrushPreset.Read(args.Items) is { } preset && session is Tools.IShaperBrushHost host)
+        // No number: number 1 (also from a server that keeps only one). A number this version doesn't have changes no brush.
+        int number = !args.Has(BrushPreset.NumberKey) ? 1
+            : args.TryGetLong(BrushPreset.NumberKey, out long n) && n is >= 1 and <= Tools.ShaperBrushItem.Count ? (int)n : 0;
+        if (number > 0 && BrushPreset.Read(args.Items) is { } preset && session is Tools.IShaperBrushHost host)
         {
-            int number = args.TryGetLong(BrushPreset.NumberKey, out long n) && n is >= 1 and <= Tools.ShaperBrushItem.Count ? (int)n : 1;
             host.UseBrush(number, preset);
             used = true;
         }

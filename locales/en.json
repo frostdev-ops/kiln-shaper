@@ -539,6 +539,9 @@
       // {0} the brush in the hand (ops.items.shaper_brush.*)
       "brush_set_up": "Set up {0} like this",
       "brush_set_up_hint": "Hold the Shaper Wand instead to get another brush.",
+      // the same button and its hint where the brush's name has no room (big text)
+      "brush_set_up_short": "Set up this brush",
+      "brush_set_up_short_hint": "This is {0}. Hold the Shaper Wand instead to get another brush.",
       "edge": {
         "none": "Firm",
         "linear": "Fading",
@@ -2055,6 +2058,8 @@
       // {0} the number asked for
       "no_such_number": "There's no Shaper Brush {0}.",
       "all_in_bag": "You're carrying every Shaper Brush already. Hold the one you want to change.",
+      // to a player whose game has an older Kiln Shaper than the server
+      "game_knows_one": "Update Kiln Shaper in your game to get more than one Shaper Brush.",
       "already_set_up": "Your {0} is already set up like this.",
       "outside_world": "That brush spot is outside the world's cell range.",
       // ray=x,y,z,dx,dy,dz is typed as is

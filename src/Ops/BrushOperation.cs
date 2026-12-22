@@ -118,8 +118,9 @@ public sealed class BrushOperation : ShaperOperation
         if (!BrushPreset.TryTyped(ctx.Args, out var typed, out string? error, ctx.Language)) return OperationOutcome.Refused(RefusalCode.BadArguments, error!);
         string set = ctx.Args.Get(BrushPreset.SetKey) ?? "";
         bool sync = set == BrushPreset.Sync, panel = set.Length > 0 && !sync && !ctx.Caller.FromCommand;
-        if (PickNumber(ctx, typed.Get(BrushPreset.NumberKey), sync, out bool isNew, out var refused) is not { } number) return refused!;
-        var current = isNew ? BrushPreset.Default : PresetOf(ctx.State, number);
+        int? picked = PickNumber(ctx, typed.Get(BrushPreset.NumberKey), sync, out bool isNew, out var refused);
+        if (picked is null && !(isNew && panel)) return refused!;
+        var current = isNew ? BrushPreset.Default : PresetOf(ctx.State, picked!.Value);
         var merged = current.Merge(typed);
         var check = new OperationContext(ctx.Caller, ctx.Request with { Args = merged }, ctx.State, ctx.World, ctx.Grant, null,
             null, null, ctx.Cancel, ctx.Services, ctx.NextTick);
@@ -140,6 +141,7 @@ public sealed class BrushOperation : ShaperOperation
         // The card's new brush, when one in the bag is exactly this already: a second would be no use.
         if (isNew && panel && Twin(ctx, preset) is { } twin)
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.brush.already_set_up", Tools.ShaperBrushItem.NameIn(ctx.Language, twin)));
+        if (picked is not { } number) return refused!; // every number is in the bag, and none is set up like this
         ctx.State.Extra[BrushPreset.StateKeyOf(number)] = preset;
         if (sync) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.brush.kept"));
         bool typedAny = typed.Items.Any(p => p.Key != BrushPreset.NumberKey) || panel;
@@ -182,7 +184,7 @@ public sealed class BrushOperation : ShaperOperation
 
     /// <summary>Which brush a set-up is for, never a number the player's game doesn't know. In order: the number asked for
     /// (<see cref="BrushPreset.NumberKey"/>: the game's own copy, the card); for the game's copy without one, number 1;
-    /// <c>new</c>: the lowest the bag doesn't hold; else the brush in the hand, else the lowest in the bag, else number 1.
+    /// <c>new</c> (<paramref name="isNew"/>): the lowest the bag doesn't hold; else the brush in the hand, else the lowest in the bag, else number 1.
     /// Null with the <paramref name="refusal"/> to answer.</summary>
     private static int? PickNumber(OperationContext ctx, string? asked, bool sync, out bool isNew, out OperationOutcome? refusal)
     {
@@ -204,7 +206,8 @@ public sealed class BrushOperation : ShaperOperation
             isNew = true;
             for (int n = 1; n <= known; n++)
                 if (!Tools.ShaperBrushItem.Of(n).InBag(player)) return n;
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.all_in_bag"));
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, known > 1 ? ShaperLocale.In(ctx.Language, "ops.brush.all_in_bag")
+                : ShaperLocale.In(ctx.Language, "ops.brush.game_knows_one"));
             return null;
         }
         if (Tools.ShaperBrushItem.Id is null) return 1;

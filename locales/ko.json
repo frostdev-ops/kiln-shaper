@@ -455,6 +455,8 @@
       "brush_item_hint": "이 설정의 셰이퍼 브러시를 가방에 넣습니다. 셰이퍼 모드 밖에서도 쓸 수 있습니다.",
       "brush_set_up": "이 설정을 {0}에 적용",
       "brush_set_up_hint": "다른 브러시를 받으려면 셰이퍼 지팡이를 드세요.",
+      "brush_set_up_short": "이 브러시에 적용",
+      "brush_set_up_short_hint": "지금 든 브러시: {0}. 다른 브러시를 받으려면 셰이퍼 지팡이를 드세요.",
       "edge": {
         "none": "단단하게",
         "linear": "흐려지게",
@@ -1699,6 +1701,7 @@
       "hold_to_shape": "{0}을(를) 손에 들고 다듬으세요.",
       "no_such_number": "셰이퍼 브러시 {0}번은 없습니다.",
       "all_in_bag": "모든 셰이퍼 브러시를 이미 갖고 있습니다. 바꿀 브러시를 손에 드세요.",
+      "game_knows_one": "셰이퍼 브러시를 더 받으려면 게임의 Kiln Shaper를 업데이트하세요.",
       "already_set_up": "{0}은(는) 이미 이렇게 설정되어 있습니다.",
       "outside_world": "브러시 위치가 월드의 칸 범위를 벗어났습니다.",
       "bad_ray": "브러시 조준은 점과 방향이어야 합니다: ray=x,y,z,dx,dy,dz.",
