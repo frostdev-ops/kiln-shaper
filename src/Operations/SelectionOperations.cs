@@ -46,7 +46,9 @@ public abstract class CornerOperation : ShaperOperation
             return Done(area == AreaForm.Box ? set : set + " " + ShaperLocale.In(ctx.Language, NextStepKey(area, Corner))); // text-keys: ops.pos.next.*
         }
         // The chosen shape between the corners, with the sel path's checks; a box when it can't be made (and why).
-        var box = CuboidSelection.Between(a, b);
+        CuboidSelection box;
+        try { box = CuboidSelection.Between(a, b); }
+        catch (OverflowException) { return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.past_edge")); }
         if (area is AreaForm.Box || !AreaShapes.FromCorners(area))
         {
             state.SetCorners(a, b, box);

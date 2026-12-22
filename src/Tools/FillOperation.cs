@@ -75,9 +75,13 @@ public sealed class FillHoleOperation : ShaperOperation
         CellBox box;
         try { box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln(); }
         catch (OverflowException) { return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.past_edge"), out refusal); }
+        // A group's size limit covers what the fill looks through too, as with curves and round shapes.
+        long cells = SafeCells.Count(box);
+        if (Selections.SelectionLimits.TooManyToScan(cells, ctx.Grant))
+            return Refuse(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_wide", ctx.Grant.MaxCells), out refusal);
         // s8-1218: no size limit of Shaper's own; the fill plans its whole box at once, which one array must hold (and, on
         // a world without direct cells, one Kiln.Build job must take).
-        if ((!ctx.World.DirectCells && box.Count > KernelOperation.ReadLimit) || box.Count > Array.MaxLength)
+        if ((!ctx.World.DirectCells && cells > KernelOperation.ReadLimit) || cells > Array.MaxLength)
             return Refuse(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_far"), out refusal);
         return new Setup(start, radius, depth, pattern, box);
     }

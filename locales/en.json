@@ -1900,6 +1900,8 @@
       "not_air": "Fill with a material, not air.",
       "past_edge": "That's past the edge of the world.",
       "too_far": "That fill reaches too far to look at in one piece. Use a smaller radius or depth.",
+      // {0} the most cells the player may change at once
+      "too_wide": "That fill looks through far more than the {0:N0} cells you can change at once. Use a smaller radius or depth.",
       "unreadable_loaded": "That part of the world couldn't be read (is it loaded?). Nothing was changed.",
       "unreadable": "That part of the world couldn't be read. Nothing was changed.",
       "inside_solid": "You're standing inside something solid. Stand in the open at the edge of the hole, at the height you want it filled to.",

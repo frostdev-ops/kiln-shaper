@@ -190,4 +190,56 @@ public sealed class SelectAuditTests
         Assert.Contains("13: 1 part", rest);
         Assert.DoesNotContain("more:", rest);
     }
+
+    // ---- a size limit counts every box right ----
+
+    private void Limit(long cells) =>
+        settings.Builder.MaxSelectionCells = settings.Trusted.MaxSelectionCells = settings.Limited.MaxSelectionCells = cells;
+
+    private OperationOutcome Send(EntityId who, string op, SelectionWire area, params string[] words)
+    {
+        var args = new ShaperArgs();
+        for (int i = 0; i < words.Length; i++) args.Set(ShaperArgs.PositionalKey(i), words[i]);
+        return pipe.Submit(new ShaperCaller(who, "p", 0, false), new ShaperRequest(1, op, area, args, RequestFlags.None)).GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public void A_size_limit_refuses_a_box_with_more_cells_than_a_number_can_hold()
+    {
+        Limit(1_000);
+        var box = new CellBox(0, 0, 0, 4_194_304, 2_097_152, 2_097_152);
+        var sent = Send(Ada, "set", new SelectionWire(SelectionShape.Cuboid, box, 1, []), "1");
+        Assert.Equal(RefusalCode.TooLarge, sent.Code);
+        Assert.Contains("1,000", sent.Text); // the limit's own words, not a later check's
+        // The same area by its corners, then used.
+        Assert.True(Sh(Ada, 0, "pos1", "pos=0,0,0").Ok);
+        Assert.True(Sh(Ada, 0, "pos2", "pos=4194303,2097151,2097151").Ok);
+        var typed = Sh(Ada, 0, "set", "1");
+        Assert.Equal(RefusalCode.TooLarge, typed.Code);
+        Assert.Contains("1,000", typed.Text);
+        Assert.Empty(world.Jobs);
+    }
+
+    // Marking a new area goes through a huge box, from the old corner to the new one: only the edit checks the size.
+    [Fact]
+    public void A_box_over_the_limit_can_be_marked_but_not_filled()
+    {
+        Limit(1_000);
+        Assert.True(Sh(Ada, 0, "pos1", "pos=0,0,0").Ok);
+        Assert.True(Sh(Ada, 0, "pos2", "pos=999,99,999").Ok);
+        Assert.Equal(RefusalCode.TooLarge, Sh(Ada, 0, "set", "1").Code);
+        Assert.True(Sh(Ada, 0, "pos1", "pos=995,95,995").Ok);
+        Assert.True(Sh(Ada, 0, "set", "1").Ok);
+    }
+
+    [Fact]
+    public void Corners_too_far_apart_for_a_box_are_refused_and_change_nothing()
+    {
+        Assert.True(Sh(Ada, 0, "pos1", "pos=-2000000000,0,0").Ok);
+        var r = Sh(Ada, 0, "pos2", "pos=2000000000,0,0");
+        Assert.Equal(RefusalCode.BadArguments, r.Code);
+        Assert.Contains("past the edge", r.Text);
+        Assert.Null(pipe.StateOf(Ada).Selection);
+        Assert.Null(pipe.StateOf(Ada).Pos2);
+    }
 }
