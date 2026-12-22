@@ -24,135 +24,50 @@
   <a href="https://discord.gg/7pjr8SMTfU">Discord</a>
 </p>
 
-<p align="center"><sub><b>New.</b> Kiln Shaper is a <a href="https://github.com/frostdev-ops/kiln">Kiln</a> mod for single player, co-op and dedicated servers. What changed: <a href="CHANGELOG.md">CHANGELOG</a>.</sub></p>
+<p align="center"><sub>Kiln Shaper is a <a href="https://github.com/frostdev-ops/kiln">Kiln</a> mod for single player, co-op and dedicated servers. What changed: <a href="CHANGELOG.md">CHANGELOG</a>.</sub></p>
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 
 ## What you can do
 
-Kiln Shaper brings the tools players know from WorldEdit in Minecraft and Advanced Terrain Edit in Enshrouded, without
-patching the game: every change goes through Kiln, so it keeps working when Enshrouded updates. Take the Shaper Wand in
-hand, press <kbd>T</kbd>, and the world is yours to shape.
+Kiln Shaper brings the tools players know from WorldEdit in Minecraft and Advanced Terrain Edit in Enshrouded. It doesn't
+patch the game: every change goes through Kiln. Take the Shaper Wand in hand, press <kbd>T</kbd>, and the world is yours
+to shape.
 
 ### Select, fill and shape
 
 <p align="center"><img src="docs/readme/select-and-fill.webp" alt="A builder marks a box over a broken castle wall with the Shaper Wand; the new wall shows in green before it is made" width="100%"></p>
 
-- **Mark an area** with two clicks: left click for one corner, right click for the opposite one. It can be a box, a
-  ball, a cylinder or an outline. Turn the mouse wheel while you look at a side to push or pull it.
-- **Curves:** `//sel curve` (or the **Curve** tile in the Area card) marks an area that bends through points you place:
-  left click point by point, or hold the button and sweep to draw it freehand. It can be a round tube, or a flat band
-  (`//sel curve flat`) for a road that stays level across, a path up a hill, or a curved wall. Close it into a loop for
-  a ring road or a round moat. Every fill, replace, cut, copy, walls and Blueprint save works on it.
-  For an even ramp up a hill, place just two points, one at the bottom and one at the top: every point sets the path's
-  height there, so extra points copy the bumps. The band's top climbs in whole-cell steps. The band is a fixed height,
-  measured up from the line between the points, so where the ground dips below that line it floats over the dip.
-  Thicken it down to the ground with `//expand <cells> down`, then fill it and use `//smooth` or **Smooth area** to
-  soften the steps.
-- **Fill and replace:** fill the area, swap one material for another, build walls, a floor, a ceiling or a hollow
-  shell, cover the top with a layer, recolour blocks, or clear it out.
-- **Clearing takes the objects too.** `//set air`, **Clear** (`//excavate`) and the <kbd>Delete</kbd> key also remove
-  the furniture, props, crafting stations, chests, trees, bushes, rocks and loose pickups in the area, in the same undo
-  step. The preview marks each one with a red post. Add `props=no` to leave them where they are. A chest or station
-  with items in it stays unless you add `confirm`, because its items go with it (undo brings the items back).
-- **Shapes:** a ball, hollow ball, oval, cylinder, cone, pyramid, wedge, arch, thick line, or a room (solid, four
-  walls or a floor, square or round), in any material or a mix of materials.
-- **Wedge:** a ramp that is nothing at its low side and full height at the back, as wide as the area. **Face me** (the
-  default) turns the low end toward you, so you walk up it from where you stand; or pick north, east, south or west, and
-  <kbd>R</kbd> turns it a quarter while you aim. **Free** runs from nothing to the full height at the back, so a taller or
-  shorter wedge makes the slope steeper or gentler; **15°, 30°, 45° or 60°** keeps that angle and runs flat to the back once
-  it reaches the top, like a ramp up onto a plateau. Ground materials make a smooth slope, building blocks even steps. To
-  sink it into the ground, move the area down with <kbd>Q</kbd> + wheel before placing (an aimed Wedge moves down the same
-  way). Typed: `//wedge <material> [facing=north|east|south|west] [angle=free|15|30|45|60]` (any whole angle from 1
-  to 89 works too; with no facing, the low end faces you).
-- **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
-- **Water:** `//set water` fills the open space in the area with water, `//fill water` fills the hole around your feet,
-  and `//replace stone water` turns only the Stone cells in your area into water. Existing air, such as a cave below
-  the Stone, isn't included in the pour. In the panel, choose Water in Replace's **Into** slot or Fill's material
-  picker; Drain is under Fill & replace. Filling raises the water across the whole area together, a layer at a time
-  from the bottom up; draining lowers it from the top down. It's the game's own water, so it flows: some can spread
-  past the area or into a cave afterwards, and lakes and rivers can flow back after a drain. Replace's cut and water
-  are one undo step. Cancel puts its terrain back and keeps any water already poured, which `//undo` can take back.
-- **The preview builds by itself.** Green is added, red is removed, blue is recoloured, yellow is where a paste meets
-  what is already there. Press <kbd>Enter</kbd> to make the change, <kbd>Esc</kbd> to step back.
+- **Mark an area** with two clicks: a box, a ball, an oval or a cylinder. Or draw an outline or a curve point by point.
+- **Fill it** with any material or a mix, swap one material for another, build walls, a floor, a ceiling or a hollow
+  shell, lay a layer on top, recolour it, or clear it out.
+- **Build shapes:** balls, ovals, cylinders, cones, pyramids, wedges, arches, thick lines and whole rooms.
+- **Shape the ground:** smooth, level, raise or lower it, lay a path along a curve, or clear a cube where you aim.
+- **Pour and drain water.** It's the game's own water, so it flows.
+
+You see every change before you make it. **Green** is added, **red** is removed, **blue** is recoloured, and **yellow**
+is where a paste meets what is already there. <kbd>Enter</kbd> makes the change, <kbd>Esc</kbd> steps back.
 
 ### Brushes
 
-Pick **Ground** in the tool ring, choose **Raise, Dig, Smooth, Level, Paint** or **Swap material**, press **Start
-shaping**, and hold left click on the ground. Shift and the wheel change the size, Alt and the wheel the strength, and
-the edge can be firm, fading or soft. The brush acts while you hold the button. In most worlds, one undo removes
-the whole stroke. See [Known limits](#known-limits) for the exceptions.
-
-**Middle-click** the ground or a building block to sample its material into **Paint**. Check the name and swatch,
-then release the button before painting. To change the shortcut, open Kiln's **Keys** page and find
-**Sample terrain material into Paint**. Sampling never paints, spends materials or adds an undo step.
-If the sample switched your tool to Paint, the message says so. Press <kbd>Esc</kbd> (or the mouse's Back button) right
-after it to go back to the tool and material you had; once you paint with it, <kbd>Esc</kbd> puts it away as usual.
-
-Press <kbd>Esc</kbd> to cancel a pending sample. If you aim at empty air, unloaded ground, a prop or a material
-you cannot use, Shaper keeps your old selection. An active material mix stays in place until you clear it or
-choose to replace it with the sample.
-
-**Smooth** and **Level** (brush and whole area) always use the material that is already there: the material you
-picked for Raise or Paint, or sampled, never goes with them. **Smooth** and **Smooth area** leave level ground alone. They move fill from bumps into supported dips.
-Select both sides of a step and let the brush cover the low spot too. Both ends have to pass the mask.
-A soft edge slows the transfer at the weaker end. A tall cliff or an isolated spike can stop changing
-before it disappears, to keep the surface intact. Use Level for a flat cut. Smoothing still clears loose
-bits and thin patches left in the air by older versions.
-
-### The side panel
-
-In Shaper mode a panel sits at the right edge of the screen, beside the tool ring and the cards. It never covers the
-ring; where the screen has little room, it may cover the spot where a card first opens (drag the card away) or use the
-other edge.
-
-**Terrain** has the six ground brushes, a **Brushes | Area** switch (the tool ring's two Ground groups), and the picked
-tool's Size and Strength, its materials (with **More materials** for the full picker) and the eyedropper.
-**Blueprints** lists your saved blueprints; click one to place it. Undo and Redo sit at the bottom.
-
-While you play, the panel is only a picture and never takes the mouse, so brushing is not affected. Press
-<kbd>F2</kbd> to use it, and <kbd>F2</kbd>, <kbd>Esc</kbd> or the mouse's Back button to go back to the world. Picking
-a tool also sends you back. With a Shaper card open you can click it straight away. Change the key on Kiln's **Keys**
-page (**Shaper: use the side panel**). A pick on the panel is the same as a pick on the ring, and the ring's picks show
-on the panel.
-
-The arrow at the top folds the panel to a small tab at the edge, and Shaper remembers that. In Shaper mode,
-<kbd>Shift</kbd>+<kbd>F2</kbd> shows or hides it (**Shaper: show or hide the side panel** on the Keys page). Turn it off
-or move it to the left edge under **Settings → Display → Side panel**.
+Hold left click and paint on the ground: **Raise, Dig, Smooth, Level, Paint** and **Swap material**, at any size, with a
+firm, fading or soft edge. [More about brushes](#brushes-and-materials).
 
 ### Copy and paste
 
 <p align="center"><img src="docs/readme/copy-and-paste.webp" alt="A cottage is copied from one hill and its copy appears in green on the next" width="100%"></p>
 
-Copy or cut the marked area, objects included (furniture, props, stations, chests, trees, bushes, rocks and pickups,
-each at its own spot, turn and size), and paste it anywhere: it follows your crosshair, a click shows it in
-place, and a second click or <kbd>Enter</kbd> makes it. <kbd>R</kbd> turns it, <kbd>M</kbd> mirrors it, and Q with the
-wheel lifts or lowers it. **Repeat** stacks copies in a row, **Move** moves the area in one step, and *Keep existing
-blocks* pastes without overwriting.
-
-**Fitting a build to a slope.** In **Copy & Paste**, turn on **Fit build to site** or use `//paste site=yes`.
-Mark which rooms and doorways to clear and which floor cells need support. Choose a material and a maximum
-drop for the columns. By default, empty space outside the building leaves the hillside alone.
-
-The preview marks additions, clearances, supports and blocked cells. Check the footprint, material cost,
-longest drop, unsupported areas and nearby props before you confirm. The panel explains any refusal.
-See [Site placement](docs/SITE-PLACEMENT.md) for `//site` commands and saved settings.
+Copy or cut an area with everything in it: ground, blocks, furniture, stations, chests, trees, bushes, rocks and pickups.
+Turn it, mirror it, lift it and paste it anywhere. **Repeat** puts copies in a row, and **Move** moves the area in one
+step. On a slope, **Fit build to site** gives the build supports and [clears only what you choose](#copying-pasting-and-moving).
 
 ### Blueprints
 
 <p align="center"><img src="docs/readme/blueprints.webp" alt="Saved builds glow on pedestals in a hall, ready to be placed" width="100%"></p>
 
-Save a build as a **Blueprint** and place it again in any world. The Blueprints card shows the ones on your PC, your
-copies on the server and the server's own library, with pictures and search. **Place it** puts one in your hands like
-a paste. Admins look after the server's library, and every builder can place its Blueprints. **Data pack** exports a
-Blueprint for a [Kiln data pack](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/data-packs.md).
-**Browse [Crucible](https://frostdev.io/kiln/crucible/blueprints)** from Blueprints. Page through results,
-look up a code or narrow the list by tag or builder. Check the source, author, dimensions, terrain and props
-before you choose a build. Guests with browsing access can inspect builds even without placement rights.
-
-Shaper reuses a local copy of the same version. A different version or local edit gives you a choice to keep,
-update or save a separate copy. You can reopen a saved Blueprint offline with its credits. Share by link
-straight away, or sign in to list it for everyone.
+Save a build as a **Blueprint** and place it again in any world. One card shows the Blueprints on your PC, your copies on
+the server, the server's own library and [Crucible](https://frostdev.io/kiln/crucible/blueprints), where players share
+their builds. [More about Blueprints](#saving-and-sharing-blueprints).
 
 <sub>The pictures in this README are art, not in-game screenshots.</sub>
 
@@ -161,26 +76,24 @@ straight away, or sign in to list it for everyone.
 <table>
 <tr>
 <td width="50%" valign="top"><b>Props.</b> Place furniture, lights and decorations from a picture grid, exactly where
-you want them, even in the air. Move, turn, copy or remove the ones in your area. <b>Pick one up or copy it by
-hand</b> and put it down like a new prop, or aim at one and <b>place more</b> of it. Place the hammer's pieces in the
-air, build them in any ground material, and see the game's invisible walls.</td>
-<td width="50%" valign="top"><b>Zones.</b> Mark a box, ball or cylinder, or a Flame Altar's area, with its own
-rules: no building, no ground changes, no gliding, no respawning, or visit without taking. <b>Architect altars</b> can
-stay out of the altar count, be hidden from other players, or be closed to fast travel.</td>
+you want them, even in the air. Pick one up or copy it by hand, or place more of the one you aim at. Place the hammer's
+pieces in the air, build them in any ground material, and see the game's invisible walls.</td>
+<td width="50%" valign="top"><b>Zones.</b> Give a box, a ball, a cylinder or a Flame Altar's area its own rules: no
+building, no ground changes, no gliding, no respawning, or visit without taking. <b>Architect altars</b> can stay out of
+the altar count, be hidden from other players, or be closed to fast travel.</td>
 </tr>
 <tr>
 <td valign="top"><b>Loot chests.</b> Turn a chest into a loot chest with its own look, loot, level, slots, highest
-rarity and refill time, and optionally a lock that asks for an item.</td>
+rarity and refill time, and a lock that asks for an item if you like.</td>
 <td valign="top"><b>Tool tuning.</b> Bigger pickaxe holes, stronger rakes and overgrowth and decay tools, mining any
 material and building in the shroud, for the whole server or per tier of players. 22 bigger building pieces (2, 3
 and 4 times the size) join the game's hammer.</td>
 </tr>
 <tr>
-<td valign="top"><b>Undo and history.</b> Every change is one step in your own history. <kbd>Ctrl</kbd>+<kbd>Z</kbd>
-undoes it, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes it, and the History card goes back to any earlier change. Undo leaves
-alone what someone else changed since.</td>
-<td valign="top"><b>Kept or temporary.</b> Changes stay in the world by default. Tick <b>Temporary</b> and a change
-goes away at the next restart: good for trying things out or for an event.</td>
+<td valign="top"><b>Undo and history.</b> Every change to the ground, blocks, water and objects is one step in your own
+history. Undo it, redo it, or go back to any earlier change in the History card.</td>
+<td valign="top"><b>Kept or temporary.</b> Changes stay in the world. Choose <b>Temporary</b> in Settings and a change
+to the ground, blocks or water goes away at the next restart: good for trying things out or for an event.</td>
 </tr>
 </table>
 
@@ -191,21 +104,19 @@ goes away at the next restart: good for trying things out or for an event.</td>
 1. **Install.** Get the [Kiln launcher](https://frostdev.io/kiln/download), then drop the `kiln-shaper-<version>.kiln`
    file from [Releases](https://github.com/frostdev-ops/kiln-shaper/releases) on it. On a server, install it on the
    server too.
-2. **Turn on Shaper mode.** Type `//wand` for a **Shaper Wand**, hold it, and press <kbd>T</kbd>. The wand also marks
-   areas on its own. Without the wand in your hand, <kbd>T</kbd> only shows a reminder and the game keeps the key.
+2. **Turn on Shaper mode.** Type `//wand` for a **Shaper Wand**, hold it, and press <kbd>T</kbd>. A **Shaper Brush** in
+   your hand works too. With neither, <kbd>T</kbd> only shows a reminder and the game keeps the key.
 3. **Mark an area.** Left click one corner, right click the opposite corner. Shift and the wheel grow or shrink it.
-4. **Pick a tool.** Hold <kbd>Tab</kbd>, move towards **Fill & replace**, and let go on **Fill**. Pick a material in
-   the card. The preview shows up by itself.
+4. **Pick a tool.** Hold <kbd>Tab</kbd>, move towards **Fill & replace**, and let go: you have **Fill**. Pick a material
+   in its card. The preview shows up by itself.
 5. **Make the change.** Press <kbd>Enter</kbd>. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it. <kbd>T</kbd> leaves Shaper mode.
 
 Prefer typing? `//set stone` does the same as steps 4 and 5. `/sh help` lists everything.
 
-**Installing the `.kiln`.** Since 1.4.0 Kiln Shaper is one file, `kiln-shaper-<version>.kiln` (the Nexus zip holds just
-that file). Double-click it, drag it onto the Kiln launcher, or pick it with **Add mods**. Without the launcher, copy it
-into `kiln/mods/` on the server or in your game. To update, install the new `.kiln` the same way, or replace the old
-file: don't keep two versions side by side. If you copied 1.3.x or earlier in by hand, delete its `kiln-shaper` folder
-from `kiln/mods/` (a folder wins over a `.kiln` with the same id). Your settings and saved Blueprints live outside the
-mod and are kept.
+**Installing without the launcher.** Copy the `.kiln` file into `kiln/mods/` on the server or in your game. (The Nexus zip
+holds just that file.) To update, replace the old file; don't keep two versions side by side. A `kiln-shaper` folder in
+`kiln/mods/` from version 1.3 or older has to go, because Kiln takes the folder over the file. Your settings and
+Blueprints are kept.
 
 <table>
 <tr><td width="50%"><img src="docs/readme/guide-1-wand.webp" alt="Step 1: type /sh wand for a Shaper Wand, hold it, then press T for Shaper mode"></td><td width="50%"><img src="docs/readme/guide-2-mark-an-area.webp" alt="Step 2: left click corner 1, right click the opposite corner; Shift and the wheel grow or shrink the area"></td></tr>
@@ -215,186 +126,256 @@ mod and are kept.
 
 ## Keys and mouse
 
-**Change a shortcut** on Kiln's **Keys** page. Find Kiln Shaper, select an action and press the new key
-or wheel combination. You can add keyboard shortcuts for primary and secondary clicks. The original mouse
-buttons still work. Shaper's tool shortcuts are active only in Shaper mode.
+**Change a shortcut** on Kiln's **Keys** page: find Kiln Shaper, select an action and press the new key, wheel
+combination or controller button. You can add shortcuts for primary and secondary clicks, on the keyboard or on a
+controller button. The original mouse buttons still work. Walking, the camera, jumping and the glider keep working in
+Shaper mode; the hotbar doesn't scroll and your weapon isn't drawn.
 
-**In Shaper mode** the default shortcuts are
+**In Shaper mode**
 
 | Input | Does |
 |---|---|
-| Left click / right click | Corner 1 / corner 2. With a tool picked: use it (place a shape or a paste; hold for brushes) |
-| Middle click | Sample the aimed terrain or building material into **Paint**. Rebind it on Kiln's Keys page. |
+| Left click / right click | Corner 1 / corner 2. With a tool picked: use it (hold it for a brush) |
+| Middle click | [Sample](#brushes-and-materials) the material you aim at into **Paint** |
 | Wheel | Push or pull the side of the area you look at. With no area, or aiming at the sky: move the aim point nearer or farther (2 to 64 m) |
 | <kbd>Shift</kbd> + wheel | Grow or shrink the area on every side (a brush: its size) |
-| <kbd>Q</kbd> + wheel | Move the area up or down (a paste, brush or prop: its height) |
+| <kbd>Q</kbd> + wheel | Move the area up or down (a shape, paste, brush or prop: its height) |
 | <kbd>Alt</kbd> + wheel | A brush's strength |
-| <kbd>Ctrl</kbd> + wheel | The next or previous tool of the same job |
-| Hold <kbd>Tab</kbd> | The tool ring: move towards a job, let go on a tool, or on a group to open it. A quick tap keeps the ring open for clicks |
-| <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open; each ring slice shows its job's number), also with a group open |
-| <kbd>G</kbd> | Open the current tool's settings without holding Tab; press again, or click Back to world, to keep working |
-| <kbd>Enter</kbd> / Return | Confirm a waiting preview. With nothing pending, open the game's chat without leaving Shaper mode |
-| <kbd>Esc</kbd> | Step back (in the ring and cards the mouse's Back button does too): from an open group back to its job's groups, put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
-| <kbd>Delete</kbd> | Clear the area to air, objects included (preview first, then <kbd>Enter</kbd>) |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
-| <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south). With the Wedge aimed, <kbd>R</kbd> turns its low side |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo your own changes |
-| <kbd>F2</kbd> | Use the [side panel](#the-side-panel) with the mouse; <kbd>F2</kbd> or <kbd>Esc</kbd> goes back to the world |
-| <kbd>Shift</kbd>+<kbd>F2</kbd> | Show or hide the [side panel](#the-side-panel) in Shaper mode |
+| <kbd>Ctrl</kbd> + wheel | The next or previous tool of the same kind |
+| Hold <kbd>Tab</kbd> | [The tool ring](#the-tool-ring-and-the-cards). A quick tap keeps it open for clicks |
+| <kbd>1</kbd> to <kbd>8</kbd> | Open a card while the ring or a card is open (each slice of the ring shows its number) |
+| <kbd>G</kbd> | Open the current tool's settings. Again: back to the world |
+| <kbd>Enter</kbd> | Make the change you see. With nothing waiting, it opens the game's chat |
+| <kbd>Esc</kbd> | One step back: put the tool away, drop the preview, close the card, clear the area. With nothing left, it goes to the game. The mouse's Back button does the same |
+| <kbd>Delete</kbd> | Clear the area, objects included (you see it first) |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> | Copy / cut / paste |
+| <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it. <kbd>R</kbd> also turns a Wedge you are aiming |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> | Undo / redo your own changes |
+| <kbd>F2</kbd> | Use [the side panel](#the-side-panel) with the mouse. Again: back to the world |
+| <kbd>Shift</kbd>+<kbd>F2</kbd> | Show or hide the side panel |
+| <kbd>F6</kbd> | Open or leave [Plan View](#plan-view), the overhead view |
 
-A job's tools open in a curved band just outside its slice of the ring. The ready tool has a gold mark and a short
-confirmation when you pick it. The band unfolds smoothly; a fast Tab flick still picks immediately. The badge shows what
-is actually armed and its live settings; the small strip above the hotbar keeps **G · Tool settings** in reach. Use
-sliders, arrows, edge chips and material pictures in the settings. No key needs to stay held. Tab is for picking tools.
+**With the Shaper Wand in hand**, outside Shaper mode, left click sets corner 1, right click corner 2, and
+<kbd>Shift</kbd> + wheel grows or shrinks the area. Everything else goes to the game as usual.
 
-**World tools** (Loot chests, Zones, Tool tuning and Settings) live in their own card beside the ring and in each tool
-card, not under the ring. First-use tips stay inside those cards: **Got it** dismisses them, and picking a tool retires
-those tips automatically for your local player. Cards stay readable with Kiln's see-through look without blurring the
-world; the selection's blue outline returns when you close the UI.
+**Controllers** work in the card and in the open tool ring: the left stick points, LB and RB move along the band, A picks
+and B goes back. Open the ring with Tab, with a controller button you set for it on Kiln's Keys page, or with the ring
+button at the top left of a card. To mark corners, use tools, confirm and undo you need the mouse and keyboard, or
+controller buttons you set on the same page.
 
-The outer band shows a job's tools, with no More wedge and no third ring. Three jobs show groups there first, and
-opening a group shows its tools in the same band in place of the groups: **Fill & replace** has **Fill & clear** and
-**Walls & floors** (separate tools for the whole area, or for only part of it), **Shapes** has **Solids** and
-**Rooms**, and **Ground** has **Brushes** and **Area**. Inside Ground's groups the tiles drop the kind (**Raise**,
-**Lower**, **Smooth**, **Level**) and the middle of the ring names it (GROUND · AREA); everywhere else the tools keep
-their full names, such as **Raise area**. To go back to the groups, pick the **Back** tile at the start of the band or
-press <kbd>Esc</kbd> (the mouse's Back button, a controller's B). Letting go of Tab on a job's slice still picks its
-first tool. With the ring open, the mouse wheel (a controller's LB and RB) moves along the band, and a click, letting go
-of Tab, or A picks what is lit. The other jobs show all their tools at once. Letting go of Tab in a gap leaves your current tool unchanged. The Area job's
-slice is called **MARK AREA**; its card is still **Area**, as it also resizes and moves the area.
+### The tool ring and the cards
 
-The ring, its tool band, the strip, the badge, the hints, Plan View's bar and the names and labels on Shaper's cards
-follow Shaper's own **Text size** (Settings → Display: **Same as Kiln**, the default, or 80% to 140%), so you can make
-Shaper's text bigger without changing the rest of Kiln. Kiln's own buttons, switches and notes on the cards keep Kiln's
-Text size. At a bigger size the ring gets a little smaller to leave the taller rows room. Tool names
-never get smaller to fit: in a tight tile the picture gets smaller
-first, then the name takes two lines, then the small line under the name (such as "Brush") is left out, and only then
-is a long name shortened with "…". The middle of the ring always shows the full name of the tool under the pointer.
+The ring has eight slices: **Fill & replace**, **Shapes**, **Ground**, **Props**, **Blueprints**, **Copy & paste**,
+**Mark area** and **History**. Point at one and its tools show in a band around it. Let go of <kbd>Tab</kbd> on a tool to
+pick it, on a slice for its first tool, or in a gap to change nothing. The wheel moves along the band.
 
-The larger cards have focused pages at the top (a choice menu in narrow cards). **Props** separates choosing a prop,
-its position and turn, moving or copying existing props, and the hammer. **Loot chests** separates Look, Loot,
-Lock & refill, and Saved chests. **Zones** separates rules, the world list, and Flame Altars. Preview buttons come
-before the details; Enter applies the preview, not choices changed afterwards. **Tool tuning** keeps tool values
-separate from bigger hammer pieces. **Settings** has Display, Saving & undo, and Kept areas pages. At a large UI scale
-on a small screen, **World tools** becomes a choice menu, **Area** separates marking from resizing, and **Blueprints**
-has Browse, Find & add, and Save Blueprint pages. The Apply, Back and Undo buttons stay below the scrolling contents.
-Zones also separates Area & name, Rules, and Allowed groups in compact cards, so its switches stay reachable.
-History uses **Applied** for changes that have not been undone; this is separate from Settings' kept save areas.
+Three slices show groups first. Let go on a group to open it. The **Back** tile or <kbd>Esc</kbd> brings the groups back.
 
-**Remove only one material:** choose **Replace**, pick the material in **Change**, then pick **Air (empty)** in
-**Into** (beside Water under All materials). The preview shows what will be removed; Enter makes the change.
-Fill can use Air too, to empty the whole marked area. Air is a picture tile, not a typed material number.
+| Slice | Groups |
+|---|---|
+| **Fill & replace** | **Fill & clear** (tools for the whole area) and **Walls & floors** (tools for part of it) |
+| **Shapes** | **Solids** and **Rooms** |
+| **Ground** | **Brushes** and **Area** (the whole marked area at once) |
 
-Movement, the camera, jumping and the glider keep working. The hotbar doesn't scroll and the bow isn't drawn while
-Shaper mode is on. With a controller, LB and RB switch tools in the card and B steps back.
+Every tool has its settings on a **card**. **World tools**, beside the ring and on every card, holds Loot chests, Zones,
+Tool tuning and Settings. Big cards have pages at the top. The badge at the top of the screen shows the tool in your hand.
 
-A prop preview outlines the actual model at the selected size and angle. If Kiln cannot read the model, a diamond
-marks its placement point. Copy includes objects whose placement points are inside the selection. If a large piece
-reaches in from outside, Shaper can now warn you using the model bounds, or the collision bounds on a dedicated
-server. Extend the selection to the placement point to include the piece.
+**Settings → Display** has a **Text size** for the text Shaper draws itself: the same as Kiln, or 80% to 140%.
+**Show control reminders** turns the tips on the cards off.
 
-**With the Props tool out** in Shaper mode (a prop chosen, an object in your hands, or the Props tab open), aiming at
-an object shows its name in the hint row:
+### The side panel
+
+In Shaper mode a panel sits at the edge of the screen. **Terrain** has the ground brushes and area tools with their size,
+strength and materials. **Blueprints** lists your saved ones; click one to place it. Undo and Redo are at the bottom. It
+always shows the same tool as the ring.
+
+While you play, the panel is only a picture and never takes the mouse. Press <kbd>F2</kbd> to use it. Picking a tool,
+<kbd>F2</kbd> or <kbd>Esc</kbd> takes you back to the world. With a card open, you can click the panel straight away.
+
+The arrow at its top folds it to a small tab. **Settings → Display → Side panel** turns it off or moves it to the left.
+
+### Plan View
+
+<kbd>F6</kbd> in Shaper mode shows the world from above, for marking and building with the pointer. Your character stays
+where it is, and you can build as far from it as in the normal view.
 
 | Input | Does |
 |---|---|
-| <kbd>F</kbd> | Pick the object up. It follows your aim like a new prop: the same grid, surface snap, lift (<kbd>Q</kbd> + wheel) and turning (the Props tab's sliders) |
-| <kbd>C</kbd> | Copy it: the same, but the original stays and you place a copy at the same size and turn |
-| <kbd>E</kbd> | Place more: the object's kind and size go into the placement tool, like an eyedropper |
-| Left click | See it where you aim (a preview). <kbd>Shift</kbd> + left click on a copy keeps copying after it is placed |
-| <kbd>Enter</kbd> | Put it down there (one undo step) |
-| <kbd>Esc</kbd> | Put it back: it never moved |
+| Clicks | The same as in Shaper mode, where the pointer is |
+| <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> | Move the view |
+| <kbd>Left</kbd> / <kbd>Right</kbd> | Turn the view |
+| Wheel | Zoom. With <kbd>Shift</kbd>, <kbd>Alt</kbd> or <kbd>Q</kbd> it does what it does in Shaper mode |
+| <kbd>Home</kbd> | Back to your area, or to your character |
+| <kbd>F6</kbd> | Leave |
 
-<kbd>F</kbd>, <kbd>C</kbd> and <kbd>E</kbd> are Shaper's only while the Props tool is out; the rest of the time they are
-the game's (take all, sneak, use). Change them on the Keys page of Kiln's menu. Flame Altars and protected objects
-can't be picked up, and the hint says why. Until Kiln can move an object in place, putting one down places a fresh one
-and removes the old one, so only an object with nothing inside and no settings can be picked up; anything else says why
-(a chest with items also gives the typed command that moves it anyway). Copying works on anything the Props tab can copy.
+The bar at the top has buttons to go back to the area, for **Edge pan** and to leave. With Edge pan on, the view moves
+when the pointer is near the edge of the picture. Shaper remembers it. The keys are on Kiln's **Keys** page. Speeds, zoom
+and angle are in `kiln-shaper-plan-view-client.json`. Typed: `/sh plan [on|off|toggle|center|reset]`.
 
-**Holding the Shaper Wand** (no Shaper mode needed): left click sets corner 1, right click corner 2, and
-<kbd>Shift</kbd> + wheel grows or shrinks the area. Everything else goes to the game as usual. The area, its corners and
-its points show in Shaper mode, and outside it only while you hold the wand (Plan View draws its own).
+### Area shapes
 
-**Area shapes** (the MARK AREA tiles on the tool ring or the Area card, or `//sel box|sphere|ellipsoid|cylinder|outline`): the
-corners make the shape you picked until you pick another. A pick on the ring goes straight back to the world. Box, oval
-and cylinder fill the box between the two corners. A sphere is its centre (left click) and a point on its edge (right
-click): the radius is the distance between them. An outline is drawn point by point: left click adds a point,
-<kbd>Shift</kbd> + left click removes the last one, right click (or a click on the first point) finishes it;
-it is as tall as the points reach, and <kbd>Shift</kbd> + wheel makes it taller or shorter. Typed:
-`//polygon [add [x y z]|undo|finish|clear]`. Picking a shape while an area is held turns that area into it (`keep` leaves
-it as it is).
+Pick a shape under **Mark area** on the ring, or type `//sel box`, `sphere`, `ellipsoid`, `cylinder`, `outline` or `curve`.
 
-**In Curve mode** (`//sel curve`, or the Curve tile in the Area card), in Shaper mode and with the Shaper Wand alike:
+- **Box, Oval, Cylinder** fill the box between the two corners.
+- **Ball:** left click its centre, right click a point on its edge.
+- **Outline:** left click adds a point, <kbd>Shift</kbd> + left click takes the last one back. Right click, or a click on
+  the first point, finishes it. It is as tall as its points reach; <kbd>Shift</kbd> + wheel makes it taller or shorter.
+- **Curve:** a round tube or a flat band that bends through your points, for roads, moats and curved walls.
+
+If you already have an area, it turns into the shape you pick (typed with `keep`, it stays as it is).
+
+**While you draw a Curve**, in Shaper mode or with the wand:
 
 | Input | Does |
 |---|---|
-| Left click | Add a point where you aim. A click on the first point (with three or more) closes the loop |
-| Hold left click and sweep | Draw a free curve along what you aim at; it becomes points when you let go |
+| Left click | Add a point where you aim. On the first point (with three or more): close the loop |
+| Hold left click and sweep | Draw a free curve along what you aim at |
 | Right click | Move the nearest point to where you aim |
 | <kbd>Shift</kbd> + left click | Remove the last point |
 | <kbd>Shift</kbd> + right click | Close the loop, or open it again |
-| <kbd>Shift</kbd> + wheel | Thicker or thinner (a tube's radius, a flat curve's width) |
-| <kbd>Alt</kbd> + wheel | Make the curve bigger or smaller around the point you aim at (a taper) |
-| <kbd>Esc</kbd> | Leave Curve mode (in Shaper mode). The curve stays selected |
+| <kbd>Shift</kbd> + wheel | Thicker or thinner |
+| <kbd>Alt</kbd> + wheel | Bigger or smaller around the point you aim at (a taper) |
+| <kbd>Esc</kbd> | Stop drawing (in Shaper mode). The curve stays marked |
 
-Picking another shape (`//sel box`, or another tile) leaves Curve mode too.
+### Props by hand
+
+**While you use the Props tool**, the hint row names the object you aim at (it can take a second). Then:
+
+| Input | Does |
+|---|---|
+| <kbd>F</kbd> | Pick it up. It follows your aim like a new prop |
+| <kbd>C</kbd> | Copy it at the same size and turn |
+| <kbd>E</kbd> | Place more of the same kind and size |
+| Left click | See it where you aim. With <kbd>Shift</kbd> on a copy, you keep copying after it is placed |
+| <kbd>Enter</kbd> | Put it down |
+| <kbd>Esc</kbd> | Put it back: it never moved |
+
+The rest of the time, <kbd>F</kbd>, <kbd>C</kbd> and <kbd>E</kbd> are the game's.
 
 ### Turn an object
 
-In **Props**, open the placement or selection controls. Choose **Yaw**, **Pitch** or **Roll** and use
-**Clockwise** or **Counterclockwise**. Pick 1°, 15° or 90° per click, or type an angle from 0.01° to 180°
-with up to two decimal places. Steps between the 15° marks turn on **Turn freely**. Turn it off to snap
-all three angles to 15° marks again. Preview the new turn before confirming it. The clipboard keeps whole
-cells aligned by turning 90°, 180° or 270° in either direction.
+In **Props**, under **Position** or **Move & copy**, choose **Yaw**, **Pitch** or **Roll** and press **Clockwise** or
+**Counterclockwise**. One press is 1°, 15° or 90°, or any angle you type from 0.01° to 180°. **Turn freely** is on for
+angles between the 15° marks; turn it off to snap to them again. What you copied turns by quarter turns only.
+
+## The tools in detail
+
+### Filling and clearing
+
+- **Clearing takes the objects too.** `//set air`, **Clear** (`//excavate`) and <kbd>Delete</kbd> also remove the
+  furniture, props, stations, chests, trees, bushes, rocks and loose pickups in the area, in the same undo step. The
+  preview marks each one with a red post. `props=no` leaves them all. A chest or station with items in it stays unless you
+  type `confirm`; undo brings the items back.
+- **Remove one material:** choose **Replace**, pick the material in **Change** and **Air (empty)** in **Into**.
+- **Clear cube** clears a cube where you aim, without marking an area first.
+- **Filling a hole:** `//fill <material> <radius> [depth]` fills the hole around your feet. When your group has a
+  selection limit, it looks through at most four times that many cells, from your feet down. If the hole goes on below
+  that, use a smaller radius or depth.
+- **Floating bits:** old edits can leave specks of ground in the air. Mark the spot and the air above it, choose
+  **Ground → Area → Smooth**, and turn on **Clear floating bits only** (`//smooth fragments=yes`). It removes only
+  loose specks: cells less than half full (fill 1 to 127) that touch no firm ground. The shape of the ground and your
+  buildings stay as they are. **Dig**, **Smooth** and **Level** clear such specks by themselves.
+
+### Shapes
+
+Shapes go where you aim, or fill the area you marked with **Fit the marked area**.
+
+**Wedge** is a ramp: nothing at its low side, full height at the back, as wide as the area. **Face me** turns the low side
+toward you; or pick north, east, south or west, and <kbd>R</kbd> turns it a quarter while you aim. **Free** climbs evenly
+to the back. **15°, 30°, 45°** or **60°** keeps that angle and runs flat to the back once it is at full height. Ground
+materials make a smooth slope, building blocks make steps.
+
+### Paths and curves
+
+- **Make path** lays a path of your material on the ground along a Curve, up and down hills. The card sets its depth and
+  how much to clear above it. The Curve sets its width.
+- **A flat Curve** (`//sel curve flat`) keeps its own height instead: a road that stays level across, a ramp or a wall.
+  For an even ramp, place one point at the bottom and one at the top. Where the ground dips below it, the band floats:
+  `//expand <cells> down` takes it down to the ground.
+
+### Brushes and materials
+
+Pick **Ground → Brushes** on the ring, choose a brush, and hold left click on the ground. (On the Ground card, press
+**Start shaping** first.) One held stroke is one undo step. `//brush` gives you a **Shaper Brush**, which paints outside
+Shaper mode too.
+
+- **Smooth** moves ground from bumps into the dips beside them, so let the brush cover the low spot too. Level ground
+  stays as it is. For a flat cut, use **Level**.
+- **Smooth** and **Level** always use the material that is already there.
+- **Sampling:** middle click ground or a block to take its material into **Paint**. It changes nothing in the world. If
+  it switched your tool to Paint, <kbd>Esc</kbd> takes you back to the tool and material you had, until you paint. With
+  the **Shaper Brush** in your hand, <kbd>Esc</kbd> takes you back the same way, and is the game's key again once you
+  paint. An active mix stays until you clear it or choose the sample instead.
+
+### Water
+
+Pour it with Fill's material picker (**Water**), or turn one material into water with Replace (**Into → Water**). Typed:
+`//set water`, `//fill water`, `//replace stone water`. **Drain** is under Fill & replace.
+
+Water rises from the bottom up and drains from the top down. It's the game's own water: some can flow past the area
+afterwards, and lakes and rivers can flow back after a drain. Replace changes only the cells of that material, not a cave
+beside them.
+
+### Copying, pasting and moving
+
+Your copy follows your crosshair. A click shows it in place; a second click or <kbd>Enter</kbd> makes it.
+**Keep existing blocks** pastes without overwriting. Every object keeps its spot, turn and size. An object belongs to the
+area when the point it stands on is inside; if a big one only reaches in, Shaper says so.
+
+**Fitting a build to a slope.** Turn on **Fit build to site** in **Copy & paste**, or type `//paste site=yes`. Choose
+which rooms and doorways to clear, which floor cells get supports, their material and how deep they may go. Outside the
+build, the hillside stays. The preview shows additions, clearances, supports and what is in the way, and the card says
+why it can't go somewhere. All of it: [Site placement](docs/SITE-PLACEMENT.md).
+
+### Saving and sharing Blueprints
+
+**Save:** choose **Save Blueprint** in Blueprints or Copy & paste, give it a name, take the **Marked area** or the
+**Clipboard**, and switch **Include terrain** or **Include objects** off if you don't want them. **Save to this PC**
+replaces your own Blueprint of the same name. `//bp save <name>` saves a copy on the server.
+
+**Place:** **Place it** puts one in your hands like a paste. Admins look after the server's library, and every builder can
+place what is in it.
+
+**Share:** **Share** gives you a code to pass on. On Crucible you can also sign in and list the build for everyone.
+Browse Crucible by tag or builder, or look up a code. What you take from there is kept on your PC with its credits. If
+Crucible has another version, or you changed yours, you choose which one to keep.
+
+**Data pack** exports a Blueprint for a
+[Kiln data pack](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/data-packs.md). The game's structures
+keep no prop size, so its props come out at their normal size.
 
 ## Commands
 
-Every command works as `//action` and as `/sh action` (or `/shaper action`). Tab completes material and Blueprint
-names. Typed changes happen at once, like WorldEdit, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> or `//undo` takes them back.
-`/sh help` lists the groups you may use; `/sh help <group>` or `/sh help <action>` tells you more.
+Type a command as `//action` or `/sh action` (`/shaper action` works too). Typed changes happen at once, without a
+preview; `//undo` takes them back. Tab completes names. `/sh help` lists the groups you may use, and `/sh help <group>`
+or `/sh help <action>` tells you more.
 
 **Materials** are the game's names in lower case, with `_` for spaces: `stone`, `desert_sand`, `stone_block`, `air`.
-A mix gives weights: `stone:3,dirt:1`. **Masks** pick which cells change: `mask=surface`, `mask=solid`, `mask=air`,
-`mask=ground`, `mask=blocks` or materials, joined with commas. **Switches:** `-t` temporary, `-k` kept, `-p` include
-protected things (admins), `-r` props give their item back when taken apart.
-
-**Remove floating terrain fragments without smoothing:** select the affected spot and the air above it, open
-**Ground → Whole area → Smooth area**, and turn on **Clear floating bits only**. Preview and apply it as usual;
-**Undo** takes it back. Commands also work: `//smooth fragments=yes` or `/sh smooth fragments=yes`.
-This only clears detached components whose cells all have fill 1–40, and resets the material left on empty cells: an
-empty cell right above ground takes that ground's material (as the game leaves it), and a material on an empty cell that
-touches nothing is cleared. It changes no fill of connected ground, leaves buildings unchanged, and keeps anything that
-reaches the edge of the read area because its support is unknown.
-No material or strength is needed. Dig, Smooth and Level brushes, plus the area Smooth and Level tools, also
-clear these fragments from their result, and leave the cells they empty as the game does: fill 0, keeping the
-ground's material where it still touches ground (the empty cell right above ground carries that ground's material). Raise preserves low-fill cells so weak dabs can build terrain up gradually.
+A mix gives weights: `stone:3,dirt:1`. **Masks** pick which cells change: `mask=surface`, `solid`, `air`, `ground`,
+`blocks` or materials, joined with commas. **Switches:** `-t` temporary, `-k` kept, `-p` include protected things
+(admins), `-r` props give their item back when taken apart.
 
 | Group | Commands |
 |---|---|
-| **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|ellipsoid\|cylinder\|outline\|curve [round\|flat]] [keep]` · `//polygon [add [x y z]\|undo\|finish\|clear]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
-| **Fill and shape** | `//set <material or mix> [mask=...]` (`//set air` removes objects too: `[props=no]` keeps them, `[confirm]` removes chests with items) · `//replace <from material> <material or mix or water>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
-| | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//wedge <material> [radius] [height] [facing=n\|e\|s\|w] [angle=free\|15\|30\|45\|60]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
-| | Ground: `//excavate [ground\|blocks\|all] [props=no] [confirm]` (all: objects too) · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
-| | Water: `//set water` (your area) · `//replace <from material> water` (only that material) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
-| **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |
-| **Clipboard** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [site=yes] [at=x,y,z] [dx= dy= dz=]` · `//site <status\|auto\|clear\|support\|drop\|material\|replacebuildings\|reset\|export\|import>` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction] [confirm]` |
-| **Blueprints** | `//bp list` · `//bp save <name> [terrain=no] [props=no]` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
-| **Props** | `//prop-place` · `//prop-move [confirm]` · `//prop-rotate [confirm]` · `//prop-duplicate` · `//prop-delete [confirm]` · `//props-select` · `//props-walls`. Move, turn, copy and remove work on every object, trees and stations too. The Props card is the easy way, and <kbd>F</kbd> / <kbd>C</kbd> / <kbd>E</kbd> pick up, copy and place more by hand (Keys and mouse) |
+| **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|ellipsoid\|cylinder\|outline\|curve [round\|flat]] [keep]` · `//polygon [add [x y z]\|undo\|finish\|clear]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` · `//plan [on\|off\|toggle\|center\|reset]` |
+| **Fill** | `//set <material or mix> [mask=...] [props=no] [confirm]` · `//replace <from material> <material or mix or water>` · `//fill <material> <radius> [depth]` · `//walls`, `//outline`, `//floor`, `//ceiling`, `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` · `//excavate [ground\|blocks\|all] [props=no] [confirm]` · `//clearcube [size] [height=] [anchor=bottom\|center] [at=x,y,z] [props=no] [confirm]` |
+| **Shapes** | In your area, or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//wedge <material> [radius] [height] [facing=n\|e\|s\|w] [angle=free or 1 to 89]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` (as thick as you set it, also past the edge of the marked box) · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor] [anchor=x,y,z]` (with an anchor it stands on that cell instead) |
+| **Ground** | `//smooth [strength 0.01-1] [fragments=yes]` · `//flatten [height]` · `//raise [cells] [material=]` · `//lower [cells]` · `//path <material or mix> [width=] [depth=] [clear=]` (along your Curve) |
+| **Water** | `//set water` (your area) · `//replace <from material> water` · `//fill water [radius] [depth]` (the hole around you) · `//drain [radius]` (your area, or a circle around you). `//set air` leaves water alone |
+| **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` (the size is the radius in cells) |
+| **Copy** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [site=yes] [at=x,y,z] [dx= dy= dz=]` · `//site` ([its own page](docs/SITE-PLACEMENT.md#commands)) · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction] [props=no]` · `//move <cells> [direction] [props=no] [confirm]` |
+| **Blueprints** | `//bp list` · `//bp save <name> [terrain=no] [props=no]` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server's library). `//blueprint` and `//schem` work too |
+| **Props** | `//prop-place` · `//prop-move`, `//prop-rotate`, `//prop-delete [confirm]` · `//prop-duplicate` · `//props-select` · `//props-walls`. The Props card is the easy way |
 | **Zones** | `//zone action=set\|edit\|remove key=<name> source=selection\|altar noBuilding=on noTerraforming=on noGlider=on noRespawn=on visitorsOnly=on groups=<a;b>` · `//altar uncounted=on hidden=on noTeleport=on` (aim at a Flame Altar). Add `confirm` to apply |
 | **History** | `//undo [steps]` · `//redo [steps]` · `//history [offset=<n>]` · `/sh cancel` (stop a running change) |
 | **Chests** | `//chest action=place\|apply\|edit\|clear loot=<choice> [look=<choice>]`. The Loot chests card is the easy way |
 | **Tuning** | `//tuning tier=server\|admin\|trusted\|builder\|limited field=<setting> value=<value> [confirm]` · `/sh tuning.get [tier=...]` |
-| **Settings** | `//kept` (areas kept in the save) · `//release <area number\|selection>` |
+| **Settings** | `//kept` (areas kept in the save, and where they are) · `//release <area number\|selection>` · `//survival [status\|on\|off\|admins-free\|admins-pay]` (admins) |
 
 ## For server owners
 
-**Install** Kiln 0.2.0-dev.33.7 or newer and Kiln Shaper on the server and in every player's game. A player who joins
-without it is told what's missing, and the launcher offers the server's mods. A host has every part of Shaper.
-
-**Survival building.** Set `requireMaterials` in `kiln/config/kiln-shaper-server.json` to `true` to check each
-player's unlocks before charging for building or painting. The player needs the stock in their bag or linked Magic
-chests. If the server cannot verify an unlock, the edit stops before taking any materials. Clearing to air gives
-nothing back. Creative mode stays free. Set `adminsBuildFree` to `true` to exempt players with `shaper.admin`.
+**Install** Kiln 0.2.0-dev.33.7 or newer and Kiln Shaper on the server and in every player's game, the same version of
+Shaper everywhere. A player who joins without it is told what's missing, and the launcher offers the server's mods.
 
 **Who may use it.** The host and Kiln admins can use everything. Give other players the nodes in
 `kiln/config/permissions.json` ([Kiln's permissions](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/permissions.md)):
@@ -402,303 +383,325 @@ nothing back. Creative mode stays free. Set `adminsBuildFree` to `true` to exemp
 | Node | Lets a player |
 |---|---|
 | `shaper.use` | Use Kiln Shaper at all (outside bases) |
-| `shaper.bases` | Change things inside bases they may build in |
+| `shaper.bases` | Change, copy and save things inside bases they may build in |
 | `shaper.props` | Place, move and remove props |
 | `shaper.props.refund` | Have props they place give their item back when taken apart |
 | `shaper.schematics.import` | Bring Blueprints from their PC to the server |
 | `shaper.schematics.server` | Add and remove Blueprints in the server's library, and see it in the panel |
 | `shaper.share` | Share Blueprints on [Crucible](https://frostdev.io/kiln/crucible/blueprints) |
 | `shaper.chests` · `shaper.zones` · `shaper.tuning` | Set up loot chests, zones, tool tuning (their tier needs the tab too) |
-| `shaper.water.fill` · `shaper.water.drain` | Add water (`//set water`, `//fill water`, `//replace <material> water`), take it away (`//drain`). `shaper.water.*` gives both. Without them, help and Tab leave water out and the panel greys it |
+| `shaper.water.fill` · `shaper.water.drain` | Add water, take it away. `shaper.water.*` gives both |
 | `shaper.admin` | Everything: any base, protected things, the admin limits |
 
 ```jsonc
 "groups": { "builders": { "admin": false, "inherits": ["default"], "nodes": ["shaper.use", "shaper.bases", "shaper.props"] } }
 ```
 
-**Limits.** Each player gets one of four tiers in `kiln/config/kiln-shaper-server.json`. `shaper.admin` gets
-**admin**; the `groups` list maps permission groups to a tier (`"groups": ["builders=trusted"]`, first match wins);
-everyone else gets **builder**.
+**Limits.** Each player has one of four tiers in `kiln/config/kiln-shaper-server.json`. `shaper.admin` gets **admin**. The
+`groups` list gives permission groups a tier (`"groups": ["builders=trusted"]`, the first match wins). Everyone else gets
+**builder**. A line whose tier isn't one of the four gives its group **limited**, and the server log names the line.
 
-| Tier | Largest area (cells) | Changes a minute | Brush dabs a second | Water columns an edit | Water height (cells) | Water columns a tick | Other defaults |
-|---|---|---|---|---|---|---|---|
-| admin | no limit | no limit | no limit | no limit | no limit | 64 | every tab |
-| trusted | no limit | 120 | 20 | no limit | no limit | 32 | |
-| builder | no limit | 60 | 10 | no limit | no limit | 16 | |
-| limited | no limit | 20 | 5 | no limit | no limit | 8 | own bases only, no props, no Blueprint imports |
+| | Setting | admin | trusted | builder | limited |
+|---|---|---|---|---|---|
+| Changes a minute | `operationsPerMinute` | no limit | 120 | 60 | 20 |
+| Brush dabs a second | `brushStrokesPerSecond` | no limit | 20 | 10 | 5 |
+| Brush reach from the player (m) | `brushReachMetres` | no limit | 128 | 128 | 128 |
+| Largest area (cells) | `maxSelectionCells` | no limit | no limit | no limit | no limit |
+| Objects in one change | `maxPropsPerEdit` | no limit | no limit | no limit | no limit |
+| Water: columns in one change | `waterColumnsPerEdit` | no limit | no limit | no limit | no limit |
+| Water: height (cells) | `waterMaxHeight` | no limit | no limit | no limit | no limit |
+| Water: columns a tick (1 to 256) | `waterColumnsPerStep` | 64 | 32 | 16 | 8 |
+| Only in bases they may build in | `ownBasesOnly` | no | no | no | yes |
+| No props | `noProps` | no | no | no | yes |
+| No Blueprints from their PC | `noSchematicImport` | no | no | no | yes |
 
-**There is no size limit by default.** Set `maxSelectionCells` on a tier to cap the cells one change may touch (a
-server whose file already has a number keeps it). A very big edit can run for a long time, use a lot of memory, and
-stall or crash the server or a player's game: if you'd rather nobody tried, set a limit. Each tier also has
-`maxPropsPerEdit` (the most objects one change may place, move or remove, `//set air`, Clear, cut and paste included),
-`ownBasesOnly`, `noProps`, `noSchematicImport` and `tabs` (all tiers but admin leave out Chests, Zones and Tuning). A
-cell is a 0.5 m cube. `waterColumnsPerEdit` is how many 0.5 m squares of water one water edit may fill or drain, and
-`waterMaxHeight` how many cells tall (it also caps `//drain`'s radius and `//fill water`'s depth). For every one of
-these, 0 means no limit, and 0 is the default. Kiln sets no water limits of its own, so these are where you set them.
-`waterColumnsPerStep` (1 to 256) is how many columns the server pours or drains each tick: Kiln reads each column over
-its height before and after it writes, so a bigger number finishes a big water edit sooner but makes each server tick
-longer. The defaults keep a tick's water work small. `//drain` works in layers 4 m (8 cells) tall, from the top layer
-down, and skips the layers above the water after reading where the water starts in each column. A layer is cheaper
-than a whole column, so a drain takes more of them each tick, as many as cost the server what `waterColumnsPerStep`
-whole columns would: a tick's work stays the same, and a drain takes about as long as before (less when there is air
-over the water, up to about half as long again when every layer holds water). An area up to 8 cells tall drains in one
-layer, exactly as before. Filling (`//set water`, `//fill water`, Replace into Water and the panel's pour) uses the
-same layers and tick budget in the opposite order: the lowest layer across the area first, then the next one up.
-Layers known to be solid are skipped. Counts still show distinct columns and all the water poured, and it is one undo
-step even when the area takes many layers.
+A cell is a 0.5 m cube, and 0 means no limit. `tabs` picks the tabs a tier may use; all tiers but admin leave out Chests,
+Zones and Tuning. `waterMaxHeight` also caps the depth of `//fill water` and the width of `//drain`. A refusal names bases and
+protected things only within `brushReachMetres` of the player (128 m when it is 0; admins see all of them).
 
-**Config files** (in `kiln/config/`; the Kiln Launcher's Configs window edits them too):
+**There is no size limit by default.** A very big change can run for a long time, use a lot of memory, and stall or crash
+the server or a player's game. If you'd rather nobody tried, set `maxSelectionCells`. `//fill water` and `//path` then
+also refuse to look through far more ground than the limit. A higher `waterColumnsPerStep` finishes big water changes
+sooner but makes each server tick longer.
 
-| File | Setting | Default |
+**Survival building.** `/sh survival on` makes building and painting cost materials: a player needs them unlocked, and in
+their bag or linked Magic chests. If the server can't check an unlock, nothing is changed or taken. Clearing gives nothing
+back, Creative mode stays free, and undo is off while costs are on. Leave before a paid build ends, and the materials it
+didn't use come back the next time you use Shaper. `/sh survival admins-free` lets players with `shaper.admin` build for
+free.
+
+**Config files** are in `kiln/config/`. The Kiln launcher's Configs window edits them too.
+
+| `kiln-shaper-server.json` | Does | Default |
 |---|---|---|
-| `kiln-shaper-server.json` | `temporaryByDefault`: new changes go at the next restart | `false` |
-| | `allowPastedChestLoot` lets the game roll fresh loot in new copies of world loot chests | `false` |
-| | `historyEntries` / `historyCells`: undo history kept per player (the newest change always stays undoable, however big) | 64 / 25,165,824 |
-| | `editPartCells`: how many cells a very big edit reads at a time (32,768 to 67,108,864) | 4,194,304 |
-| | `previewFaces`: the most faces one preview sends | 50,000 |
-| | `schematicMemoryMiB`: memory for Blueprints players send, all together | 256 |
-| | `unsafeProps`: more props to leave out of the picker | empty |
-| | `tuning`: tool sizes and switches for the server, with overrides per tier | all 1, off |
-| `kiln-shaper-client.json` | `airDistance`: how far the aim point sits in the air (m) | 8 |
-| | `snapToFace`: clicks pick the cell in front of the face you look at | `false` |
-| | `showHud`: the Shaper line in Shaper mode | `true` |
-| | `fallbackFaceBudget`: preview detail where see-through faces aren't available | 2,000 |
+| `requireMaterials` / `adminsBuildFree` | Survival building / admins don't pay | `false` |
+| `temporaryByDefault` | New changes go at the next restart | `false` |
+| `allowPastedChestLoot` | Copies of the world's loot chests may roll fresh loot. Copying never copies what was inside | `false` |
+| `historyEntries` / `historyCells` | Undo steps and cells kept per player. The newest change always stays undoable; 0 entries turns undo off | 64 / 25,165,824 |
+| `editMsPerTick` | Server time one big change may use each tick, in milliseconds (0.25 to 50); all big changes running at once share at most four times this | 2 |
+| `editChunksPerTick` | The most pieces of the world one change writes each tick (0: only the time counts) | 0 |
+| `editObjectsPerTick` | The most objects one change places or removes each tick (1 to 4,096) | 64 |
+| `editPartCells` | How many cells a very big change reads at a time (32,768 to 67,108,864) | 4,194,304 |
+| `previewFaces` | The most faces one preview sends (at most 50,000) | 50,000 |
+| `schematicMemoryMiB` | Memory for Blueprints players send, all together | 256 |
+| `unsafeProps` | More props to leave out of the picker | empty |
+| `tuning` | Tool sizes and switches for the server, with overrides per tier | all 1, off |
 
-Pasting, stacking, placing or duplicating a world loot chest skips its first loot roll by default.
-Allowing the roll does not guarantee items. Some copied chests have no link to a loot source.
-This setting never copies the original inventory and leaves ordinary storage alone.
+| `kiln-shaper-client.json` (each player's own) | Does | Default |
+|---|---|---|
+| `airDistance` | How far the aim point sits in the air (2 to 64 m) | 8 |
+| `snapToFace` | Clicks pick the cell in front of the face you look at | `false` |
+| `textSize` | Shaper's text size: 80, 100, 120 or 140, or 0 to follow Kiln's | 0 |
+| `showHud` | Shaper's hint row, and in Shaper mode the badge at the top and the ring on the crosshair | `true` |
+| `sidePanel` / `sidePanelLeft` | Show the side panel / put it at the left edge | `true` / `false` |
+| `showBrushHologram` | Show what the Shaper Brush in your hand would change | `true` |
+| `fallbackFaceBudget` | Preview detail where see-through faces aren't available | 2,000 |
 
-The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player's own Blueprints in
+The server's library is in `kiln/data/kiln-shaper/schematics/`. Each player's own Blueprints are in
 `kiln/config/kiln-shaper/schematics/` on their PC (a launcher profile with its own folders uses those instead).
 
-**Kilnwarden.** A Kiln Shaper page for the [Kilnwarden](https://www.nexusmods.com/enshrouded/mods/419) web admin panel
-(who may use Shaper, each group's tier, tier limits, tool tuning) comes in its next update. Until then, edit the files.
+**Kilnwarden.** The [Kilnwarden](https://www.nexusmods.com/enshrouded/mods/419) web admin panel, 0.2.9 or newer, has a
+Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning and the server's settings.
 
 ## Safety
 
-- **A preview changes nothing.** It only reads the world. A change happens when you press <kbd>Enter</kbd>, click a
-  placed shape or paste again, hold a brush, or type a command.
-- **Undo** puts back what Shaper changed, one change at a time, and leaves alone any cell someone changed since.
-- **Protected things stay.** Flame Altars and chests with items in them stop a change that would remove them. Copies
-  and Blueprints leave altars out. An admin can tick *Include protected objects* (or type `-p`) for one change; even
-  then, a chest or station with items stays unless the command also says `confirm`, and Flame Altars always stay.
-- **What a change leaves, it says.** Objects with special settings (a loot chest's settings, say), objects Shaper can't
-  place again at their size, and spawn points, zones and other things the world runs on stay where they are.
-- **Bases and zones.** Changing a base needs `shaper.bases` and a base you may build in (admins: any base); a tier
-  with `ownBasesOnly` works only inside such bases. Zones stop everyone but the groups you name and a world's host.
-- **Water goes only where you may build.** Each column is checked as it is written, with a cell around it: Shaper
-  writes no water into a base you can't build in or a protected area (admins: unless they use `-p`). After that it
-  flows like the game's own water.
-- **The server decides.** Your game only asks; the server checks your rights and limits before anything changes, and
-  big changes run a slice at a time so the server keeps up. `/sh cancel` stops one and puts back what it did. Water
-  is the exception: canceling keeps the water already poured or drained, as one step `//undo` can take back.
+- **A preview changes nothing.** A change happens when you press <kbd>Enter</kbd>, click a placed shape or paste again,
+  hold a brush, or type a command.
+- **Undo** puts back what Shaper changed, one step at a time, and leaves alone what someone else changed since. It follows
+  the same base and protection rules as any other change: a step you may not make now stays in your history. **Zones,
+  altar rules, tool tuning and Release have no undo.**
+- **Bases.** Changing or copying a base needs `shaper.bases` and a base you may build in (admins: any base). Saving it as
+  a Blueprint needs the same. A tier with `ownBasesOnly` works only inside such bases.
+- **Zones** stop everyone but the groups you name and a world's host. An admin can change ground and blocks in one with
+  *Include protected objects*; for objects, exempt a group.
+- **Flame Altars and chests with items** stop a change that would remove them. An admin can turn on *Include protected
+  objects* for one change (typed: `-p`). Even then, a chest or station with items stays unless you type `confirm`, and
+  Flame Altars always stay. Copies and Blueprints leave altars out.
+- **A change says what it leaves behind:** objects with special settings, objects Shaper can't place again at their size,
+  and what is protected.
+- **Water** goes only where you may build. After that it flows like the game's own water.
+- **The server decides.** Your game only asks. Big changes run a slice at a time so the server keeps up. `/sh cancel`
+  stops one; what it already changed stays, as one step `//undo` can take back. A cut or move goes back whole.
 
 ## Known limits
 
-- **Water flows.** `//undo` takes back the water that is still where it was put, and puts drained water back where
-  nothing has refilled it since; it says so when some had flowed or drained away. A server with undo turned off
-  (`historyEntries` 0) asks you to type `confirm` first. Water outside bases and kept areas is gone after a restart
-  when the change was temporary; inside them the game saves it anyway.
-- **Water editing depends on the server's game build.** On a game build where Kiln can't edit water, Shaper says
-  "Water editing isn't available on this server's game build."
-- **Brush history.** A held stroke in Shaper mode or with the Shaper Brush uses one undo step on worlds with
-  build transactions. Switching brush kind, **Kept** or **Temporary**, or **Include protected objects** starts
-  a new step. Canceling, starting another edit, using history, disconnecting or stopping the server closes the stroke.
-  A typed `//brush ... at=x,y,z` dab without a stroke ID gets its own step. Worlds without build transactions
-  also record each dab separately. Survival material costs disable undo and redo while active.
+**Objects**
+
+- **Props outside a base go at the next restart.** The game keeps placed objects only inside a base. Shaper says so when
+  you place, move or copy one outside; build a Flame Altar there first if it should stay.
+- **Props, loot chests and Fit build to site can't be temporary.**
+- **Picking an object up by hand places a fresh one** where you put it down, so an object with items or special settings
+  can't be picked up. The hint says why.
+- **An object can come back without its item.** When you undo or redo a move after the object was taken apart, it comes
+  back but gives nothing when it's taken apart, because its item was already given.
+- **A loot chest of the world loses its loot when you move, turn or remove it** before anyone has opened it. Shaper says
+  so first.
+- **A prop stretched unevenly** (taller than it is wide, say) can't be moved, turned or copied. `//set air` still clears
+  it, and undo brings it back unstretched.
 - **Resized props after a restart** show at their size, but the game gives them their normal size to bump into.
-- **Picking an object up by hand places a fresh one.** Kiln can't move an object in place yet (the game builds a fixed
-  object's collision once), so putting one down removes it and places a new one in one undo step. An object with items,
-  loot chest settings, altar settings or a hold can't be picked up; the hint and the Props tab say why. When Kiln can,
-  Shaper will move them in place.
-- **The aimed object's name** shows up to a second after you aim at it (it rides on the once-a-second wall check), and
-  the server finds the object nearest the point you aim at, within 2 m of it.
-- **A prop stretched unevenly** (taller than it is wide, say) can't be moved, turned or copied: it stays where it is
-  (copies leave it out), and the reply says so. The game places a prop at one size. `//set air` still clears it, and
-  undo brings it back unstretched.
-- **Very big edits take time and memory.** There's no size limit by default, so a map-sized edit runs until it's done
-  (in parts of 4,194,304 cells, the most Kiln takes at a time, all in one undo step) and can stall or crash a server or
-  a game. Smoothing, flattening, raising and lowering look at their whole area at once, and so does any edit that only
-  changes the surface (`mask=surface`), so they stop at about two billion cells. Clearing takes objects a few dozen a server tick, in the same undo step as the ground.
-- **A chest with items needs `confirm`** to be cleared, cut or moved. Undo brings it back with its items and loot
-  settings, but Shaper still asks first until a running game shows that the game doesn't also drop them on the ground.
-  Without `confirm`, a chest that gets items after you typed the command stays where it is.
-- **Not yet checked in a running game:** whether a removed tree grows back after a server restart, whether players
-  far away still see it until they come closer, and whether undoing a cleared chest gives its items back exactly once.
-- **Blueprints exported for a data pack** place their props at normal size: the game's structures keep no prop size.
-- **Props keep the size they were saved at, however large.** Server owners decide who may paste Blueprints.
+- **Mirroring** turns and moves each object to its mirrored spot, but a lopsided object can't be truly mirrored.
+- **The invisible walls** show while you use the Props tool. **Always show wall outlines** in Props shows them with every
+  tool.
+
+**Undo and saving**
+
 - **History is per session.** It is gone when the server restarts or when you leave.
-- **Kept changes outside bases** show as extra Flame Altars in the game's world list. That's how the save keeps them:
-  they aren't real altars. Settings lists them, and **Release** lets one go back to how the game made it.
-- **Saving a Blueprint:** use **Save Blueprint** in Blueprints or Copy & Paste, give it a name, choose **Marked area**
-  or **Clipboard**, toggle **Include terrain** or **Include objects** (unchecking **Include terrain** saves building blocks
-  only and trims empty terrain space), then **Save to this PC**. A personal Blueprint with the same name is replaced.
-  `//bp save <name> [terrain=no] [props=no]` and the server-copy **Save to this PC** action still work too.
-- **Controllers** can switch tools and step back in the card; the tool ring needs a mouse.
-- **Curves** hold up to 256 points. A round curve's radius goes from 0.5 to 64 cells; a flat one is 1 to 128 cells wide
-  and tall, and `size=` sets a point's thickness from 10% to 400%. When your group has a selection limit, a curve far
-  bigger than it is refused as you place the point that makes it so. Curve clicks, slider moves and wheel notches count
-  against your brush rate.
-- **Spheres, cylinders and outlines** can be spread as far as you like. When your group has a selection limit, one
-  whose box holds more than four times that limit is refused before the server counts it (an outline with more than
-  four corners gets a quarter of the room per four corners). A thin shape spread across a vast box takes the server a
-  while to count, in the background.
-- **A change looks at the whole box around a curve.** A very long curve that runs diagonally and climbs works on a big
-  box though it holds few cells, so it takes longer, and with a selection limit set it can be refused as too big at
-  once: split it into shorter curves. Base and kept-area checks use that box too.
-- **Sweeping a free curve** reads where you aim up to 30 times a second (fewer for players with a lower brush rate),
-  so sweep slowly through tight bends.
-- **Zones** can be a box, a ball or a cylinder, not an oval, an outline or a curve. Props are placed at their mirrored
-  spot and turn, but a lopsided object can't be truly mirrored.
+- **Survival building turns undo and redo off.** So does a server with `historyEntries` 0.
+- **Undoing water** takes back the water that is still where it was put, and says so when some has flowed away.
+- **Temporary water** inside bases and kept areas stays anyway, because the game saves it.
+- **Kept changes outside bases** show as extra Flame Altars in the game's world list. That's how the save keeps them; they
+  aren't real altars. Settings lists what the save keeps, and **Release** lets one of yours go back to how the game made
+  it. Areas of other mods show for admins only.
+
+**Size**
+
+- **Very big changes take time and memory.** They run in parts, all in one undo step. Smoothing, levelling, raising and
+  lowering look at the whole area at once, and so does `mask=surface`, so they stop at about two billion cells.
+- **Curves** hold up to 256 points. A round one has a radius of 0.5 to 64 cells; a flat one is 1 to 128 cells wide and
+  tall. `size=` makes a point 10% to 400% as thick. Sweep slowly through tight bends.
+- **Long diagonal curves** take longer than their size suggests, because Shaper reads the whole box around them. Split a
+  very long one. Bases, zones, protected objects and kept areas go by the cells the curve really reaches; only a huge
+  shape near one still counts by its box.
+- **With a selection limit**, a shape much bigger than the limit is refused before the server counts its cells.
+
+**Not yet checked in a running game:** whether a removed tree grows back after a server restart, whether players far away
+still see it until they come closer, and whether undoing a cleared chest gives its items back exactly once.
 
 ## FAQ
 
 **Do my friends need it?** Yes: everyone who joins a server with Kiln Shaper needs Kiln and the mod. Only players you
 allow can use it; the rest just see the world.
 
-**Does it work with Advanced Terrain Edit?** Both can be installed. Shaper doesn't patch the game, but ATE changes the
-same building code, so if something acts up, try without one of them. ATE blueprints can't be imported.
+**Does it work with Advanced Terrain Edit?** You can install both. They change the same parts of the world, so if
+something acts up, try without one of them. ATE blueprints can't be imported.
 
-**Does it cost materials?** By default, changes are free and give nothing back. A server can turn on
-[survival building](#for-server-owners) to require unlocked materials and charge for placement and painting.
+**Does it cost materials?** Not by default. A server can turn on [survival building](#for-server-owners).
 
-**The panel says my group can't use something.** The server's tier for you leaves that tab out, or you lack its node.
-Ask the server owner.
+**The panel says my group can't use something.** The server's limits for you leave it out. Ask the server owner.
+
+**Water editing isn't available?** Then Kiln can't edit water on the server's build of the game yet.
 
 ## Troubleshooting
 
 ### <kbd>T</kbd> does nothing
 
-Shaper mode's key works only while you hold the **Shaper Wand** (and the server lets you use Shaper). Without it you see
-"Hold the Shaper Wand to use Shaper mode (type //wand to get one)" and the game gets the key. Type `//wand`, hold the wand
-(it goes to your bag), then press <kbd>T</kbd>. `/sh wand mode` turns Shaper mode on without the wand, and
-<kbd>T</kbd> always leaves it. If you see no reminder at all, you are not on a server that has Kiln Shaper, or it hasn't
-answered yet, or you lack the `shaper.use` permission; ask the server owner.
+Shaper mode's key works only while you hold the **Shaper Wand** or a **Shaper Brush** (and the server lets you use
+Shaper). Without one of them you see "Hold the Shaper Wand to use Shaper mode (type //wand to get one)" and the game gets
+the key. Type `//wand`, take the wand from your bag into your hand, then press <kbd>T</kbd>.
+
+If you see no reminder at all, the server doesn't have Kiln Shaper, hasn't answered yet, or doesn't let you use it: ask
+the server owner for `shaper.use`.
+
+`/sh wand mode` turns Shaper mode on without the wand, and <kbd>T</kbd> always leaves it. If you removed the key,
+`/sh wand off` leaves it.
 
 ### `//wand` does nothing
 
-1. **Check `kiln.log` for startup and command registration.** Look for `Kiln Shaper loaded.` and the startup command
-   summary line `Kiln Shaper commands: <N> registered (<M> // commands; /sh fallback available).`. If the `//` count is
-   `0`, a `Kiln Shaper: //wand is taken` (or unavailable) warning appears, or `Kiln Shaper loaded.` is missing, Shaper
-   did not load or `//wand` could not register.
-2. **Try `/sh wand` instead.** Every Shaper action has a `/sh` fallback: type `/sh wand` for the wand item,
-   `/sh wand mode` to turn Shaper mode on directly, or `/sh wand off` to turn it off.
-3. **Check for typing or prefix mistakes.** Typing `/wand` (single slash) or `// wand` (space after `//`) does not
-   match `//wand` and goes through to chat as ordinary text by default instead of running a command.
-4. **Check for conflicting chat or command mods.** Another Kiln mod can claim `//wand` (`Kiln Shaper: //wand is taken`
-   in `kiln.log`), or another chat-hooking mod or external loader can swallow `//` lines before Kiln sees them. Test
-   with other chat/command mods disabled or check `kiln.log` for warnings.
+1. **Try `/sh wand`.** Everything you can type with `//` works with `/sh` too.
+2. **Check what you typed.** `/wand` (one slash) and `// wand` (a space) go to chat as ordinary text.
+3. **Look in `kiln.log`.** You should find `Kiln Shaper loaded.` and
+   `Kiln Shaper commands: <N> registered (<M> // commands; /sh fallback available).`. If the first line is missing, Shaper
+   didn't load. If `<M>` is 0, or you find `//wand is taken`, another mod has the command or `//` is off.
+4. **Try without other chat or command mods.** One of them can take `//` lines before Kiln sees them.
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 
 ## How it works
 
-Kiln Shaper is one mod with two halves. The **client half** owns Shaper mode, the aim point, the outline, previews,
-the ring and card, the keys and your Blueprints on disk; the **server half** owns every change to the world. They talk
-over one Kiln network channel (`kiln-shaper:main`), or directly inside a game that hosts its own world.
+*From here on, this README is for modders.*
+
+Kiln Shaper is one mod with two halves. The **client half** has Shaper mode, the aim point, the outlines and previews, the
+ring, cards and side panel, the keys, Plan View and the Blueprints on your PC. The **server half** makes every change to
+the world. They talk over one Kiln network channel (`kiln-shaper:main`), or directly in a game that hosts its own world.
 
 **Every change is a request**, from a click, a key, the panel or a typed command, and goes through one pipeline on the
-server (`src/Server/RequestPipeline.cs`). It answers the first "no" in plain words: does the action exist, may the
-player use Shaper (`shaper.use`), does their tier allow the action's tab, do they hold its extra node, does the action
-support a preview, are props, imports, refunds and "include protected" theirs, is there an area when one is needed,
-does the action's own footprint check pass, can the world be changed here, is it within the size limit, is nothing of
-theirs still running, is it within the rate limit, may they build in every base it touches, and is nothing protected
-in the way. Only then does the action run.
+server (`src/Server/RequestPipeline.cs`). The first "no" is the answer, in plain words. In this order:
 
-**Previews and undo come from Kiln's build journal.** An action reads the cells, plans its changes with the game-free
-kernels in `core/`, and either sends the plan as preview faces (Kiln's surface mask, drawn as depth-tested faces) or
-writes the same plan as one Kiln.Build job: sliced over ticks, with progress and cancel, compare-and-write (a cell that
-changed since the read is left alone), and one entry in the player's own undo history. The same arguments and seed
-give the same plan, so the preview is what you get.
+1. The game and the server speak the same version of the protocol, and the action exists.
+2. The player may use Shaper, the action's tab and its extra node, and what the request asks for: a preview, props, an
+   import, refunds, protected things.
+3. There is an area if the action needs one, it stays inside the world, and the world can be changed here.
+4. Nothing else of theirs is still running, and they are within the rate limit.
+5. The action's own check of what it is about to touch passes, and that is within the size limit.
+6. They may build in every base it reaches, and no protected zone or object is in the way.
 
-**Actions live in a registry** (`src/Operations/OperationRegistry.cs`). At load the server finds every
-`IShaperOperation` class in the mod by reflection, registers it, and gives it a `/sh` action and a `//` command; help
-groups follow each action's tab. Nothing lists the actions by hand.
+A change refused at once doesn't count against the rate limit.
+
+**One plan for preview and change.** An action reads the cells and works out its changes with the game-free code in
+`core/`. A preview sends that plan as coloured faces. A change writes the same plan in one Kiln.Build transaction, a few
+blocks at a time over many ticks (`src/Ops/CellIo.cs`), with progress and cancel, and skips a cell that someone changed in
+the meantime. That makes it one step in the player's undo history. The same arguments and seed always give the same plan.
+
+**Nobody lists the actions by hand.** When the mod loads, the server finds every `IShaperOperation` class
+(`src/Operations/OperationRegistry.cs`) and gives it a `/sh` action, a `//` command and a line in the help of its tab.
 
 ## Build from source
 
-You need the .NET 10 SDK. Kiln's packages come from Kiln's public SDK feed, set in `nuget.config`
-(`https://frostdev.io/kiln/downloads/0.2.0-dev.33.7/sdk/feed/index.json`); everything else from nuget.org. Run every
-command from the repo's root or the named folder.
+You need the .NET 10 SDK. Kiln's packages come from its public feed, set in `nuget.config`. Run every command from the
+repository's root.
 
 ```sh
-dotnet build -c Release                                            # the mod (0 warnings: warnings are errors)
-(cd tests && dotnet test --blame-hang --blame-hang-timeout 60s)    # mod tests with Kiln.TestKit, one at a time
+dotnet build -c Release                                            # the mod (warnings are errors)
 (cd core.tests && dotnet test)                                     # the game-free core's tests
-dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ # dist/kiln-shaper-<version>.kiln and its release .zip
+(cd tests && dotnet test --blame-hang --blame-hang-timeout 60s)    # the mod's tests, with Kiln.TestKit
+dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ # dist/kiln-shaper-<version>.kiln and its .zip
 ```
 
-The mod tests run one at a time on purpose (`tests/AssemblyInfo.cs`): they load the mod through Kiln's real loader,
-which shares state across the process. No test needs the game.
+No test needs the game. The mod's tests run one at a time on purpose: they load the mod through Kiln's real loader, which
+shares state across the process.
 
 ## Project layout
 
 | Path | What |
 |---|---|
-| `KilnShaper.csproj`, `src/KilnShaperMod.cs` | The mod and its entry point |
-| `src/Server/` | The request pipeline, permissions and tiers, server settings, the Kiln.Build adapter, kept areas |
-| `src/Client/` | Shaper mode, keys, aim, the HUD line, client settings |
-| `src/Protocol/`, `src/CommandLine/` | The network messages and the channel; the typed command parser |
-| `src/Operations/`, `src/Ops/` | The action interface and registry; selection, fill, terrain, shape, clipboard, Blueprint, brush and history actions |
-| `src/Panel/`, `src/Preview/` | The tool ring, the card, the Blueprints card; preview pages and faces |
-| `src/Tools/` | The Shaper Wand, typed command trees with Tab completion, material names, `//fill` |
+| `KilnShaper.csproj`, `src/KilnShaperMod.cs`, `src/ShaperFeatures.cs` | The mod, its entry point and the parts it starts |
+| `src/Server/` | The request pipeline, permissions and tiers, settings, material costs, kept areas, the way to Kiln.Build |
+| `src/Client/`, `src/PlanView/` | Shaper mode, keys, aim, the hint row, client settings; the overhead view |
+| `src/Protocol/`, `src/CommandLine/` | The messages between the two halves; the reader for typed commands |
+| `src/Operations/`, `src/Ops/` | What an action is, the registry and the pipeline's traits; the actions, and reading and writing cells |
+| `src/Panel/`, `src/Preview/` | The ring, cards and side panel; preview pages and faces |
+| `src/Selections/`, `src/Tools/` | Area shapes and curves; the wand, the `//` commands with Tab completion, material names |
+| `src/Site/`, `src/WaterOps/` | Fit build to site; water |
 | `src/Props/`, `src/Chests/`, `src/Zones/`, `src/Tuning/`, `src/Share/` | Props, loot chests, zones and altars, tool tuning, Blueprint files and sharing |
-| `core/` | The game-free library: selections, masks, patterns, kernels, clipboard transforms, Blueprint thumbnails and headers |
-| `tests/`, `core.tests/` | Mod tests (Kiln.TestKit, fakes in `tests/Fakes/`) and core tests (plain xunit) |
-| `blocks/`, `icons/`, `art/` | The bigger hammer pieces, the wand's icon, the wand model's source |
+| `src/Texts/`, `locales/` | Every text a player reads, and [how to add or translate one](locales/README.md) |
+| `core/`, `src/Adapters/` | The game-free library (selections, masks, patterns, the maths of every edit, Blueprint files), and the bridge to it |
+| `tests/`, `core.tests/`, `perf/` | The mod's tests (fakes in `tests/Fakes/`), the core's tests, speed measurements |
+| `blocks/`, `icons/`, `art/` | The bigger hammer pieces, the item icons, the wand model's source |
 
 ## Adding an operation
 
-Most actions are a kernel in `core/` plus a small class in `src/`. For example, a post every four cells:
+Most actions are a function in `core/` and a small class in `src/`. As an example, a post every four cells:
+
+**1. The function.** Add it to the `EditOperations` class in `core/Ops/EditOperations.cs`:
 
 ```csharp
-// core/Ops/EditOperations.cs: a pure function, tested in core.tests/Kernels/
 public static List<CellChange> Posts(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern) =>
     Set(volume, selection, mask.And(new((_, p, _) => p.X % 4 == 0 && p.Z % 4 == 0)), pattern);
 ```
 
+**2. The action.** Make a new file, `src/Ops/PostsOperation.cs`:
+
 ```csharp
-// src/Ops/PostsOperation.cs (usings as in src/Ops/FillOperations.cs)
+using KilnShaper.Core;
+using KilnShaper.Core.Masks;
+using KilnShaper.Core.Ops;
+using KilnShaper.Core.Patterns;
+using KilnShaper.Core.Selections;
+
+namespace KilnShaper.Ops;
+
 public sealed class PostsOperation : PatternKernelOperation
 {
     public override string Id => "posts";
     public override string DisplayName => "Posts";
     public override string Usage => "posts <material or mix> [mask=...]";
-    protected override Func<SCellVolume, CoreSel, CellMask, ICellPattern, List<SCellChange>> Kernel => EditOperations.Posts;
+    protected override Func<CellVolume, Selection, CellMask, ICellPattern, List<CellChange>> Kernel => EditOperations.Posts;
 }
 ```
 
-That's all: the registry finds the class, `//posts` and `/sh posts` exist, Tab completes the material (the usage
-starts with `<material`), the help lists it under its tab's group, and the pipeline, preview and undo come from
-`KernelOperation`. For other actions, derive from `ShaperOperation` and set `Tab`, `Traits` (`Edits`, `Destructive`,
-`NeedsSelection`, `Props`, `Read`...), `PermissionNode` and `Footprint`; write only through `OperationContext.World`,
-and change nothing when `PreviewOnly` is set. To show it in the panel, add a variant to `src/Panel/ShaperJobs.cs`.
-Write the test first: kernels against fixed cell arrays, actions against the fakes.
+**3. Its texts.** Add the name and the usage to `locales/en.json`, in the top-level group `"ops"`, word for word as
+in the class. Add the same keys to `locales/ko.json`, in English if you don't speak Korean:
+
+```jsonc
+"posts": {
+  "name": "Posts",
+  "usage": "posts <material or mix> [mask=...]"
+},
+```
+
+**4. Its tests.** Test the function in `core.tests/Kernels/OperationTests.cs` and the action in `tests/KernelTests.cs`; the
+tests of Walls in both show how. Then run both test commands from [Build from source](#build-from-source).
+
+Now `//posts` and `/sh posts` work. Tab completes the material because the usage starts with `<material`. The help lists
+it, and preview, undo, limits and protection come from `KernelOperation`.
+
+**A tile in the panel** is a separate step. Search `src/Panel/`, both language files and `tests/RingGroupsTests.cs` for
+`overlay`, and add your action wherever that tool stands in a list.
+
+**Other kinds of actions** derive from `ShaperOperation`. Set `Tab`, `Traits` (`Edits`, `Destructive`, `NeedsSelection`,
+`Props`, `Read` and so on), `PermissionNode` and `Footprint`: the pipeline makes its checks from them. Write only through
+`OperationContext.World`, and change nothing when `PreviewOnly` is set.
 
 ## Kiln APIs used
 
+All of them are in Kiln 0.2.0-dev.33.7 (mod API 0.2.63), the oldest version Shaper runs on. See the
+[Kiln API reference](https://frostdev.io/kiln/api/).
+
 | Kiln | For |
 |---|---|
-| `Kiln.Build`: `BeginTransaction`, `StartJob`, `Undo`/`Redo`/`History`, `Surface`, `PlaceProp`, `Release` | Every world change, its undo entry, previews, props, kept areas |
-| `Kiln.Water`: `Fill`, `Clear`, `Column`, `WaterOptions.ColumnsPerStep` | `//set water`, `//fill water`, `//drain` (top down, reading where the water starts), in the same undo entry as the rest, at the tier's pace |
-| `BuildOptions.Scale`, `Build.PropScaleAvailable` | Props placed again at their size: moved, turned, copied, pasted, from Blueprints |
-| `LootChests.SetPolicy` / `ClearPolicy` | Loot chest settings in the undo history, in the same step as the chest |
-| `Arg.Suggest` (Kiln.Chat) | Tab completion that reads the names when you type: materials, your Blueprints, `water` |
-| `GameInput.HeldItem` (Kiln.Client) | Whether the Shaper Wand or Brush is in your hand, read by your game |
-| `ToolInput` (Kiln.Client) | Shaper mode and the wand: the mouse, the wheel and keys held back from the game |
-| `Render.CreateFaces`, `Crosshair`, `Render.Camera`, `Hud` | Preview faces, the aim point, the HUD line and toasts |
-| `Ui` with UiKit, `KeyBindings`, `KeyInput` | The ring, the card, the <kbd>T</kbd> key, number keys |
-| `Network.Channel`, `Commands` (`//` names), `Chat`, `Permissions`, `Config` | Requests and results, commands with Tab completion, nodes, settings files |
-| `Bases.MayBuild`, `Build.Bases`, `Items`, `Blocks` | Base rights, protected objects, the Shaper Wand item |
-| `BuildCursor`, `HammerMaterials`, `ScaledShapes` | Free hammer placement, hammer material, the bigger pieces |
-| `LootChests`, `RuleZones`, `AltarClasses`, `Rules` | Loot chests, zones, Architect altars, tool tuning |
-
-Shaper 1.4.0 needs Kiln 0.2.0-dev.32.23 (mod API 0.2.47): it ships as a `.kiln` package, and Kiln's Blueprint files
-no longer have a cell cap. Shaper 1.2.0 needed Kiln 0.2.0-dev.32.18. `BuildPatchSet`, `Build.ApplyPatches`, `Build.ReadInto`, `Build.TryRemoveProp`,
-`BuildOptions.KeepFilledContainers` and `TemplateInfo.Family` are new in that release; `Kiln.Water`,
-`BuildOptions.Scale`, `LootChests.SetPolicy`, `Arg.Suggest` and `GameInput.HeldItem` came in 0.2.0-dev.32.17; the rest
-has been in Kiln since 0.2.0-dev.32.16. See the
-[Kiln API reference](https://frostdev.io/kiln/api/).
+| `Build`: `BeginTransaction`, `ApplyPatches`, `ReadInto`, `Load` | Reading the world, and writing a change as one undo step |
+| `Build`: `Undo`, `Redo`, `History`, `Release`, `KeptChunks` | Undo, the History card, kept areas |
+| `Build`: `PlaceProp`, `TryRemoveProp`, `PropsOverlapping`, `PropColliderBounds`; `BuildOptions.Scale` | Objects at their size and turn, and how far they reach |
+| `Build`: `PlanSite`, `ApplySite`, `CheckPlacement`, `CheckPlacementZones` | Fit build to site, and what stands in the way |
+| `Water`: `Fill`, `Clear`, `Column` | Pouring and draining |
+| `Bases`, `RuleZones`, `AltarClasses`, `LootChests`, `Rules` | Base rights, zones, Architect altars, loot chests, tool tuning |
+| `Schematic` | Blueprint files |
+| `Permissions`, `Config`, `Players`, `Items`, `Blocks` | Nodes, settings files, who asks, material costs, the wand and the brush |
+| `Network.Channel`, `Commands`, `Arg.Suggest`, `Chat` | Requests and answers, typed commands with Tab completion |
+| `ToolInput`, `GameInput.HeldItem`, `KeyBindings`, `KeyInput` | Shaper mode's mouse and keys, what is in your hand, the Keys page |
+| `Render`, `Crosshair`, `Camera`, `Hud` | Previews, the aim point, Plan View, the hint row and messages |
+| `Ui` | The ring, the cards and the side panel |
+| `BuildCursor`, `HammerMaterials`, `WorldTables` | Free hammer placement, any material on the hammer, the bigger pieces |
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 
