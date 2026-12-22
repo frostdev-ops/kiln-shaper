@@ -231,6 +231,10 @@ public sealed partial class ShaperPanel
 
     // ---- More options ----
 
+    /// <summary>Whether <paramref name="v"/>'s card offers "Include protected objects and zones": to an admin, and not where it does
+    /// nothing (a copy fitted to the ground leaves protected objects where they are either way).</summary>
+    internal bool OffersProtected(JobVariant v) => session.Grant.Admin && !(v.Op == "paste" && siteFit);
+
     /// <summary>Whether <paramref name="v"/>'s card has the More options fold. Remove objects has none: nothing in it is the tool's.</summary>
     internal static bool HasMoreOptions(JobVariant v) => v.Op != ShaperJobs.RemoveObjects;
 
@@ -256,7 +260,7 @@ public sealed partial class ShaperPanel
         }
         if (temporary) Sentence(ui, k, ShaperLocale.Get("panel.options.temporary_note"));
         else changed |= Switch(ui, ShaperLocale.Get("panel.options.temporary_once"), ref temporaryOnce);
-        if (session.Grant.Admin)
+        if (OffersProtected(v))
         {
             changed |= Switch(ui, ShaperLocale.Get("panel.options.include_protected"), ref includeProtected);
             // protect-scope (Wulfhram): the switch is one change only (it turns off when a change is made); say so.

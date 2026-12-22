@@ -247,6 +247,17 @@ public sealed class ToolCardTests
     }
 
     [Fact]
+    public void A_copy_fitted_to_the_ground_does_not_offer_protected_objects()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.Choose("copy", "copy.paste"));
+        Assert.True(r.Panel.OffersProtected(Variant("copy.paste")));
+        r.Panel.SetSiteFit(true);
+        Assert.False(r.Panel.OffersProtected(Variant("copy.paste")));
+        Assert.True(r.Panel.OffersProtected(Variant("fill.set")));
+    }
+
+    [Fact]
     public void What_a_copy_replaces_is_one_choice_of_three()
     {
         using var r = new Rig();

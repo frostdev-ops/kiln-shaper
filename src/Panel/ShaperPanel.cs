@@ -491,11 +491,11 @@ public sealed partial class ShaperPanel : IShaperPanel
     /// <summary>Reads the history again without its summary taking the footer from what was just said there (an undo's own
     /// words).</summary>
     private void RefreshHistoryQuietly() { quietHistory = true; RefreshHistory(); }
-    /// <summary>The player asks for the history (its card, Refresh): its summary goes in the footer, even while a quiet reading
-    /// is still on its way.</summary>
+    /// <summary>The player asks for the history (its card): why it can't be read goes in the footer, even while a quiet reading is
+    /// still on its way.</summary>
     private void AskHistory() { quietHistory = false; RefreshHistory(); }
-    /// <summary>An answer to the history or kept areas list (<paramref name="read"/>). The history's summary goes in the footer
-    /// only when the player asked for the list and still has its card open. The server sends twelve changes at a time: until the
+    /// <summary>An answer to the history or kept areas list (<paramref name="read"/>). Why the history can't be read goes in the
+    /// footer only when the player asked for the list and still has its card open. The server sends twelve changes at a time: until the
     /// last of them is here, the old rows fill the list up to its old length, so the card stays where it is scrolled to.</summary>
     private bool ReadList(Func<bool> read)
     {

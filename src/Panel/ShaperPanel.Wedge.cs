@@ -128,7 +128,7 @@ public sealed partial class ShaperPanel
             var tile = FeelDraw.Tile(k, wedgeFacingTileIds[i], x, c.ScreenY, x + side, c.ScreenY + side, wedgeFacing == id);
             float inset = tile.Width * .16f;
             if (GlyphImage(wedgeFacingGlyphs[i], 255, 251, 236) is { } arrow) PanelLayout.Picture(ui, k, arrow, tile.X0 + inset, tile.Y0 + inset, tile.Width - 2 * inset);
-            FeelDraw.TileFront(k, tile);
+            FeelDraw.TileFront(k, tile, badge: false); // so small a tile would lose its arrow under the check mark
             if (Pointed(k, tile.Item)) { k.Tip(x, c.ScreenY - k.U(24), WedgeFacingLabel(id), right); Hint(note); }
             if (tile.Clicked) SetWedge(id, wedgeAngle);
         }

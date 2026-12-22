@@ -113,7 +113,9 @@ public sealed partial class ShaperPanel
                     historyId = session.Send("history", new ShaperArgs().Set("offset", next).Set("limit", 12));
                 }
             }
-            Message = result.Text; return true;
+            // The list itself says how many there are, and the card says once that a restart empties it.
+            if (!result.Ok) Message = result.Text;
+            return true;
         }
         if (result.Id == keptId && keptId != 0)
         {

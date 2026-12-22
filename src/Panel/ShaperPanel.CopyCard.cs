@@ -62,13 +62,13 @@ public sealed partial class ShaperPanel
         if (turn >= 0) TurnCopy(turn);
         Section(ui, k, ShaperLocale.Get("panel.copy.lands"));
         DrawReplaces(ui, k);
+        OptionSwitch(ui, "copy.objects", ShaperLocale.Get("panel.copy.bring_props"), ref includeProps);
         if (siteFit) DrawSiteControls(ui, k);
         else
         {
             bool fit = false;
             if (Switch(ui, ChipLabel(ShaperLocale.Get("panel.copy.fit_ground"), "copy.site"), ref fit)) SetSiteFit(fit);
         }
-        OptionSwitch(ui, "copy.objects", ShaperLocale.Get("panel.copy.bring_props"), ref includeProps);
         if (CopiedAt is { } from && SmallLine(ui, k, "copy.back", ShaperLocale.Get("panel.copy.where_copied"))) PasteBack(from);
         DrawSaveBlueprint(ui);
         DrawMoreOptions(ui, k, v);
