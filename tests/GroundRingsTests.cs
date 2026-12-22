@@ -131,7 +131,7 @@ public sealed class GroundRingsTests
             : new ShaperTarget(solid, false, new AimRay(new(-4, 5, 3), Vector3.UnitX, solid, front)) { SolidCell = solid, SurfaceNormal = -Vector3.UnitX, SurfacePoint = new(2, 5.1, 3.2) };
         var view = new CameraVisualSnapshot(CameraPose.LookAt(new(-8, 7, -1), new(2, 5.25, 3.25), Vector3.UnitY), 60, 16f / 9f, .1f, 500, 10, 10, 1, TimeSpan.FromMilliseconds(2));
         var sink = new Lines();
-        var brush = new BrushLook("dig", 4, .5, "soft", 0, lift);
+        var brush = new BrushLook("dig", 4, .5, "smooth", 0, lift);
         new AimDrawer(ground).DrawWorld(new WorldCanvas(sink, ViewLens.Of(view, PlanView.PlanViewport.Full(1920, 1080)), 1),
             new AimFrame(1000, ShaperGrid.Default, target, AimToolState.ForBrush(brush), new ShaperSelectionState(0, null, null, null, 0), false, false, false, 900, 0, null, 0, null));
         return sink.Count;
