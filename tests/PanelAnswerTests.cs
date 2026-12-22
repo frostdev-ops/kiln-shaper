@@ -285,6 +285,22 @@ public sealed class PanelAnswerTests
     public void Only_the_rows_in_view_and_a_margin_are_drawn(float top, int first, int end) =>
         Assert.Equal((first, end), PanelLayout.RowsInView(top, 100, 25, 0, 400));
 
+    [Fact] public void The_picker_starts_at_its_first_row_after_a_new_search_or_tab()
+    {
+        var (_, panel, _) = Rig();
+        using var p = panel;
+        p.OpenMaterialPicker();
+        p.PickerPageNow(); p.PickerMoved();                  // as it opens
+        Assert.False(p.PickerMoved());                       // the same page next frame keeps its scroll
+        p.PickMaterial(12, addToMix: true);
+        Assert.False(p.PickerMoved());                       // and so does a pick, on a list that didn't change
+        p.SearchMaterials("sand");
+        Assert.True(p.PickerMoved());
+        Assert.False(p.PickerMoved());
+        p.ShowPickerTab(0);                                  // All again (it opened on the first group: nothing recent yet)
+        Assert.True(p.PickerMoved());
+    }
+
     [Fact] public void Materials_have_this_players_names_and_the_search_finds_both()
     {
         var names = new Dictionary<uint, string>();

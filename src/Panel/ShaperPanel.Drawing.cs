@@ -388,7 +388,16 @@ public sealed partial class ShaperPanel
 
     /// <summary>A small secondary button as wide as its words; <paramref name="beside"/>: after the last one when it fits.</summary>
     private bool Chip(UiDraw ui, string id, string label, bool selected = false, bool disabled = false, bool beside = false) =>
-        PanelLayout.Button(ui, kit, label + "##" + id, UiButtonKind.Secondary, true, selected, disabled, beside);
+        PanelLayout.Button(ui, kit, ChipLabel(label, id), UiButtonKind.Secondary, true, selected, disabled, beside);
+
+    // A card draws its chips every frame: their labels are made once.
+    private readonly Dictionary<(string Label, string Id), string> chipLabels = [];
+    internal string ChipLabel(string label, string id)
+    {
+        if (chipLabels.TryGetValue((label, id), out var whole)) return whole;
+        if (chipLabels.Count >= 512) chipLabels.Clear(); // another language, a long history
+        return chipLabels[(label, id)] = label + "##" + id;
+    }
 
     /// <summary>A full-width primary Kiln button with the click flash (<see cref="FeelDraw.AfterButton"/>).</summary>
     private static bool Primary(UiDraw ui, string label, bool disabled = false)
@@ -755,7 +764,8 @@ public sealed partial class ShaperPanel
             float pickerTitle = c.ScreenY + k.LineHeight(GameTextStyle.UiCaption, Sz(k, 12)) + k.U(1.6f);
             k.Text(c.ScreenX, pickerTitle, ShaperLocale.Get("panel.picker.title"), GameTextStyle.UiSubsection, Sz(k, 22));
             PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, pickerTitle + k.LineHeight(GameTextStyle.UiSubsection, Sz(k, 22)));
-            ui.SearchField("##shaper.material.search", ref materialSearch, ShaperLocale.Get("panel.picker.search"));
+            // as wide as the picker, or its hint runs past its end
+            ui.SearchField("##shaper.material.search", ref materialSearch, ShaperLocale.Get("panel.picker.search"), new() { Width = -1 });
             ReadFooterWords(now);
             var tabs = PickerTabs();
             flyoutCategory = Math.Clamp(flyoutCategory, 0, tabs.Names.Length - 1);
@@ -789,6 +799,7 @@ public sealed partial class ShaperPanel
                 float gridHeight = Math.Max(k.U(60), below.AvailHeight - footHeight - 2 * k.U(CardFooterLayout.SpacingYUnits));
                 PanelLayout.PlainRegion(ui, "##shaper.material.grid", below.AvailWidth, gridHeight, () =>
                 {
+                    if (PickerMoved()) ui.ScrollHere(0);
                     var grid = ui.Cursor;
                     float gap = k.U(10), side = Math.Min(k.U(96), (grid.AvailWidth - 3 * gap) / 4);
                     if (count == 0)
@@ -887,6 +898,23 @@ public sealed partial class ShaperPanel
             return pickerPage = new(list, special.Contains(WaterTab), special.Contains(AirName));
         }
     }
+
+    private (string Search, int Tab, bool From, bool Support) pickerShown = ("", 0, false, false);
+    /// <summary>Whether the picker shows another list than when this was last asked (a new search, tab or slot): it starts at its
+    /// first row then, not where the last list was scrolled to. A pick keeps its place.</summary>
+    internal bool PickerMoved()
+    {
+        lock (gate)
+        {
+            var now = (materialSearch, flyoutCategory, fromSlot, siteSupportSlot);
+            bool moved = now != pickerShown;
+            pickerShown = now;
+            return moved;
+        }
+    }
+    /// <summary>The picker's search box and tabs, as the player uses them (the host tests).</summary>
+    internal void SearchMaterials(string search) { lock (gate) materialSearch = search; }
+    internal void ShowPickerTab(int tab) { lock (gate) flyoutCategory = tab; }
 
     /// <summary>A click on a material in the picker (Shift: <paramref name="addToMix"/>).</summary>
     internal void PickMaterial(byte value, bool addToMix)
