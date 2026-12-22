@@ -27,16 +27,20 @@ internal static class TabCardControls
         // At large UI scales a fitted card can be narrower than its labels. A single choice menu keeps the primary
         // action visible instead of turning navigation into several screens of wrapped chips. This is never free text.
         if (CompactPages(ui.Cursor.AvailWidth, kit.Scale, labels.Count, BodyRoom ?? ui.Cursor.AvailHeight))
-        {
-            ui.NextItemWidth(Math.Max(1, ui.Cursor.AvailWidth - 2));
-            return ui.Combo("##" + id, ref selected, labels);
-        }
+            return Menu(ui, id, labels, ref selected);
         int current = selected;
         int clicked = PanelButtonRow.Draw(ui, kit, labels.Select((label, i) =>
             new PanelButton(label + "##" + id + "." + i, Selected: i == current)).ToArray());
         if (clicked < 0 || clicked == selected) return false;
         selected = clicked;
         return true;
+    }
+
+    /// <summary>The choices as one menu, always one row.</summary>
+    public static bool Menu(UiDraw ui, string id, IReadOnlyList<string> labels, ref int selected)
+    {
+        ui.NextItemWidth(Math.Max(1, ui.Cursor.AvailWidth - 2));
+        return ui.Combo("##" + id, ref selected, labels);
     }
 
     /// <summary>The most a card's body can be in pixels while the card is as tall as its content (the card sets it around its

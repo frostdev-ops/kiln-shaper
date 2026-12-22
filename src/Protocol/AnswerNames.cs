@@ -18,7 +18,7 @@ public static class AnswerNames
     private const int MaxLetters = 160;
 
     /// <summary>The panel's values that are sentences or lists for the player, as the answer's text is.</summary>
-    private static readonly string[] TextKeys = ["cost.summary", "cost.missing", "cost.error", Site.SiteArgs.ResultBill, Site.SiteArgs.ResultRefusal];
+    private static readonly string[] TextKeys = ["cost.summary", "cost.missing", "cost.error", Site.SiteArgs.ResultBill, Site.SiteArgs.ResultRefusal, ShaperProtocol.AnywayWhyKey];
 
     /// <summary>Adds a name to <paramref name="names"/>, unless it can't be told from the rest of a sentence (a number) or names
     /// nothing.</summary>

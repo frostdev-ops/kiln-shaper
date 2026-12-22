@@ -14,18 +14,21 @@ public sealed partial class ShaperPanel
     private void DrawHistory(UiDraw ui, UiKit k)
     {
         var entries = History.Entries;
+        float start = ui.Cursor.ScreenY;
+        DrawStoppedStep(ui, k);
         var c = ui.Cursor;
         float size = Sz(k, CardBody.Text), small = Sz(k, CardBody.SmallText);
         float line = k.LineHeight(GameTextStyle.UiControl, size), under = k.LineHeight(GameTextStyle.UiControl, small);
         float row = Math.Max(k.U(HistoryRow), line + under + k.U(4)), spacing = k.U(CardBody.RowGap);
-        string intro = ShaperLocale.Get("panel.history.intro");
-        float foot = spacing + ui.MeasureText(intro, k.U(size), c.AvailWidth - k.U(2)).Height;
+        // a stopped step has its reason and its button over the list; these words go meanwhile, so that eight changes still fit
+        string? intro = OffersStep is null ? ShaperLocale.Get("panel.history.intro") : null;
+        float foot = intro is null ? 0 : spacing + ui.MeasureText(intro, k.U(size), c.AvailWidth - k.U(2)).Height;
         if (entries.Count == 0) Sentence(ui, k, ShaperLocale.Get("panel.history.empty"));
         else
         {
             // the list scrolls by itself where the card can't be tall enough, so what is under it stays in sight
             // (8: the space its layout adds under the last row, else a list that fits would still scroll)
-            float whole = entries.Count * row + k.U(8), room = TabCardControls.BodyRoom is { } most ? most - 2 * k.U(CardFooterLayout.PadUnits) - foot - 2 * spacing : whole;
+            float whole = entries.Count * row + k.U(8), room = TabCardControls.BodyRoom is { } most ? most - 2 * k.U(CardFooterLayout.PadUnits) - foot - 2 * spacing - (c.ScreenY - start) : whole;
             bool begun = PanelLayout.BeginFixed(ui, "##history.list", c.AvailWidth, Math.Min(whole, Math.Max(2 * row, room)), border: false, scroll: true, flat: true);
             try { if (begun) DrawHistoryRows(ui, k, entries, row); }
             finally { PanelLayout.EndFixed(ui, begun); }
@@ -116,12 +119,14 @@ public sealed partial class ShaperPanel
 
     /// <summary>Undoes or redoes the last change at once, without a preview: it only goes back to what was there, and the other one
     /// takes it back. While a change is being made it says so and does nothing.</summary>
-    public bool StepHistory(string op)
+    public bool StepHistory(string op) => StepHistory(new PanelDraft(op, session.Temporary));
+
+    private bool StepHistory(PanelDraft step)
     {
         lock (gate)
         {
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
-            if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(() => StepHistory(op)); return true; }
+            if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(() => StepHistory(step)); return true; }
             if (Job.Active || State.Phase == PreviewPhase.Applying)
             {
                 SayStillMaking();
@@ -129,9 +134,10 @@ public sealed partial class ShaperPanel
             }
             previewAfterStep = HasPreview || debounce.Pending;
             Drop(); debounce.Cancel();
-            applyId = SendDraft(new(op, session.Temporary), RequestFlags.None);
+            applyId = SendDraft(step, RequestFlags.None);
             if (applyId == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId);
+            ForgetStep(); // its answer says anew what is stopped
             Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }

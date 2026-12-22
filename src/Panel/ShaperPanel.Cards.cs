@@ -249,6 +249,7 @@ public sealed partial class ShaperPanel
     /// go with the next change, so they are never out of sight). A brush has the button for its item in the same row.</summary>
     private void DrawMoreOptions(UiDraw ui, UiKit k, JobVariant v)
     {
+        DrawAnywaySwitch(ui, k);
         DrawChestSwitch(ui, k);
         if (!HasMoreOptions(v)) return;
         bool brush = v.Kind == JobKind.Brush;

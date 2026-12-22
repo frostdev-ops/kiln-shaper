@@ -81,7 +81,8 @@ public abstract class HistoryStepOperation : ShaperOperation
                 if (await MayNot(ctx, areas, entry, pacer) is { } no)
                 {
                     if (steps.Count == 0) return no;
-                    stopsAt = no.Text;
+                    // the changes before it can be undone, and only then is it the next one: what to do about it is said then
+                    stopsAt = no.Data?.Get(ShaperProtocol.AnywayWhyKey) is { } only ? only + " " + ShaperLocale.In(language, "ops.history_step.stays") : no.Text;
                     break;
                 }
                 steps.Add(entry);
@@ -165,6 +166,7 @@ public abstract class HistoryStepOperation : ShaperOperation
         if (stopped is not null) text += " " + stopped.Text;
         if (done.Count < count) text += " " + ShaperLocale.In(language, "ops.history_step.stopped_after", done.Count, count);
         var data = new ShaperArgs().Set("steps", done.Count).Set("cells", restored).Set("kept", kept);
+        foreach (var (key, value) in stopped?.Data?.Items ?? []) data.Set(key, value); // the next step is the one that was stopped
         return OperationOutcome.Done(text, restored, done[^1].JournalId, data);
     }
 
@@ -176,17 +178,24 @@ public abstract class HistoryStepOperation : ShaperOperation
         // A paste or cut can hold objects too; the object tools' own steps are checked with their traits.
         if (entry.Objects > 0 && !ctx.Grant.Props)
             return Stays(ctx, OperationOutcome.Refused(RefusalCode.NoProps, ShaperLocale.In(ctx.Language, "errors.no_props")));
-        return await areas.Refusal(ctx, entry.JournalId, pacer, Forward) is { } no ? Stays(ctx, no) : null;
+        return await areas.Refusal(ctx, entry.JournalId, pacer, Forward) is { } no ? Stays(ctx, no, entry.JournalId) : null;
     }
 
-    // A step the checks refused, in their words. The panel's "include protected" switch is for its cards, not for an undo's
-    // key: an admin hears what to type instead.
-    private OperationOutcome Stays(OperationContext ctx, OperationOutcome refusal)
+    // A step the checks refused, in their words. They tell an admin about the switch on a tool's card, which an undo has not: the
+    // answer to the panel names what is protected, and says which change it was, for the button on the History card. What to type
+    // stands in the text for a client from before that button.
+    private OperationOutcome Stays(OperationContext ctx, OperationOutcome refusal, long journal = 0)
     {
-        string text = refusal.Text;
-        if (refusal.Code == RefusalCode.Protected && ctx.Grant.Admin && !ctx.Caller.FromCommand)
-            text += " " + ShaperLocale.In(ctx.Language, "ops.history_step.protected_typed", Id);
-        return refusal with { Text = text + " " + ShaperLocale.In(ctx.Language, "ops.history_step.stays") };
+        string stays = ShaperLocale.In(ctx.Language, "ops.history_step.stays");
+        if (refusal.Code != RefusalCode.Protected || !ctx.Grant.Admin || ctx.Caller.FromCommand || journal == 0)
+            return refusal with { Text = refusal.Text + " " + stays };
+        string why = AnywayWords.Named(refusal.Text, ctx.Language) is { } what ? ShaperLocale.In(ctx.Language, "ops.history_step.protected", what) : refusal.Text;
+        string typed = ShaperLocale.In(ctx.Language, "ops.history_step.protected_typed", Id);
+        return refusal with
+        {
+            Text = why + " " + typed + " " + stays,
+            Data = new ShaperArgs().Set(ShaperProtocol.AnywayKey, journal).Set(ShaperProtocol.AnywayWhyKey, why).Set(ShaperProtocol.AnywayTypedKey, typed),
+        };
     }
 
     // Kiln.Build names tiles and water that "did not load", "unloaded" or aren't "loaded"; its load waits also time out.
