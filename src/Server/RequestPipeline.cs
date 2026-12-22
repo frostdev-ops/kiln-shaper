@@ -204,7 +204,7 @@ public sealed class RequestPipeline
             return No(RefusalCode.BadArguments, edge);
         if (edits && !Services.World.Available)
             return No(RefusalCode.Unavailable, Services.World.WhyUnavailableIn(language));
-        if ((changes || op.Id is "history") && (state.Job ?? state.WarmingUp) is not null)
+        if ((changes || op.Id is "undo" or "redo" or "history") && (state.Job ?? state.WarmingUp) is not null)
             return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
         // One read of a whole area at a time: a copy, a Blueprint save or a preview somebody asked for.
         const OperationTraits WholeArea = OperationTraits.Read | OperationTraits.NeedsSelection;
@@ -272,7 +272,7 @@ public sealed class RequestPipeline
                 if (ReferenceEquals(state.AreaRead, job)) state.AreaRead = null;
                 cts.Dispose();
             }
-            return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome;
+            return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome; // text-keys: errors.preview.replaced, errors.preview.stopped
         }
 
         Task<OperationOutcome> Checked()

@@ -256,11 +256,12 @@ public sealed class BrushOperationTests
         settings.Builder.BrushStrokesPerSecond = 2;
         var big = await Run(Builder, RequestFlags.None, "kind=add", "at=0,0,0", "size=4", "material=9");
         Assert.Equal(RefusalCode.TooLarge, big.Code);
+        now = 500; // a refused dab took its turn too
         for (int i = 0; i < 2; i++)
             Assert.True((await Run(Builder, RequestFlags.None, "kind=add", $"at={i},0,0", "size=0", "material=9")).Ok);
         var fast = await Run(Builder, RequestFlags.None, "kind=add", "at=3,0,0", "size=0", "material=9");
         Assert.Equal(RefusalCode.RateLimited, fast.Code);
-        now = 500;
+        now = 1000;
         Assert.True((await Run(Builder, RequestFlags.None, "kind=add", "at=3,0,0", "size=0", "material=9")).Ok);
         Assert.Equal(3, world.Jobs.Count);
     }
