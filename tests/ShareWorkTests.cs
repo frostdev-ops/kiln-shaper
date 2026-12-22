@@ -178,4 +178,13 @@ public sealed class ShareWorkTests : IDisposable
         Assert.True(library.TryLoad("hut", out kept));
         Assert.Equal(ShareTests.FileBytes(), kept);
     }
+
+    [Fact]
+    public void A_picture_of_unpainted_blocks_is_not_empty()
+    {
+        byte[] Picture(byte material, byte fill) => SharePersonalFiles.Thumbnail(ShareTests.FileBytes(2, [material, fill, material, fill]));
+        Assert.Equal(Picture(140, 255), Picture(140, 0));
+        Assert.NotEqual(Picture(0, 0), Picture(140, 0));
+        Assert.Equal(Picture(0, 0), Picture(5, 0)); // ground without fill is air
+    }
 }

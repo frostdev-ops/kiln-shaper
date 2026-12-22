@@ -2514,6 +2514,7 @@
       "exact_name": "정확한 이름",
       "mod_raises": "모드가 이 이벤트를 발생시켜야 합니다. 셰이퍼는 게임 이벤트를 추측하지 않습니다.",
       "place_at": "이 지점에 배치(미터)",
+      "turn": "회전",
       "height": "높이",
       "keep_blocks": "기존 블록 유지",
       "include_terrain": "지형도 포함",

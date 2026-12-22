@@ -2985,6 +2985,7 @@
       "exact_name": "Exact name",
       "mod_raises": "A mod has to raise this event. Shaper does not guess game events.",
       "place_at": "Place at this point (metres)",
+      "turn": "Turn",
       // the up-down coordinate; X and Z stay letters
       "height": "Height",
       "keep_blocks": "Keep existing blocks",

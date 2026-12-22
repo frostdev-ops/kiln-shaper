@@ -185,7 +185,7 @@ public static class BlueprintProvenance
         string temp = sidecar + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temp, payload);
+            ShareFiles.WriteNew(temp, payload);
             File.Move(temp, sidecar, true);
         }
         finally
@@ -194,12 +194,15 @@ public static class BlueprintProvenance
         }
     }
 
+    /// <summary>The name a separate copy of this version of a shared blueprint gets first.</summary>
+    internal static string SeparateStem(string canonicalCode, string sha256Hex) =>
+        canonicalCode + "_" + (sha256Hex.Length >= 8 ? sha256Hex[..8].ToLowerInvariant() : "copy");
+
     /// <summary>Chooses a safe, non-colliding sibling blueprint filename for saving a changed Crucible version without
     /// overwriting an existing local copy.</summary>
     public static string NextSeparateFileName(string directory, string canonicalCode, string sha256Hex)
     {
-        string shortHash = sha256Hex.Length >= 8 ? sha256Hex[..8].ToLowerInvariant() : "copy";
-        string stem = canonicalCode + "_" + shortHash;
+        string stem = SeparateStem(canonicalCode, sha256Hex);
         if (!File.Exists(Path.Combine(directory, stem + ".kschem"))) return stem;
         for (int n = 2; n < 1000; n++)
         {

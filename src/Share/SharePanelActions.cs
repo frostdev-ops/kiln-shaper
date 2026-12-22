@@ -172,9 +172,22 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         Run(async cancel =>
         {
             Say(ShaperLocale.Get("share.panel.fetching")); byte[] bytes = await gallery.FetchAsync(code, cancel).ConfigureAwait(false);
-            bool replaced = File.Exists(Path.Combine(personalDirectory, code + ".kschem"));
+            string path = Path.Combine(personalDirectory, code + ".kschem"), sha = BlueprintProvenance.Sha256Hex(bytes);
+            bool replaced = File.Exists(path);
+            // Only a copy that is still as it was downloaded is replaced: the player's own changes stay, next to a new copy.
+            if (replaced && BlueprintProvenance.TryHashFile(path) is var onDisk && onDisk != sha &&
+                (onDisk is null || BlueprintProvenance.TryRead(path)?.SourceSha256 != onDisk))
+            {
+                if (BlueprintProvenance.TryHashFile(Path.Combine(personalDirectory, BlueprintProvenance.SeparateStem(code, sha) + ".kschem")) == sha)
+                { Say(ShaperLocale.Get("share.panel.already_saved", code)); return; }
+                var (copyPath, stem) = SaveSeparateCopy(code, sha, bytes, cancel);
+                WriteCrucibleProvenance(copyPath, code, sha, null, bytes);
+                LocalIndex.Invalidate(copyPath);
+                Say(ShaperLocale.Get("share.panel.code_saved_new", code, stem));
+                return;
+            }
             string savedPath = SharePersonalFiles.Save(personalDirectory, code, bytes, cancel);
-            WriteCrucibleProvenance(savedPath, code, BlueprintProvenance.Sha256Hex(bytes), null, bytes);
+            WriteCrucibleProvenance(savedPath, code, sha, null, bytes);
             LocalIndex.Invalidate(savedPath);
             Say(replaced ? ShaperLocale.Get("share.panel.code_saved_replaced", code) : ShaperLocale.Get("share.panel.code_saved", code));
         });
@@ -453,7 +466,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temp, bytes);
+            ShareFiles.WriteNew(temp, bytes);
             cancel.ThrowIfCancellationRequested();
             File.Move(temp, full, overwrite);
             return full;

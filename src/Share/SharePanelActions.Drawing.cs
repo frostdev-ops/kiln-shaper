@@ -91,7 +91,7 @@ public sealed partial class SharePanelActions
                 }
                 ui.SectionDivider(ShaperLocale.Get("share.tools.place_at"));
                 Coordinate(ui, "x", "X", ref x); Coordinate(ui, "y", ShaperLocale.Get("share.tools.height"), ref y); Coordinate(ui, "z", "Z", ref z);
-                ui.SectionDivider("Turn");
+                ui.SectionDivider(ShaperLocale.Get("share.tools.turn"));
                 foreach (int turn in new[] { 0, 90, 180, 270 })
                 {
                     if (Choose(ui, "export.turn." + turn, turn + "°", turns == turn, beside: turn != 0)) turns = turn;
