@@ -145,7 +145,7 @@ public sealed partial class ShaperPanel
                 string name = WedgeFacingLabel(id);
                 k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, Sz(k, 14), pitch), GameTextStyle.UiControl, Sz(k, 14),
                     picked ? UiToken.Gold : null, TextAlign.Center);
-                if (tile.Item.Hovered) Hint(name);
+                if (Pointed(k, tile.Item)) Hint(name);
                 if (tile.Clicked) SetWedge(id, wedgeAngle);
             }
             int rows = (wedgeFacingIds.Length + columns - 1) / columns;

@@ -136,7 +136,7 @@ public sealed partial class ShaperPanel
         var tile = FeelDraw.Tile(k, "##card.tools", x, y, x + side, y + side, Palette.Open, now: now);
         if (GlyphImage(job!.Icon, 255, 251, 236) is { } icon) PanelLayout.Picture(ui, k, icon, tile.X0 + k.U(8), tile.Y0 + k.U(8), tile.Width - k.U(16));
         FeelDraw.TileFront(k, tile);
-        if (tile.Item.Hovered)
+        if (Pointed(k, tile.Item))
         {
             string all = ShaperLocale.Get("panel.card.all_tools", ShaperLocale.Key("tools"));
             k.Tip(x, y + side + k.U(4), all, right);
@@ -245,6 +245,10 @@ public sealed partial class ShaperPanel
         PanelLayout.Block(ui, k, x0, y0, x0 + Math.Min(c.AvailWidth, columns * pitch - gap), y0 + rows * (side + label + gap) - gap);
     }
 
+    /// <summary>The mouse is on it, or the gamepad's (or keyboard's) focus shows on it. The focus alone also stays on what the
+    /// mouse clicked last, so a tip that asked only for it would stay up beside the next one.</summary>
+    private static bool Pointed(UiKit k, UiItem item) => item.Hovered || item.Focused && k.NavVisible;
+
     /// <summary>The context strip: the marked area, then what Enter will do (or why not yet) and the preview's state.</summary>
     private void DrawContext(UiDraw ui, JobVariant v)
     {
@@ -288,8 +292,8 @@ public sealed partial class ShaperPanel
             var choice = Materials.Choices.FirstOrDefault(x => x.Material == m);
             if (choice is null) continue;
             var (clicked, item) = FeelDraw.Slot(k, "##recent." + m, rx, y + k.U(12), rx + small, y + k.U(12) + small, Ui.ItemImage(choice.Icon), false, now: Clock());
-            if (item.Hovered) { k.Tip(rx, y - k.U(12), choice.Name, c.ScreenX + c.AvailWidth); Hint(ShaperLocale.Get("panel.feel.hint.recent", choice.Name)); }
-            if (clicked) SetMaterial(m);
+            if (Pointed(k, item)) { k.Tip(rx, y - k.U(12), choice.Name, c.ScreenX + c.AvailWidth); Hint(ShaperLocale.Get("panel.feel.hint.recent", choice.Name)); }
+            if (clicked) { SetMaterial(m); break; } // the list has a new order now
             rx += small + k.U(6);
         }
         PanelLayout.Block(ui, k, c.ScreenX, y, c.ScreenX + c.AvailWidth, y + side + k.U(3.2f) + k.LineHeight(GameTextStyle.UiControl, Sz(k, 14)));
@@ -750,8 +754,8 @@ public sealed partial class ShaperPanel
                         float x = tile.X, y = tile.Y;
                         var (clicked, item) = FeelDraw.Slot(k, "##material.water", x, y, x + side, y + side, WaterPicture(), water,
                             disabled: WaterDenied(waterFill) is not null, now: now, enter: PickerTileEnter(0, now));
-                        hoveredWater = item.Hovered;
-                        if (item.Hovered || item.Focused) k.Tip(x, y - k.U(24), PickerTileTip(null, true, false, names), grid.ScreenX + grid.AvailWidth);
+                        hoveredWater = Pointed(k, item);
+                        if (hoveredWater) k.Tip(x, y - k.U(24), PickerTileTip(null, true, false, names), grid.ScreenX + grid.AvailWidth);
                         if (clicked) PickWater();                            // Shift too: water is never mixed
                     }
                     if (showAir)
@@ -762,8 +766,8 @@ public sealed partial class ShaperPanel
                         if (AirPicture() is { } empty) PanelLayout.Picture(ui, k, empty, t.X0 + t.Width * .2f, t.Y0 + t.Height * .06f, t.Width * .6f);
                         k.Text(t.X0 + t.Width / 2, t.Y1 - k.U(6.4f) - k.LineHeight(GameTextStyle.UiControl, Sz(k, 13)), ShaperLocale.Get("panel.picker.air_tile"), GameTextStyle.UiControl, Sz(k, 13), t.Cream ? UiToken.FocusInk : null, TextAlign.Center);
                         FeelDraw.TileFront(k, t);
-                        hoveredAir = t.Item.Hovered;
-                        if (hoveredAir || t.Item.Focused) k.Tip(x, y - k.U(24), PickerTileTip(null, false, true, names), grid.ScreenX + grid.AvailWidth);
+                        hoveredAir = Pointed(k, t.Item);
+                        if (hoveredAir) k.Tip(x, y - k.U(24), PickerTileTip(null, false, true, names), grid.ScreenX + grid.AvailWidth);
                         if (t.Clicked) PickAir();
                     }
                     for (int i = 0; i < list.Count && i < 64; i++)
