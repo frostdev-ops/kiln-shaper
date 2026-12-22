@@ -44,7 +44,7 @@ internal sealed class AimDrawer
     /// <summary>The aim, by the tool in use (<see cref="AimRules.Marker"/>).</summary>
     public void DrawWorld(WorldCanvas w, in AimFrame f)
     {
-        var marker = AimRules.Marker(f.Tool.Kind, f.Target, AimRules.OneCorner(f.Selection), f.Sampling, f.OwnMarker, f.ShowArea);
+        var marker = AimRules.Marker(f.Tool.Kind, f.Target, AimRules.OneCorner(f.Selection, f.Target?.Cell, f.Grid.CellSize), f.Sampling, f.OwnMarker, f.ShowArea);
         if (f.Tool.Brush is { } brush) NoteBrush(brush, f.Now);
         else lastBrush = null;
         if (marker != AimMarker.BrushFootprint) { brushCentre.Reset(); ringRadius.Reset(); }
@@ -469,7 +469,8 @@ internal sealed class AimDrawer
 
     // ---- outlines ----
 
-    // The outline being drawn: its points (the first green), its sides, the side to the aim and the closing side back.
+    // The outline being drawn: its points (the first green), its sides, the side to the aim and the closing side back. An aim too
+    // far from all of them starts a new outline, so nothing joins it to this one.
     private void Outline(WorldCanvas w, in AimFrame f, ShaperTarget t)
     {
         var g = f.Grid;
@@ -488,12 +489,18 @@ internal sealed class AimDrawer
             w.Line(prev, next, TargetLook.Gold, TargetLook.GhostLine);
             prev = next;
         }
-        w.Line(prev, aim, TargetLook.CornerGhost, TargetLook.GhostLine);
-        if (AreaGhost.OutlineCloses(points.Length))
+        bool joins = !Selections.AreaShapes.TooFar(t.Cell, points, g.CellSize);
+        if (joins) w.Line(prev, aim, TargetLook.CornerGhost, TargetLook.GhostLine);
+        if (joins && AreaGhost.OutlineCloses(points.Length))
             w.Line(aim, first, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ClosingShare), TargetLook.AimCellLine);
         for (int i = 0; i < points.Length; i++)
             w.Marker(g.CenterOf(points[i]), i == 0 ? TargetLook.Success : TargetLook.Cream, TargetLook.OutlinePoint,
                 i == 0 ? MarkerShape.Diamond : MarkerShape.Circle);
+        if (!joins)
+        {
+            AimDot(w, g, t.Cell, f.Now, outline: true);
+            return;
+        }
         var box = AreaGhost.OutlineBounds(points, t.Cell);
         var (min, max) = g.Corners(box);
         w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Cream);

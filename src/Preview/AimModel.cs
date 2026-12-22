@@ -104,6 +104,10 @@ internal readonly record struct BrushLook(string Kind, double Size, double Stren
         return new(kind, size, strength, falloff, material, lift);
     }
 
+    /// <summary>Swap material before the player has said which material to change: the server would refuse each dab.</summary>
+    public static bool WantsChange(IReadOnlyDictionary<string, string>? settings) =>
+        string.Equals(settings?.GetValueOrDefault(ShaperToolIds.Kind), "replace", StringComparison.OrdinalIgnoreCase) && !settings!.ContainsKey(ShaperToolIds.From);
+
     /// <summary>The first material number of a pattern ("9", "9:2,12:1"); 0 for none or "none".</summary>
     internal static byte FirstMaterial(string? pattern)
     {
@@ -354,7 +358,7 @@ internal static class AimRules
     /// 12-20: "when brushing the gold box needs to not be there"), whichever way it was armed and whatever the target source.</summary>
     /// <param name="kind">The tool in use.</param>
     /// <param name="target">This frame's target (null: none).</param>
-    /// <param name="oneCorner">Exactly one corner is set (the next corner click makes the area).</param>
+    /// <param name="oneCorner">The next corner click makes the area (<see cref="OneCorner"/>).</param>
     /// <param name="sampling">The terrain eyedropper is taking a sample.</param>
     /// <param name="ownMarker">The target source draws its own marker (plan view).</param>
     /// <param name="showArea">The area shows (Shaper mode or the Shaper Wand in hand): false leaves out the area's markers.</param>
@@ -380,8 +384,10 @@ internal static class AimRules
     /// <summary>Whether <paramref name="marker"/> outlines the aimed cell (only the corner dot does, faintly).</summary>
     public static bool OutlinesAimCell(AimMarker marker) => marker == AimMarker.AimDot && TargetLook.AimCellAlpha > 0;
 
-    /// <summary>Exactly one of the corners is set.</summary>
-    public static bool OneCorner(ShaperSelectionState s) => (s.Pos1 is null) != (s.Pos2 is null);
+    /// <summary>Exactly one of the corners is set, and a click at <paramref name="aim"/> makes the area with it: one farther away starts
+    /// a new area there, as the server does (<see cref="Selections.AreaShapes.TooFar(CellPos, CellPos, double)"/>).</summary>
+    public static bool OneCorner(ShaperSelectionState s, CellPos? aim, double cellSize) => (s.Pos1 is null) != (s.Pos2 is null) &&
+        !(aim is { } at && (s.Pos1 ?? s.Pos2) is { } corner && Selections.AreaShapes.TooFar(at, corner, cellSize));
 }
 
 /// <summary>What the corner ghost draws (<see cref="AreaGhost"/>).</summary>

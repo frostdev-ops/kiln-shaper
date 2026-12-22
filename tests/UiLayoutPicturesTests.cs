@@ -81,7 +81,7 @@ public sealed class UiLayoutPicturesTests
         svg.Text(strip.X + 14 * hud, strip.Y + 21 * hud, panel.ArmedTool.Name, 16 * hud, "#f5c558", stripAlpha * ShaperUiMotion.Progress(elapsed, 0, ShaperUiMotion.TextMs), "start");
         svg.Text(strip.X + 14 * hud, strip.Y + 42 * hud, panel.ToolSummary![(panel.ArmedTool.Name.Length + 3)..], 13 * hud, "#c0cdd5", stripAlpha * ShaperUiMotion.Progress(elapsed, 0, ShaperUiMotion.TextMs), "start");
         svg.Text(strip.Right - 14 * hud, strip.Y + 24 * hud, "G · Tool card", 15 * hud, "#fffbec", stripAlpha, "end");
-        svg.Text(strip.Right - 14 * hud, strip.Y + 42 * hud, "Tab · Pick tools", 12 * hud, "#c0cdd5", stripAlpha, "end");
+        svg.Text(strip.Right - 14 * hud, strip.Y + 42 * hud, "Tab · Tools", 12 * hud, "#c0cdd5", stripAlpha, "end");
         string badge = ShaperModeText.Badge(panel.ToolSummary);
         float badgeUnits = badge.Length * ShaperModeHud.TextSize * .53f * ShaperUiMotion.Progress(elapsed, 0, ShaperUiMotion.TextMs);
         var b = ShaperModeHud.LayBadge(width, hud, badgeUnits * hud, 13 * hud, 50 * hud);

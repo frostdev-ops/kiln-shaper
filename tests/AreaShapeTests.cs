@@ -534,6 +534,46 @@ public sealed class AreaShapeTests
 
     // ---- the ghost ----
 
+    // 512 m is the farthest a click goes on with an area (FarShapesTests has the server's side of it).
+    [Fact]
+    public void The_ghost_joins_a_corner_only_as_far_as_the_server_does()
+    {
+        var corner = new CellPos(100, 10, 100);
+        foreach (var held in new[] { Sel(corner, null), Sel(null, corner) })
+        {
+            Assert.True(AimRules.OneCorner(held, new CellPos(100, 10, 100 + 1024), 0.5));
+            Assert.False(AimRules.OneCorner(held, new CellPos(100, 10, 100 + 1025), 0.5));
+            Assert.False(AimRules.OneCorner(held, new CellPos(100 - 1024, 11, 100), 0.5));
+            Assert.True(AimRules.OneCorner(held, new CellPos(100 - 1024, 11, 100), 0.25)); // it is metres, not cells
+            Assert.True(AimRules.OneCorner(held, null, 0.5));
+        }
+        Assert.False(AimRules.OneCorner(Sel(corner, corner), corner, 0.5));
+        Assert.False(AimRules.OneCorner(Sel(null, null), corner, 0.5));
+        var target = new ShaperTarget(new CellPos(3000, 10, 100), false, null);
+        Assert.Equal(AimMarker.AimDot, AimRules.Marker(AimToolKind.Corners, target, AimRules.OneCorner(Sel(corner, null), target.Cell, 0.5), false, false));
+    }
+
+    [Fact]
+    public async Task A_far_outline_point_says_that_it_starts_a_new_one_though_other_points_go_without_a_word()
+    {
+        var session = new AreaSession(f);
+        List<string> info = [], warned = [];
+        using var feature = new AreaShapeClientFeature(session, () => true, info.Add, warned.Add);
+        session.Send("sel", new ShaperArgs().Set("shape", "polygon"));
+        await session.Settle();
+        info.Clear();
+        feature.Tool.Primary(At(0, 0, 0));
+        feature.Tool.Primary(At(6, 0, 0));
+        await session.Settle();
+        Assert.Empty(info);
+        feature.Tool.Primary(At(2000, 0, 0));
+        await session.Settle();
+        Assert.Equal("New outline: the last point was too far away. Add 2 more points.", Assert.Single(info));
+        Assert.Empty(warned);
+        Assert.Equal([new CellPos(2000, 0, 0)], feature.View.Points);
+        Assert.True(feature.View.Drawing);
+    }
+
     [Fact]
     public void The_ghost_takes_the_chosen_shape()
     {

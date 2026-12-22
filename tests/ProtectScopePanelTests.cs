@@ -20,6 +20,10 @@ public sealed class ProtectScopePanelTests
             // The panel's refusal says the switch turns off after each change, as the note under it does.
             Assert.Contains(ShaperLocale.In(lang, "panel.options.include_protected_once").TrimEnd('.'), ShaperLocale.In(lang, "errors.protected.in_the_way_admin", "X"),
                 StringComparison.OrdinalIgnoreCase);
+            // With a brush the switch stays on, and the refusal doesn't say otherwise.
+            string brush = ShaperLocale.In(lang, "errors.protected.in_the_way_admin_brush", "X");
+            Assert.Contains(ShaperLocale.In(lang, "panel.options.include_protected"), brush);
+            Assert.DoesNotContain(ShaperLocale.In(lang, "panel.options.include_protected_once").TrimEnd('.'), brush, StringComparison.OrdinalIgnoreCase);
         }
     }
 }

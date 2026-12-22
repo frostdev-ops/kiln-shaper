@@ -6,6 +6,7 @@ using KilnShaper.Operations;
 using KilnShaper.Ops;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Share;
 using KilnShaper.Tools;
 using Ids = KilnShaper.Panel.ShaperToolIds;
 using Keys = KilnShaper.Panel.ShaperPreviewKeys;
@@ -74,6 +75,9 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// <summary>How long a preview's token may be applied.</summary>
     public const long PreviewLifetimeMs = 10 * 60_000;
 
+    // The most spans an undo entry keeps for its check (24 bytes each).
+    private const int MostKept = 100_000;
+
     /// <summary>Progress every this many Kiln calls.</summary>
     public const int ProgressEvery = 8;
 
@@ -124,11 +128,20 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     protected virtual async Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target)
     {
         var selection = ctx.Selection;
+        // An area has at least as many columns as its cells make at its full height.
+        if (target.Start is null && selection is { Bounds.SizeY: > 0 } && TooManyColumns(ctx, selection.CellCount / selection.Bounds.SizeY,
+                listed: selection.Shape != Selections.SelectionShape.Cuboid) is { } tooBig) return (null, tooBig);
         IReadOnlyList<CellBox> spans = await ctx.OffTick("shaper.water.plan", cancel =>
             target is { Start: { } centre, Radius: > 0 } ? WaterSpans.Disc(centre, target.Radius)
             : selection is null ? [] : WaterSpans.OfSelection(selection, cancel));
         return (new Work(spans, -1), null);
     }
+
+    /// <summary>far-shapes: the refusal when this many columns don't fit in memory, or null. An edit notes every column it did, and a
+    /// drain where each one's water starts; a round area's are listed too.</summary>
+    private OperationOutcome? TooManyColumns(OperationContext ctx, long columns, bool listed) =>
+        BlueprintMemory.HasRoom(columns * (20 + (Drains ? 24 : 0) + (listed ? 24 : 0))) ? null
+            : OperationOutcome.Refused(RefusalCode.TooLarge, KernelOperation.TooBigInOnePiece(OperationText.Name(this, ctx.Language), ctx.Language));
 
     /// <inheritdoc/>
     public sealed override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
@@ -167,10 +180,12 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         targets.Remove(ctx);
         var (work, refusal) = await Plan(ctx, target);
         if (work is null) return refusal!;
-        int columns = WaterSpans.Columns(work.Spans);
+        var spans = work.Spans;
+        var (columns, bounds, scope) = await WaterSpans.Over(ctx, spans, () => (WaterSpans.Columns(spans), WaterSpans.Bounds(spans), WaterSpans.ScopeOf(spans)));
         if (columns == 0)
             return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? ShaperLocale.In(ctx.Language, "water.nothing_to_drain") : ShaperLocale.In(ctx.Language, "water.no_open_space"));
-        var area = new OperationFootprint(WaterSpans.Bounds(work.Spans), columns) { Scope = WaterSpans.ScopeOf(work.Spans) };
+        if (TooManyColumns(ctx, columns, listed: spans.Count >= columns) is { } tooBig) return tooBig;
+        var area = new OperationFootprint(bounds, columns) { Scope = scope };
         if (ctx.AreaCheck?.Invoke(area, OperationTraits.Edits | OperationTraits.Water, ctx.Request.Flags) is { } inTheWay) return inTheWay;
         // Kiln.Water has no caps of its own: the player's tier limits how much one water edit may change (0: no limit).
         int limit = Limits(ctx).WaterColumnsPerEdit;
@@ -182,7 +197,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         {
             string token = Guid.NewGuid().ToString("N");
             ctx.State.Extra[PreviewKey] = new WaterPreview(token, Id, Fingerprint(ctx), target.Start, Environment.TickCount64 + PreviewLifetimeMs);
-            var data = PreviewMarkers.Box(WaterSpans.Bounds(work.Spans), ctx.World, OperationText.Name(this, ctx.Language)).Set(Keys.Token, token).Set("columns", columns);
+            var data = PreviewMarkers.Box(bounds, ctx.World, OperationText.Name(this, ctx.Language)).Set(Keys.Token, token).Set("columns", columns);
             if (work.Cells >= 0) data.Set("cells", work.Cells);
             return OperationOutcome.Done(would + " " + (noUndo ? ShaperLocale.In(ctx.Language, "water.preview_cant_undo")
                 : ShaperLocale.In(ctx.Language, "water.preview_nothing_yet")), data: data);
@@ -190,8 +205,9 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         if (undoOff && ctx.Caller.FromCommand && !Confirmed(ctx))
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "water.confirm_undo_off", would, ConfirmationLine(ctx)));
         if (ctx.Args.Has(Keys.Token)) ctx.State.Extra.Remove(PreviewKey);
-        HistoryAreas.Note(ctx, area, OperationTraits.Edits | OperationTraits.Water);
-        return await Apply(ctx, work.Spans, columns, noUndo);
+        // The undo's check keeps the columns as long as the entry lives: of a huge area only its box, which is the stricter check.
+        HistoryAreas.Note(ctx, spans.Count > MostKept ? area with { Scope = null } : area, OperationTraits.Edits | OperationTraits.Water);
+        return await Apply(ctx, spans, columns, noUndo);
     }
 
     private async Task<OperationOutcome> Apply(OperationContext ctx, IReadOnlyList<CellBox> spans, int columns, bool noUndo)
@@ -212,7 +228,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         DrainPlan? drain = null;
         if (Drains)
         {
-            drain = DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep);
+            drain = await WaterSpans.Over(ctx, spans, () => DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep));
             if (drain.Slabs.Count > 1) ctx.Progress(ShaperJobState.Running, 0, columns, label);
             if (!await drain.Scan(Services.Water.HasWater, ctx.NextTick, ctx.Cancel))
             {
@@ -221,7 +237,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             }
             if (!drain.AnyWater) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.no_water_drained"));
         }
-        var pour = Drains ? null : DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep, bottomUp: true);
+        var pour = Drains ? null : await WaterSpans.Over(ctx, spans, () => DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep, bottomUp: true));
         var settings = new WaterEditSettings(ctx.Edit.Actor, label, ctx.Edit.Temporary, admin || ctx.Grant.Bases,
             zones, mayEdit) { ColumnsPerStep = (drain ?? pour!).Pace };
         IShaperWaterEdit edit;
@@ -281,7 +297,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     {
         double added = 0, removed = 0;
         int calls = 0;
-        long work = plan.Work(), worked = 0;
+        long work = await WaterSpans.Over(ctx, plan.Spans, () => plan.Work()), worked = 0;
         var touched = new HashSet<(int X, int Z)>();
         foreach (var (box, tickAfter) in plan.Steps())
         {
@@ -492,11 +508,11 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
     /// an apply leaves the counting to Kiln.</remarks>
     protected override async Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target)
     {
-        var (planned, _) = await base.Plan(ctx, target);
-        if (!ctx.PreviewOnly || ctx.Selection is not { } s) return (planned, null);
+        var (planned, refused) = await base.Plan(ctx, target);
+        if (planned is null || !ctx.PreviewOnly || ctx.Selection is not { } s) return (planned, refused);
         var box = s.Bounds;
-        // s8-1218: the preview counts the cells it would fill when one array holds the area (Kiln-sized reads, CellIo).
-        if (SafeCells.Count(box) > Array.MaxLength) return (planned, null);
+        // s8-1218: the preview counts the cells it would fill when one array holds the area (Kiln-sized reads, CellIo) and memory does.
+        if (SafeCells.Count(box) is var cells && (cells > Array.MaxLength || !BlueprintMemory.HasRoom(cells * 2))) return (planned, null);
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
@@ -506,7 +522,7 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
         if (voxels.Length != box.Count) return (planned, null);
         long open = await ctx.OffTick("shaper.water.count", cancel => OpenCells(voxels, box, s, cancel));
         if (open == 0) return (null, OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.set.no_open_space")));
-        return (planned! with { Cells = open }, null);
+        return (planned with { Cells = open }, null);
     }
 
     private static long OpenCells(Voxel[] voxels, CellBox box, Selections.ISelection s, CancellationToken cancel)
@@ -668,7 +684,7 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
 /// selection, or with a radius in the round area around the player: that many cells across each way, from that many
 /// below the feet to as many above. drain-order: it empties the area from the top down, a slab across the whole area at
 /// a time (<see cref="DrainPlan"/>).</summary>
-public sealed class DrainOperation(ShaperServices services) : WaterOperation(services)
+public sealed class DrainOperation(ShaperServices services) : WaterOperation(services), IShaperWarmUp
 {
     /// <inheritdoc/>
     public override string Id => WaterIds.Drain;
@@ -687,6 +703,11 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
 
     /// <inheritdoc/>
     protected override string Label(string? language, int columns) => ShaperLocale.In(language, "water.label.drain", WaterWords.Columns(language, columns));
+
+    /// <inheritdoc/>
+    /// <remarks>It works around the player without a marked area, so the pipeline doesn't count one for it.</remarks>
+    public Task? WarmUp(OperationContext ctx) =>
+        ctx.Selection is { } s && !(Number(ctx, Ids.Radius, 0, 0, 1, int.MaxValue / 4, out _, out bool given) && given) ? ctx.Counted(s, ctx.PreviewOnly) : null;
 
     /// <inheritdoc/>
     protected override Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
@@ -710,6 +731,7 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
                     ? ShaperLocale.In(ctx.Language, "water.drain.no_selection_typed") : ShaperLocale.In(ctx.Language, "water.drain.no_selection"));
                 return null;
             }
+            if (ctx.NotCounted(s) is { } uncounted) { refusal = uncounted; return null; }
             if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
             if (OverLimit(ctx, s) is { } over) { refusal = over; return null; }
             return new Target(s.Bounds, CellsOf(s), null);

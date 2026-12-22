@@ -20,7 +20,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private int clientThread = Environment.CurrentManagedThreadId;
     private int stageEpoch;
     private IDisposable? renderSubscription;
-    private bool started, disposed, previewSucceeded, surfaceReceived, historyPreview, screenWasOpen;
+    private bool started, disposed, previewSucceeded, previewInParts, surfaceReceived, historyPreview, screenWasOpen;
     private uint applyId, catalogId, worldSession;
     private readonly Dictionary<string, string> previewBindings = [];
     public PreviewMarker? Marker { get; private set; }
@@ -211,7 +211,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
             State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
-            stagedPatience = PreviewPatienceMs(frozenSelection is not { } sent ? 0 : selectionOverride is null ? session.Selection.Cells : sent.Bounds.Count);
+            stagedPatience = PreviewPatienceMs(frozenSelection is not { } sent ? 0 : selectionOverride is null && session.Selection.Cells is > 0 and var counted ? counted : sent.Bounds.Count);
             Signals.Raise(UiSignal.PreviewBuilding, Clock());
             previewSucceeded = surfaceReceived = historyPreview = false;
             Message = ShaperLocale.Get("panel.messages.preparing");
@@ -302,7 +302,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void TryReady()
     {
         if (!previewSucceeded || State.Draft is not { } draft) return;
-        if (Simple(draft))
+        if (Simple(draft) || previewInParts)
         {
             if (cellSize <= 0 || frozenSelection is not { } s) return;
             var b = s.Bounds;
@@ -315,7 +315,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Signals.Raise(UiSignal.PreviewReady, Clock());
         if (SitePreview is { Blocked: true, Refusal.Length: > 0 } cannot) SayUnseen(cannot.Refusal);
         Message = SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite ? blockedSite.Refusal
-                : SitePreview is { Ok: true } ? SiteConfirmationLabel() + " · " + ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
+                : SitePreview is { Ok: true } ? ShaperLocale.Get("panel.footer.ready", SiteConfirmationLabel())
                 : historyPreview ? Message + " " + ShaperLocale.Get("toasts.preview_ready_keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
                 : ReadyLine();
     }
@@ -345,6 +345,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             ReceiveSitePreview(r);
             BindPreview(r.Data);
             NoteReady(r);
+            previewInParts = r.Data.GetInt("parts") > 0; // no picture comes: it is too big to show cell by cell
             if (historyPreview) Message = r.Text;
             previewSucceeded = true; TryReady(); return;
         }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using KilnShaper.Server;
 
 namespace KilnShaper.Props;
@@ -48,6 +49,24 @@ public sealed record PropWallOutline(EntityId Entity, WorldPosition Position, Qu
     }
 }
 
+/// <summary>The group's size limit for the object tools over a marked area. They work without one too, so the pipeline doesn't count it
+/// for them; without a limit nobody needs the number.</summary>
+internal static class AreaLimit
+{
+    /// <summary>Counts the area off the tick first (<see cref="IShaperWarmUp"/>).</summary>
+    public static Task? WarmUp(OperationContext context, ISelection? area) =>
+        area is null || context.Grant.MaxCells <= 0 ? null : context.Counted(area, context.PreviewOnly);
+
+    /// <summary>The refusal for an area over the limit, or one that isn't counted; null when it fits.</summary>
+    public static OperationOutcome? Over(OperationContext context, ISelection? area) =>
+        area is null || context.Grant.MaxCells <= 0 ? null
+        : context.NotCounted(area) ?? (area.CellCount > context.Grant.MaxCells
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(context.Language, "props.refusals.smaller_area")) : null);
+
+    /// <summary>The cells an edit over the area touches, for the limit.</summary>
+    public static long Cells(OperationContext context, ISelection? area) => area is null || context.Grant.MaxCells <= 0 ? 1 : area.CellCount;
+}
+
 public abstract class PropReadOperation(IPropWorld props) : IShaperOperation
 {
     protected IPropWorld Props { get; } = props;
@@ -81,10 +100,11 @@ public sealed class ListPropsOperation(IPropWorld props) : PropReadOperation(pro
         return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "props.list_ready"), data: data));
     }
 }
-public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(props)
+public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(props), IShaperWarmUp
 {
     public SelectPropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "props-select";
+    public Task? WarmUp(OperationContext context) => AreaLimit.WarmUp(context, context.Args.GetBool("aim") ? null : context.Selection);
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
         PlacedProp[] selected;
@@ -105,8 +125,7 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
         }
         else if (context.Selection is { } selection)
         {
-            if (context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(context.Language, "props.refusals.smaller_area")));
+            if (AreaLimit.Over(context, selection) is { } over) return Task.FromResult(over);
             selected = Props.Query(selection.Bounds).Where(p => selection.Contains(context.World.CellOf(p.Position)) &&
                 (p.Flags & PropFlags.Altar) == 0 && Props.Catalogue.ResolveObject(p.Template) is not null).ToArray();
         }

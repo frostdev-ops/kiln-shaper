@@ -85,7 +85,9 @@ public sealed class ShaperToastSlot
     }
 
     /// <summary>The toast showing at <paramref name="now"/> and its opacity (1, then fading to 0); null when none.</summary>
-    public ShaperToast? At(long now)
+    /// <param name="covered">Something lies over a part of it. A refusal's time doesn't run then: it can still be read
+    /// afterwards.</param>
+    public ShaperToast? At(long now, bool covered = false)
     {
         lock (gate)
         {
@@ -93,6 +95,7 @@ public sealed class ShaperToastSlot
             if (text is null) return null;
             long age = now - at;
             if (age < 0 || age > show) return null;
+            if (covered && refusal && age > ShaperUiMotion.TextMs) at = now - (age = ShaperUiMotion.TextMs); // it has come in, and stays so
             return new(text, ShaperUiMotion.ToastAlpha(age, show, FadeMs), refusal);
         }
     }
@@ -281,6 +284,9 @@ public static class ShaperModeHud
     private sealed record ToastLaid(string Text, float Width, float U, float TextScale, IReadOnlyList<string> Lines, float Size, HudRect Box);
     private static ToastLaid? toastLaid;
     private static long toastSeenAt, toastChangedAt;
+
+    /// <summary>Whether the open ring's top tiles lie over the toast on screen: over every line after its first.</summary>
+    internal static bool UnderRing(bool ringOpen) => ringOpen && toastLaid is { Lines.Count: > 1 };
 
     /// <summary>How far down the toast on screen reaches, in units from the top; what goes under it starts there.</summary>
     internal static float ToastShownBottom(float textScale) => toastLaid is { } laid && laid.U > 0 ? laid.Box.Y1 / laid.U : ToastBottom(textScale);

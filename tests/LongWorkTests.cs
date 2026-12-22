@@ -83,7 +83,8 @@ public sealed class LongWorkTests : IDisposable
         ["shaper.site.compare"] = (t => t.Fit(), Volume, 1),
         ["shaper.site.objects"] = (t => t.Fit(blocked: true), Volume, 1),
         ["shaper.site.top"] = (t => t.Fit(), Volume, 1),
-        ["shaper.water.plan"] = (t => t.Water(), Volume, 15),
+        ["shaper.water.plan"] = (t => t.Lake(), 200 * 200, 20),
+        ["shaper.water.columns"] = (t => t.Lake(), 200 * 200, 170),
         ["shaper.water.count"] = (t => t.Water(), Volume, 14),
         ["shaper.water.work"] = (t => t.Drain(), 120 * 120, 1),
         ["shaper.water.matches"] = (t => t.Water(), Volume, 1),
@@ -98,7 +99,7 @@ public sealed class LongWorkTests : IDisposable
     private static readonly Dictionary<string, string> Elsewhere = new()
     {
         ["shaper.library"] = "one file after the other: the disk is in between, and a file is checked as an upload is",
-        ["shaper.count"] = "how many cells an area has is the selection's own to count",
+        ["shaper.count"] = "counts an area row by row: SelectionCountTests",
     };
 
     public static TheoryData<string> Names => [.. Jobs.Keys];
@@ -208,7 +209,7 @@ public sealed class LongWorkTests : IDisposable
     {
         // A new name in the code? Give its loops a Core.LongWork.Step (or Row) and add it to Jobs with something that runs it.
         var names = Directory.EnumerateFiles(Path.Combine(TuningTests.FindRoot(), "src"), "*.cs", SearchOption.AllDirectories)
-            .SelectMany(f => Regex.Matches(File.ReadAllText(f), "OffTick\\(\"([^\"]+)\"").Select(m => m.Groups[1].Value)).ToHashSet();
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), "(?:OffTick|\\.Run)\\(\"(shaper[^\"]+)\"").Select(m => m.Groups[1].Value)).ToHashSet();
         Assert.True(names.Count > 20, $"{names.Count} jobs found");
         Assert.Empty(names.Except(Jobs.Keys).Except(Elsewhere.Keys));
     }
@@ -357,6 +358,15 @@ public sealed class LongWorkTests : IDisposable
         Put(f.World.Cells, new(0, 0, 0, X, Y, Z), Voxel.Of(Dirt));
         await Ok(f.Run("sel", "cuboid"));
         await Ok(f.RunFlags("replace", RequestFlags.Preview, $"{Dirt}", "water"));
+    }
+
+    private async Task Lake()
+    {
+        var f = Edits();
+        f.Services.Water = new FakeWater();
+        await f.Select(0, 0, 0, 199, 3, 199);
+        await Ok(f.Run("sel", "ellipsoid"));
+        await Ok(f.RunFlags("set", RequestFlags.Preview, "water"));
     }
 
     private async Task Drain()

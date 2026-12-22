@@ -28,6 +28,10 @@ public static class CellIo
     /// time a tick is checked often enough.</summary>
     public const int ReadIntoCells = 1 << 18;
 
+    /// <summary>far-shapes: what one cell of an area read as a whole takes: Kiln's cell (2 bytes), Shaper's own (4) and some room for
+    /// what changes.</summary>
+    public const int ReadBytes = 8;
+
     /// <summary>The most cells Kiln.Build looks at in one call (its box check: 4,194,304 cells, at most 4,096 per axis).</summary>
     public const int KilnBoxCells = 1 << 22;
 
@@ -63,7 +67,7 @@ public static class CellIo
     {
         var world = ctx.World;
         foreach (var part in KilnParts(box))
-            if (!await world.LoadAsync(part)) throw new TimeoutException("The area didn't load in time.");
+            if (!await world.LoadAsync(part).WaitAsync(ctx.Cancel)) throw new TimeoutException("The area didn't load in time.");
         ctx.Cancel.ThrowIfCancellationRequested();
         var cells = new Voxel[box.Count];
         double budget = BudgetMs(ctx);
@@ -78,7 +82,7 @@ public static class CellIo
                 tick.Restart();
             }
             if (world.ReadInto(part, cells.AsSpan(checked((int)offset), checked((int)part.Count)))) continue;
-            if (!await world.LoadAsync(part)) throw new TimeoutException("The area didn't load in time.");
+            if (!await world.LoadAsync(part).WaitAsync(ctx.Cancel)) throw new TimeoutException("The area didn't load in time.");
             ctx.Cancel.ThrowIfCancellationRequested();
             tick.Restart();
             if (!world.ReadInto(part, cells.AsSpan(checked((int)offset), checked((int)part.Count))))

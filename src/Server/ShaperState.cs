@@ -106,6 +106,20 @@ public sealed class PlayerShaperState
     /// <summary>Grows with every selection change (<see cref="ShaperSelectionState.Revision"/>).</summary>
     public uint Revision { get; private set; }
 
+    /// <summary>The counts of the player's areas.</summary>
+    internal AreaCounts Counts { get; } = new();
+
+    /// <summary>Whether the client has the marked area without its number of cells (<see cref="Snapshot"/>) and it is known now.</summary>
+    internal bool OwesCount => saidUncounted == Revision && Selection is { CellCountKnown: true };
+
+    private uint? saidUncounted;
+
+    private void Changed()
+    {
+        Revision++;
+        Counts.Replaced();
+    }
+
     /// <summary>The clipboard: whatever the clipboard lane keeps (core's clipboard with cells and props), or null.</summary>
     public object? Clipboard { get; set; }
 
@@ -187,13 +201,24 @@ public sealed class PlayerShaperState
             ? (cell, Area == AreaForm.Sphere && Selection is not null ? AreaShapes.EdgeAfterNewCentre(Pos1, Pos2, cell) : Pos2)
             : (Pos1, cell);
 
+    /// <summary><see cref="CornersAfter"/> for a click in the world. One too far from the other corner to make an area with it
+    /// (<see cref="AreaShapes.TooFar"/>) starts a new area (<c>New</c>): only the clicked corner is kept. A sphere moved by its centre
+    /// goes any distance, because its edge comes along.</summary>
+    public (CellPos? Pos1, CellPos? Pos2, bool New) CornersAfterClick(int corner, CellPos cell, double cellSize)
+    {
+        var (a, b) = CornersAfter(corner, cell);
+        bool moved = corner == 1 && Area == AreaForm.Sphere && Selection is not null;
+        if (moved || a is not { } one || b is not { } two || !AreaShapes.TooFar(one, two, cellSize)) return (a, b, false);
+        return corner == 1 ? (cell, null, true) : (null, cell, true);
+    }
+
     /// <summary>Sets both corners and the selection they made (null: one corner only, no selection).</summary>
     public void SetCorners(CellPos? pos1, CellPos? pos2, ISelection? made)
     {
         Pos1 = pos1;
         Pos2 = pos2;
         Selection = made;
-        Revision++;
+        Changed();
     }
 
     // The chosen shape between two corners, else the box (no corners: nothing).
@@ -216,7 +241,7 @@ public sealed class PlayerShaperState
     {
         Selection = selection;
         (Pos1, Pos2) = corners ?? CornersOf(selection);
-        Revision++;
+        Changed();
     }
 
     /// <summary>Another shape was picked and the held area stays (<c>sel &lt;shape&gt; keep</c>, an outline picked): the corners
@@ -249,9 +274,13 @@ public sealed class PlayerShaperState
     /// <summary>Drops the corners and the selection.</summary>
     public void ClearSelection() => SetSelection(null);
 
-    /// <summary>The selection as the client sees it.</summary>
-    public ShaperSelectionState Snapshot() =>
-        new(Revision, Selection?.ToWire(), Pos1, Pos2, Selection?.CellCount ?? 0);
+    /// <summary>The selection for the client: 0 cells while they aren't counted (nothing is counted here, on the tick).</summary>
+    public ShaperSelectionState Snapshot()
+    {
+        bool uncounted = Selection is { CellCountKnown: false };
+        saidUncounted = uncounted ? Revision : null;
+        return new(Revision, Selection?.ToWire(), Pos1, Pos2, uncounted ? 0 : Selection?.CellCount ?? 0);
+    }
 
 }
 

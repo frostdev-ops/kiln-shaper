@@ -81,4 +81,21 @@ public sealed class CardBodyTests
         Assert.True(lengthy.NameWidth >= Wide("Thunderbrute", CardBody.Text * 1.4f));
         Assert.True(lengthy.Name + lengthy.NameWidth <= lengthy.All);
     }
+
+    [Theory, InlineData(1f), InlineData(1.4f)]
+    public void Both_rows_of_a_swap_have_the_same_button_and_a_caption_s_key_gives_way_to_it(float text)
+    {
+        float all = Wide("All", CardBody.ButtonText * text) + CardBody.ButtonPad, more = Wide("More materials", CardBody.ButtonText * text) + CardBody.ButtonPad;
+        float change = Wide("Change", CardBody.Caption * text), keyed = Wide("Change (Middle button)", CardBody.Caption * text), into = Wide("Into", CardBody.Caption * text);
+        float name = Wide("Ancient Land Stone", CardBody.Text * text), word = Wide("Ancient", CardBody.Text * text);
+        var next = MaterialRowLayout.Fit(Room, MaterialRowLayout.SwapSlot, name, word, keyed, change, 0, all, more, 1);
+        var other = MaterialRowLayout.Fit(Room, MaterialRowLayout.SwapSlot, name, word, into, into, 0, all, more, 1);
+        Assert.True(next.Longer); Assert.True(other.Longer);
+        Assert.True(next.Row.NameWidth >= (next.Keyless ? change : keyed));
+        // beside the ones used last the short word says enough
+        Assert.False(MaterialRowLayout.Fit(Room, MaterialRowLayout.Slot, 40, 40, 0, 0, 3, all, more, 1).Longer);
+        // and where nothing fits, the short word and the key stay
+        var tight = MaterialRowLayout.Fit(MaterialRowLayout.SwapSlot + 2 * MaterialRowLayout.Gap + all + keyed, MaterialRowLayout.SwapSlot, keyed, keyed, keyed, change, 0, all, more, 1);
+        Assert.Equal((false, false), (tight.Longer, tight.Keyless));
+    }
 }

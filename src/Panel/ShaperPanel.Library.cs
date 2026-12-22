@@ -146,8 +146,14 @@ public sealed partial class ShaperPanel
         if (!AboutRelease(refusal.Id)) return;
         releaseProtected = refusal.Code == RefusalCode.Protected;
         settingsSaid = !releaseProtected ? refusal.Text
-            // the server tells an admin about the typed command's -p; the card has the button for it
-            : session.Grant.Admin ? ShaperLocale.Get("panel.settings.release_protected_admin") : ShaperLocale.Get("panel.settings.release_protected", refusal.Text);
+            // the server tells an admin about the typed command's -p, others that nothing was changed; the card has the button for it
+            : (AnywayWords.Protected(refusal.Text), session.Grant.Admin) switch
+            {
+                ({ } what, true) => ShaperLocale.Get("panel.settings.release_protected_what_admin", what),
+                (null, true) => ShaperLocale.Get("panel.settings.release_protected_admin"),
+                ({ } what, false) => ShaperLocale.Get("panel.settings.release_protected_what", what),
+                (null, false) => ShaperLocale.Get("panel.settings.release_protected", refusal.Text),
+            };
     }
 
     private void ReadReleaseResult(ShaperResult result)

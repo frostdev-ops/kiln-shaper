@@ -39,18 +39,18 @@ public sealed class CoreSelection : ISelection, IGrowsAllSides
     public CellBox Bounds => Core.Bounds.ToKiln();
 
     /// <inheritdoc/>
-    /// <remarks>Counted once (a curve, sphere, cylinder or outline visits every cell: up to seconds for an admin's largest
-    /// curve), from any thread: core's selection is immutable.</remarks>
-    public long CellCount
+    /// <remarks>Counted once (up to seconds for a shape across the whole map), from any thread: core's selection is
+    /// immutable.</remarks>
+    public long CellCount => CountCells(default);
+
+    /// <inheritdoc/>
+    public long CountCells(CancellationToken cancel)
     {
-        get
-        {
-            long known = Volatile.Read(ref count);
-            if (known >= 0) return known;
-            known = Core.Count;
-            Volatile.Write(ref count, known);
-            return known;
-        }
+        long known = Volatile.Read(ref count);
+        if (known >= 0) return known;
+        known = Core.CountCells(cancel);
+        Volatile.Write(ref count, known);
+        return known;
     }
 
     /// <inheritdoc/>

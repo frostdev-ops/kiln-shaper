@@ -34,7 +34,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             action = ActionFor(ctx.Args);
             // A frozen preview (preview.token) runs what it showed: no new pick.
             if (action is not ("copy" or "cut" or "stack" or "move" or "save") || ctx.Selection is null || !AreaObjects.Wanted(ctx) || !ctx.Grant.Props ||
-                ctx.Args.Has("preview.token"))
+                ctx.Args.Has("preview.token") || !ClipboardArgs.Fits(ctx.Selection.Bounds, action)) // Prepare says that it is too big
                 return null;
         }
         catch (ArgumentException) { return null; }
@@ -195,7 +195,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         {
             if (ctx.Selection is not { } selection) throw new TextArgumentException(TextRef.Of("ops.kernel.select_first"));
             readBox = selection.Bounds;
-            ClipboardArgs.CheckBox(readBox);
+            ClipboardArgs.CheckBox(readBox, action);
             var pick = warmed.TryGetValue(ctx, out var read) ? read : AreaObjects.Pick(ctx, Props, action is "cut" or "move" ? AreaObjectUse.Move : AreaObjectUse.Copy);
             originals = pick.Taken;
             keptItems = pick.KeptItems;
@@ -236,7 +236,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         }
         if ((ctx.Request.Flags & RequestFlags.Temporary) != 0 && (originals.Length > 0 || sourceProps.Length > 0) && action is not ("copy" or "save" or "rotate" or "flip"))
             throw new TextArgumentException(TextRef.Of("ops.clipboard.temporary_objects"));
-        ClipboardArgs.CheckBox(readBox);
+        ClipboardArgs.CheckBox(readBox, action);
         if (action is "cut") offset = ClipboardArgs.CopyOffset(ctx, readBox);
         return new(action, readBox, footprint, clipboard, originals, step, count, air, mode, note, offset)
         { Transform = transform, Deferred = deferred, SourceProps = sourceProps.Length, SourceRevision = ClipboardRevision(ctx), KeptItems = keptItems };

@@ -277,6 +277,7 @@ public sealed class RequestPipeline
                 prepared = pending is { IsCompleted: false };
                 outcome = prepared && !await WarmedUp(pending!, player, state, job, changes)
                     ? OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"))
+                    : counts && (traits & OperationTraits.NeedsSelection) != 0 && ctx.NotCounted(selection!) is { } stopped ? stopped
                     : await Checked();
             }
             // Submit's own catch may be long gone here: a check that throws must still answer the player.
@@ -291,6 +292,7 @@ public sealed class RequestPipeline
                 if (ReferenceEquals(state.AreaRead, job)) state.AreaRead = null;
                 cts.Dispose();
             }
+            if (state.OwesCount) replies.Selection(player, state.Snapshot());
             if (ctx.Names.Count > 0) outcome = outcome with { Names = ctx.Names };
             if (!prepared && !outcome.Ok && BucketFor(state, traits, preview) == state.Ops && state.Refusals.TryTake(clockMs())) state.Ops.GiveBack();
             return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome; // text-keys: errors.preview.replaced, errors.preview.stopped
@@ -332,7 +334,7 @@ public sealed class RequestPipeline
             var onTop = new List<(GuardedObject Object, CellBox Under)>();
             if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas, onTop) is { } inTheWay)
                 return Task.FromResult(inTheWay);
-            if (onTop.Count > 0) ctx.OnTop = new OnTop(onTop, losing => TurnBack(ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, losing)));
+            if (onTop.Count > 0) ctx.OnTop = new OnTop(onTop, losing => TurnBack(ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, losing, traits)));
             ctx.Edit = ctx.Edit with { InBases = baseAreas.Count > 0 };
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
@@ -397,7 +399,7 @@ public sealed class RequestPipeline
             var searched = cells && footprint.Takes != OnTop.Never ? OnTop.WithTop(box) : box;
             var found = dab ? Services.Guard.ProtectedAt(searched, language) : Services.Guard.ProtectedIn(searched, language, footprint.Bodies);
             var prot = found.Where(p => p.Entity.IsNone || InItsWay(p)).ToArray();
-            if (prot.Length > 0) return ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, prot);
+            if (prot.Length > 0) return ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, prot, traits);
 
             bool InItsWay(GuardedObject p)
             {
@@ -422,26 +424,30 @@ public sealed class RequestPipeline
 
         OperationOutcome TooFar() => OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
 
-        OperationOutcome InTheWay(string what) => RequestPipeline.InTheWay(grant, caller.FromCommand, language, what);
+        OperationOutcome InTheWay(string what) => RequestPipeline.InTheWay(grant, caller.FromCommand, language, what, traits);
     }
 
     /// <summary>The refusal for protected objects: it names the nearest of those the player can see. <paramref name="typed"/>: as in
-    /// <see cref="InTheWay(ShaperGrant, bool, string, string)"/>.</summary>
-    internal static OperationOutcome ObjectsInTheWay(ShaperServices services, EntityId player, ShaperGrant grant, bool typed, string language, GuardedObject[] objects)
+    /// <see cref="InTheWay(ShaperGrant, bool, string, string, OperationTraits)"/>.</summary>
+    internal static OperationOutcome ObjectsInTheWay(ShaperServices services, EntityId player, ShaperGrant grant, bool typed, string language, GuardedObject[] objects,
+        OperationTraits traits = OperationTraits.None)
     {
         if (SightOf(services, player, grant) is { } near)
             objects = objects.Where(p => p.Entity.IsNone || Distance(p.Position, near.Player) <= near.Metres).ToArray();
         if (objects.Length == 0) return OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
         string named = Located(services, Nearest(services, objects, player), player, language);
         return InTheWay(grant, typed, language,
-            objects.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, objects.Length - 1) : named);
+            objects.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, objects.Length - 1) : named, traits);
     }
 
     /// <summary>The refusal for something protected, by its name. protect-scope: an admin reads how to change it anyway, a typed
-    /// command (<paramref name="typed"/>) about -p, the panel about its switch.</summary>
-    internal static OperationOutcome InTheWay(ShaperGrant grant, bool typed, string language, string what) => OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
-        ? ShaperLocale.In(language, typed ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way*
-        : ShaperLocale.In(language, "errors.protected.in_the_way", what));
+    /// command (<paramref name="typed"/>) about -p, the panel about its switch: it goes off after a change, but stays on with a brush
+    /// (<paramref name="traits"/>).</summary>
+    internal static OperationOutcome InTheWay(ShaperGrant grant, bool typed, string language, string what, OperationTraits traits = OperationTraits.None) =>
+        OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, !grant.Admin ? "errors.protected.in_the_way" // text-keys: errors.protected.in_the_way*
+            : typed ? "errors.protected.in_the_way_admin_typed"
+            : (traits & OperationTraits.Brush) != 0 ? "errors.protected.in_the_way_admin_brush"
+            : "errors.protected.in_the_way_admin", what));
 
     /// <summary>How far from the player a refusal still names what is in the way, when the tier's brush has no reach of its own.</summary>
     public const double NamedWithinMetres = 128;
@@ -481,11 +487,11 @@ public sealed class RequestPipeline
     }
 
     /// <summary>perf-mod: the work before a request's checks: its selection's cells counted when it uses the selection and
-    /// they aren't known yet (a curve, sphere, cylinder or outline visits every cell: seconds for an admin's largest curve),
-    /// then the operation's own <see cref="IShaperWarmUp"/>. Null or completed: nothing to wait for.</summary>
+    /// they aren't known yet (for a preview only while the player has it marked), then the operation's own
+    /// <see cref="IShaperWarmUp"/>. Null or completed: nothing to wait for.</summary>
     private static Task? WarmUp(IShaperOperation op, OperationContext ctx, bool usesSelection)
     {
-        var counting = usesSelection && ctx.Selection is { } selection ? ctx.Counted(selection) : null;
+        var counting = usesSelection && ctx.Selection is { } selection ? ctx.Counted(selection, whileMarked: ctx.PreviewOnly) : null;
         if (counting is null || counting.IsCompletedSuccessfully) return (op as IShaperWarmUp)?.WarmUp(ctx);
         return CountThen(counting);
 
@@ -561,7 +567,7 @@ public sealed class RequestPipeline
         if (holdsJob && !job.WritesKnown && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && job.Footprint.Box is { } box)
             Services.Kept.Record(box, caller.SteamId, baseAreas, job.Reach);
         // perf-mod: a selection still being counted (a later request set it) is sent when that request ends.
-        if (state.Revision != revision && state.Selection is not { CellCountKnown: false }) replies.Selection(caller.Player, state.Snapshot());
+        if (state.Revision != revision && !state.Counts.Wants(state.Selection)) replies.Selection(caller.Player, state.Snapshot());
         return outcome;
     }
 
@@ -575,17 +581,18 @@ public sealed class RequestPipeline
         Services.Kept.Record(box, state.SteamId, reach: state.Job?.Reach);
     }
 
-    /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs: their edit, else a request
-    /// getting ready, else the newest copy, save or preview).</summary>
+    /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs: the count of their area, and their edit,
+    /// else a request getting ready, else the newest copy, save or preview).</summary>
     public bool Cancel(EntityId player, uint id)
     {
         if (!states.TryGetValue(player.Value, out var s)) return false;
+        bool counting = id == 0 && s.Counts.Stop();
         var job = s.Job is { } running && (id == 0 || running.RequestId == id) ? running
             : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming
             : s.Reading.LastOrDefault(r => id == 0 || r.RequestId == id);
         if (job is null)
         {
-            if (id != 0 || !BrushStrokeHistory.IsOpen(s)) return false;
+            if (id != 0 || !BrushStrokeHistory.IsOpen(s)) return counting;
             FinishBrushQuietly(s);
             return true;
         }
@@ -609,6 +616,7 @@ public sealed class RequestPipeline
         CancelQuietly(s.Job);
         CancelQuietly(s.WarmingUp);
         foreach (var reading in s.Reading.ToArray()) CancelQuietly(reading);
+        s.Counts.Stop();
         FinishBrushQuietly(s);
     }
 

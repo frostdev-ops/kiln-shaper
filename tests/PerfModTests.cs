@@ -501,8 +501,7 @@ public sealed class PerfModTests
         public LibraryResult Delete(string name) => new(false, "Not used.");
     }
 
-    // perf-mod: counting a curve's, sphere's, cylinder's or outline's cells visits every cell (seconds for an admin's largest
-    // curve): it runs off the tick.
+    // perf-mod: counting a big curve's, sphere's, cylinder's or outline's cells runs off the tick.
 
     private Task<OperationOutcome> RunWith(SelectionWire selection, string op, RequestFlags flags, params string[] words)
     {

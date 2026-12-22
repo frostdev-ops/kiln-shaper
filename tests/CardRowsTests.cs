@@ -105,4 +105,36 @@ public sealed class CardRowsTests
         Assert.Equal("Save", CardRows.Shown("Save"));
         Assert.Equal(CardRowRules.ButtonWidth(Letters, "Save", 1), CardRowRules.ButtonWidth(Letters, "Save##blueprint.save", 1));
     }
+
+    /// <summary>Kiln's own tabs run past the end of a narrow window at 140 percent: the picker's last tab, Water, was out of sight.</summary>
+    [Fact]
+    public void The_picker_s_tabs_go_on_a_second_line_rather_than_out_of_the_picker()
+    {
+        var root = Path.Combine(TuningTests.FindRoot(), "src");
+        Assert.DoesNotContain(Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains(".TabStrip("));
+        const float picker = 426; // 476 without its edges
+        foreach (string language in new[] { "en", "ko" })
+            foreach (float text in new[] { 1f, 1.4f })
+            {
+                string[] tabs = [.. new[] { "tabs.recent", "tabs.all", "tabs.blocks", "tabs.ground", "water" }.Select(t => ShaperLocale.In(language, "panel.picker." + t))];
+                var row = CardRowRules.Choices(Letters, "", tabs, picker, text);
+                float x = 0;
+                for (int i = 0; i < tabs.Length; i++)
+                {
+                    x = i == 0 || row.Breaks[i] ? 0 : x + CardRowRules.GapUnits;
+                    x += row.Widths[i];
+                    Assert.True(x <= picker, $"{language} {text}: {tabs[i]} ends at {x}");
+                }
+            }
+    }
+
+    [Fact]
+    public void No_line_can_end_with_the_mark_that_opens_a_name()
+    {
+        Assert.Equal("Tick “Include protected objects” in “More options” (it stays on).", DrawnWords.Of("Tick \"Include protected objects\" in \"More options\" (it stays on)."));
+        Assert.Equal("“도구 조절”을 열고 (“예”)", DrawnWords.Of("\"도구 조절\"을 열고 (\"예\")"));
+        const string quoted = "A \"name\".", plain = "No marks here.";
+        Assert.Same(DrawnWords.Of(quoted), DrawnWords.Of(quoted)); // drawn every frame: made once
+        Assert.Same(plain, DrawnWords.Of(plain));
+    }
 }

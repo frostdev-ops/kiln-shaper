@@ -154,6 +154,24 @@ public sealed partial class PlanViewTests
     }
 
     [Fact]
+    public void An_outline_being_drawn_joins_the_aim_only_when_the_next_point_would()
+    {
+        var view = Overhead(new(2, 30, -9), new(2, 0, 2));
+        RecordingDrawSink Draw(CellPos aim)
+        {
+            var sink = new RecordingDrawSink();
+            new AimDrawer().DrawWorld(CanvasOf(sink, view), new AimFrame(1000, ShaperGrid.Default, new(aim, false, null),
+                new AimToolState(AimToolKind.Outline) { Points = [new(0, 0, 0), new(6, 0, 0)] }, new ShaperSelectionState(0, null, null, null, 0),
+                false, false, false, 0, 0, null, 0, null));
+            return sink;
+        }
+        Assert.Equal(3, Draw(new(4, 0, 6)).Lines.Count);     // its side, the side to the aim and the one back
+        var far = Draw(new(4, 0, 3000));
+        Assert.Equal(1, far.Lines.Count(l => l.Color == TargetLook.Gold));
+        Assert.DoesNotContain(far.Lines, l => l.Color == TargetLook.CornerGhost);
+    }
+
+    [Fact]
     public void An_aimed_tool_draws_its_own_outline_at_the_aim_and_none_there_while_a_click_would_make_the_preview()
     {
         var view = Overhead(new(2, 30, -9), new(2, 0, 2));

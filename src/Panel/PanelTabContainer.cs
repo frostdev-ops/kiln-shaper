@@ -14,6 +14,9 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
     /// <summary>The switch for a change something protected stopped (Props).</summary>
     internal IAnywaySwitch? Anyway { get; init; }
 
+    /// <summary>The side of the world that is on the player's side (null: they look north), for left, right and away.</summary>
+    internal Selections.ShaperFace? ToViewer { get; init; }
+
     /// <summary>The shared card navigation uses native game buttons: the same spacing, hover, keyboard/controller focus,
     /// selected and disabled states as the tab contents. Button rows wrap instead of squeezing their labels.</summary>
     internal static string? Navigation(UiDraw ui, UiKit kit, string? current, Protocol.ShaperGrant grant, bool compact = false)
@@ -21,7 +24,7 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
         var jobs = ShaperJobs.VisiblePills(grant).ToArray();
         if (compact)
         {
-            string[] labels = [ShaperLocale.Get("panel.world_tools_menu"), .. jobs.Select(j => j.Title)];
+            string[] labels = [ShaperLocale.Get("tools.world_admin"), .. jobs.Select(j => j.Title)];
             int selected = Array.FindIndex(jobs, j => j.Id == current) + 1;
             ui.NextItemWidth(Math.Max(1, ui.Cursor.AvailWidth - 2));
             return ui.Combo("##card.world-tools", ref selected, labels) && selected > 0 ? jobs[selected - 1].Id : null;

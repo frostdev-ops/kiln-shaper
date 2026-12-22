@@ -188,7 +188,7 @@ public sealed class VoiceTests : IDisposable
     }
     private sealed class FreeHammer : IShaperTool
     {
-        public string Name => "Free hammer placement";
+        public string Name => "Build in the air";
         public string ClickHint => Name;
         public HandTool? InHand => new(HandKind.Prop, "", Name) { Keys = HandKeys.Distance | HandKeys.Lift };
         public void Primary(ShaperToolClick click) { }
@@ -387,6 +387,21 @@ public sealed class VoiceTests : IDisposable
         slot.Show("Marked.", 1100);
         Assert.Equal(longest, slot.At(1000 + ShaperToastSlot.MostMs - 1)!.Value.Text);
         Assert.Null(slot.At(1001 + ShaperToastSlot.MostMs));
+    }
+
+    [Fact]
+    public void A_refusal_under_the_open_ring_can_still_be_read_when_the_ring_has_closed()
+    {
+        var slot = new ShaperToastSlot();
+        slot.Show("You cannot build here.", 1000, refused: true);
+        long closed = 1000 + 3 * ShaperToastSlot.RefusalMs;
+        for (long now = 1000; now <= closed; now += 100) Assert.NotNull(slot.At(now, covered: true));
+        Assert.Equal(1f, slot.At(closed + ShaperToastSlot.RefusalMs - ShaperToastSlot.FadeMs - ShaperUiMotion.TextMs)!.Value.Alpha);
+        Assert.Null(slot.At(closed + ShaperToastSlot.RefusalMs + 1));
+        // A plain message is no reason to wait: it goes when its time is over.
+        slot.Show("Marked.", 20_000);
+        Assert.NotNull(slot.At(20_000 + ShaperToastSlot.ShowMs - 1, covered: true));
+        Assert.Null(slot.At(20_001 + ShaperToastSlot.ShowMs, covered: true));
     }
 
     [Fact]
@@ -645,5 +660,84 @@ public sealed class VoiceTests : IDisposable
         var bytes = raw.ToArray(); var rgba = new byte[w * h * 4];
         for (int y = 0; y < h; y++) { Assert.Equal(0, bytes[y * (w * 4 + 1)]); Array.Copy(bytes, y * (w * 4 + 1) + 1, rgba, y * w * 4, w * 4); }
         return (w, h, rgba);
+    }
+
+    /// <summary>A cut that waits needs Enter: nothing else in the row is gold then.</summary>
+    [Fact]
+    public void Only_Enter_is_gold_while_a_cut_waits() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Mark(r);
+        AimAt(r, new(20, 6, 20));
+        Assert.Equal(2, Row(r).Count(h => h.Main)); // choose a tool, or make the area taller first
+        r.Input.Press(ShaperInput.X, KeyMods.Ctrl);
+        r.Input.Release(ShaperInput.X);
+        r.Ready(r.Transport.Sent[^1]);
+        Assert.Equal("Cut it", Assert.Single(Row(r), h => h.Main).Label);
+    });
+
+    /// <summary>The middle button gives its material to the tool in the hand. A tool that has none is put away for Paint, so its row
+    /// doesn't offer that.</summary>
+    [Fact]
+    public void Only_a_tool_with_a_material_offers_to_take_one() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        AimAt(r, new(20, 6, 20));
+        string take = TerrainSampleText.HintLabel();
+        foreach (var (job, tool, takes) in new[] { ("ground", "ground.add", true), ("ground", "ground.paint", true), ("ground", "ground.dig", false), ("ground", "ground.smooth", false),
+            ("ground", "ground.flatten", false), ("shapes", "shapes.sphere", true), ("shapes", "shapes.line", true), ("fill", "fill.clearcube", false), ("copy", "copy.paste", false) })
+        {
+            Assert.True(r.Panel.Choose(job, tool), tool);
+            r.Panel.Close();
+            Assert.True(takes == Labels(r).Contains(take), tool);
+        }
+        var grant = r.Client.Grant;
+        r.Client.OnWelcome(new(ShaperProtocol.Version, grant with { Tabs = grant.Tabs & ~ShaperTabs.Brush }, .5)); // without the right to paint the button does nothing
+        Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
+        r.Panel.Close();
+        Assert.DoesNotContain(take, Labels(r));
+    });
+
+    [Fact]
+    public void A_swap_without_a_material_to_change_asks_for_it_everywhere() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        r.Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), new(1, 2, 3, 4)), new(12, "Clay", "Ground", new(78), new(5, 6, 7, 8))]);
+        Assert.True(r.Panel.Choose("ground", "ground.replace"));
+        AimAt(r, new(20, 6, 20));
+        string pick = ShaperLocale.Get("panel.enter.pick_from"), hold = ShaperLocale.Get("hints.hold.swap"), take = TerrainSampleText.HintLabel();
+        Assert.Equal((pick, pick), (Strip(r).State, r.Panel.Message));
+        Assert.Equal((take, true), (Row(r)[0].Label, Row(r)[0].Main));
+        Assert.False(Assert.Single(Row(r), h => h.Label == hold).Main);
+        Assert.Single(Row(r), h => h.Label == take);
+
+        r.Panel.SetFromMaterial(12);
+        Assert.Equal(ShaperLocale.Get("panel.strip.state.brush"), Strip(r).State);
+        Assert.Equal(ShaperLocale.Get("panel.messages.brush_armed"), r.Panel.Message);
+        Assert.Equal((hold, true), (Row(r)[0].Label, Row(r)[0].Main));
+        Assert.False(Assert.Single(Row(r), h => h.Label == take).Main);
+    });
+
+    [Fact]
+    public void A_preview_without_a_count_says_that_nothing_is_made_yet_and_leaves_the_keys_to_the_buttons() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Assert.True(r.Panel.Stage(new("zone", Parameters: new Dictionary<string, string> { ["action"] = "remove", ["key"] = "town" })));
+        var asked = r.Transport.Sent[^1];
+        r.Client.OnResult(new(asked.Id, "zone", true, 0, 0, ShaperLocale.Get("zones.preview_remove"), new ShaperArgs().Set("preview", "point").Set("x", 1).Set("y", 2).Set("z", 3)));
+        r.Panel.Tick();
+        Assert.Equal(PreviewPhase.Ready, r.Panel.State.Phase);
+        Assert.Equal("Preview. Nothing is made yet. This removes the zone.", r.Panel.Message);
+        foreach (string language in new[] { "en", "ko" })
+            foreach (string key in new[] { "zones.preview", "zones.preview_replace", "zones.preview_remove", "zones.altars.preview" })
+                Assert.DoesNotContain("Enter", ShaperLocale.In(language, key, "Town"));
+    });
+
+    /// <summary>A thing has one name: on its switch, in the strip and in a list.</summary>
+    [Theory, InlineData("en"), InlineData("ko")]
+    public void A_switch_and_what_names_it_elsewhere_say_the_same(string language)
+    {
+        Assert.Equal(ShaperLocale.In(language, "props.panel.free_hammer"), ShaperLocale.In(language, "props.tool.free_hammer"));
+        Assert.Equal(ShaperLocale.In(language, "zones.panel.rules.visitors_only"), ShaperLocale.In(language, "zones.rules.visitors_only"));
     }
 }

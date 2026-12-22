@@ -225,6 +225,21 @@ public sealed class ProtectScopeTests
     }
 
     [Fact]
+    public void A_brush_is_told_that_the_switch_stays_on_and_its_undo_still_names_what_is_protected()
+    {
+        registry.Register(new TestOp("dab", OperationTraits.Edits | OperationTraits.Destructive | OperationTraits.Brush)
+            { FootprintOf = OperationFootprint.Of });
+        Select(Root, LCurve());
+        Put(Altar, "Flame Altar", 200, 10, 100, measured: true);
+        var r = Run(Root, "dab");
+        Assert.Equal(RefusalCode.Protected, r.Code);
+        Assert.Contains("stays on until you turn it off", r.Text);
+        Assert.DoesNotContain("after each change", r.Text);
+        // An undo of dabs is refused in the brush's words; the History card names what stands there from them.
+        Assert.StartsWith("Flame Altar", AnywayWords.Named(r.Text, "en"));
+    }
+
+    [Fact]
     public void An_admins_typed_command_is_told_about_dash_p_and_the_panel_about_its_switch()
     {
         Shaped();

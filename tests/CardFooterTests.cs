@@ -783,4 +783,21 @@ public sealed class CardFooterTests : IDisposable
         Assert.Contains("도구", ShaperLocale.In("ko", "panel.enter.group_cant"));
         Assert.Contains("작게", ShaperLocale.In("ko", "panel.messages.preview_too_big"));
     }
+
+    /// <summary>An area tool that misses a material says so in its footer, not only in the grey button's tip: a controller points at
+    /// nothing. Without an area the card's Area row says what to do.</summary>
+    [Fact]
+    public void The_footer_names_the_material_an_area_tool_still_needs() => ModeToolPickingTests.Run(r =>
+    {
+        var font = new Font();
+        string? Line() => r.Panel.FooterLayout(440, 1, 1, font).Input.Message;
+        Assert.True(r.Panel.Choose("fill", "fill.replace"));
+        Assert.Equal("", Line());
+        r.Client.OnSelection(new(1, new(Selections.SelectionShape.Cuboid, new(4, 4, 0, 8, 4, 8), 1, []), new(4, 4, 0), new(11, 7, 7), 256));
+        r.Panel.Tick();
+        Assert.Equal(ShaperLocale.Get("panel.enter.pick_from"), Line());
+        r.Panel.SetFromMaterial(12);
+        r.Panel.Tick();
+        Assert.Equal("", Line());
+    });
 }

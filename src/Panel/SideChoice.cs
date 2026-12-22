@@ -33,6 +33,20 @@ internal static class SideChoice
         return "away";
     }
 
+    /// <summary>A way in the world (east and north are more) as the player sees it: to their right, and away from them.</summary>
+    public static (float Right, float Away) Seen(float east, float north, ShaperFace? toViewer)
+    {
+        var (right, away) = (Side("right", toViewer).Step(), Side("away", toViewer).Step());
+        return (east * right.X + north * right.Z + 0f, east * away.X + north * away.Z + 0f); // + 0: never "-0.0"
+    }
+
+    /// <summary>The way back from <see cref="Seen"/>.</summary>
+    public static (float East, float North) InWorld(float toRight, float toAway, ShaperFace? toViewer)
+    {
+        var (right, away) = (Side("right", toViewer).Step(), Side("away", toViewer).Step());
+        return (toRight * right.X + toAway * away.X + 0f, toRight * right.Z + toAway * away.Z + 0f);
+    }
+
     private static ShaperFace RightOf(ShaperFace look) => look switch
     {
         ShaperFace.North => ShaperFace.East,

@@ -45,14 +45,16 @@ public static class CurveSelections
     /// <summary>The curve a selection is, or null.</summary>
     public static CoreCurve? Of(ISelection? selection) => (selection as CoreSelection)?.Core.CurveShape;
 
-    /// <summary>"curve, 5 points, open, round 2 cells thick (1 m), 1,234 cells" style words for players.</summary>
-    public static string Describe(CoreCurve c, long cells, double cellSize = 0.5, string? language = null)
+    /// <summary>"curve, 5 points, open, round 2 cells thick (1 m), 1,234 cells" style words for players (<paramref name="cells"/> null:
+    /// "not counted yet").</summary>
+    public static string Describe(CoreCurve c, long? cells, double cellSize = 0.5, string? language = null)
     {
         var sb = new StringBuilder();
         sb.Append(c.Points.Count == 1 ? ShaperLocale.In(language, "tools.curve.describe.point") : ShaperLocale.In(language, "tools.curve.describe.points", c.Points.Count));
         if (c.Points.Count >= 3) sb.Append(c.Closed ? ShaperLocale.In(language, "tools.curve.describe.loop") : ShaperLocale.In(language, "tools.curve.describe.open"));
         sb.Append(ShaperLocale.In(language, "tools.curve.describe.part", Thickness(c, cellSize, language)));
-        sb.Append(cells == 1 ? ShaperLocale.In(language, "tools.curve.describe.cell") : ShaperLocale.In(language, "tools.curve.describe.cells", cells));
+        sb.Append(cells is null ? ShaperLocale.In(language, "tools.curve.describe.uncounted")
+            : cells == 1 ? ShaperLocale.In(language, "tools.curve.describe.cell") : ShaperLocale.In(language, "tools.curve.describe.cells", cells));
         return sb.ToString();
     }
 
@@ -193,7 +195,7 @@ public sealed class CurveOperation : ShaperOperation
             case null when !thicknessGiven && !ctx.Args.Has("size") && !ctx.Args.Has(CurveSelections.PointsKey):
                 return held is null
                     ? Done(ShaperLocale.In(ctx.Language, "tools.curve.none_yet", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language)))
-                    : SelOperation.Counted(ctx, state.Selection!, s => OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.status", CurveSelections.Describe(held, s.CellCount, ctx.World.CellSize, ctx.Language))));
+                    : SelOperation.Counted(ctx, state.Selection!, s => OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.status", CurveSelections.Describe(held, s.KnownCells(), ctx.World.CellSize, ctx.Language))));
             case null or "add" or "point" or "section":
                 break;
             case "undo" or "back" or "remove":
@@ -268,14 +270,21 @@ public sealed class CurveOperation : ShaperOperation
         }
         if (added.Count == 0) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.no_points"));
         var points = held?.Points.ToList() ?? [];
-        bool closes = false;
+        bool closes = false, startsOver = false, clicked = OperationArgs.Clicked(ctx);
         if (sweep is null && held is { Closed: false } && points.Count >= 3 && Chebyshev(added[0], points[0].Cell.ToKiln()) <= 1)
             closes = true;
         else
         {
             foreach (var c in added)
+            {
+                if (clicked && TooFar(c, points, ctx.World.CellSize))
+                {
+                    points.Clear();
+                    startsOver = true;
+                }
                 if (points.Count == 0 || points[^1].Cell.ToKiln() != c) points.Add(new CoreCurvePoint(c.ToCore()));
-            if (held is not null && points.Count == held.Points.Count) return Done(ShaperLocale.In(ctx.Language, "tools.curve.already_there"));
+            }
+            if (!startsOver && held is not null && points.Count == held.Points.Count) return Done(ShaperLocale.In(ctx.Language, "tools.curve.already_there"));
         }
         if (points.Count > CoreCurve.MaxPoints) return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "tools.curve.max_points", CoreCurve.MaxPoints));
         CoreCurve made;
@@ -284,18 +293,23 @@ public sealed class CurveOperation : ShaperOperation
             made = held is null
                 ? CoreCurve.Create(points, settings.Section, settings.Radius, settings.Width, settings.Height)
                 : held.With(points: points, section: settings.Section, radius: settings.Radius, width: settings.Width, height: settings.Height,
-                    closed: closes || held.Closed);
+                    closed: closes || held.Closed && !startsOver);
         }
         catch (Exception e) when (e is ArgumentException or OverflowException)
         {
             return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "tools.curve.point_too_far"));
         }
         if (ctx.Args.Has("size") && !Size(ctx, made, out made, out string taper)) return No(RefusalCode.BadArguments, taper);
-        string text = closes ? ShaperLocale.In(ctx.Language, "tools.curve.closed")
+        string text = startsOver ? ShaperLocale.In(ctx.Language, "tools.curve.far")
+            : closes ? ShaperLocale.In(ctx.Language, "tools.curve.closed")
             : sweep is not null ? added.Count == 1 ? ShaperLocale.In(ctx.Language, "tools.curve.swept_one") : ShaperLocale.In(ctx.Language, "tools.curve.swept", added.Count)
             : ShaperLocale.In(ctx.Language, "tools.curve.added", made.Points.Count, ShaperText.Cell(added[0]));
-        return Apply(ctx, made, text);
+        return Apply(ctx, made, text, startsOver);
     }
+
+    // Too far from every point: the click starts a new curve.
+    private static bool TooFar(CellPos cell, IReadOnlyList<CoreCurvePoint> points, double cellSize) =>
+        points.Count > 0 && points.All(p => AreaShapes.TooFar(cell, p.Cell.ToKiln(), cellSize));
 
     private Task<OperationOutcome> Undo(OperationContext ctx, CoreCurve? held, CurveSettings settings)
     {
@@ -322,6 +336,8 @@ public sealed class CurveOperation : ShaperOperation
                 return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.no_move_position"));
             cell = ctx.World.CellOf(where);
         }
+        if (OperationArgs.Clicked(ctx) && TooFar(cell.Value, held.Points, ctx.World.CellSize))
+            return Apply(ctx, held.With(points: [new CoreCurvePoint(cell.Value.ToCore())], closed: false), ShaperLocale.In(ctx.Language, "tools.curve.far"), startsOver: true);
         if (!PointIndex(ctx.Args, held, cell.Value, ctx.Language, out int index, out string? why)) return No(RefusalCode.BadArguments, why!);
         var points = held.Points.ToArray();
         points[index] = points[index] with { Cell = cell.Value.ToCore() };
@@ -397,7 +413,7 @@ public sealed class CurveOperation : ShaperOperation
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value) && value >= min && value <= max;
     }
 
-    private static Task<OperationOutcome> Apply(OperationContext ctx, CoreCurve curve, string said)
+    private static Task<OperationOutcome> Apply(OperationContext ctx, CoreCurve curve, string said, bool startsOver = false)
     {
         var selection = CoreSelection.FromCurve(curve);
         if (CurveSelections.TooBig(selection, ctx.Grant, ctx.Language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
@@ -406,7 +422,8 @@ public sealed class CurveOperation : ShaperOperation
         ctx.State.Shape = SelectionShape.Curve;
         CurveSettings.Of(curve).Keep(ctx.State);
         return SelOperation.Counted(ctx, selection, s =>
-            OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.said_status", said, CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
+            OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.said_status", said, CurveSelections.Describe(curve, s.KnownCells(), ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant),
+                data: startsOver ? new ShaperArgs().Set(AreaShapes.StartsOverKey, true) : null));
     }
 
     private static int Chebyshev(CellPos a, CellPos b) =>

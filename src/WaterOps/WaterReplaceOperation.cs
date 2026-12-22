@@ -55,6 +55,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         var call = Prepare(ctx, out var refusal);
         if (call is null) return refusal!;
         bool streamed = KernelStream.Wanted(ctx, call, selection.Bounds);
+        if (streamed && Rough(ctx, selection)) return await base.RunAsync(ctx);
         KernelStream Stream() => new(ctx, call, CoreOf(selection), selection.Bounds, Border);
         var scan = streamed ? Stream() : null;
         KernelPlan? whole = null;

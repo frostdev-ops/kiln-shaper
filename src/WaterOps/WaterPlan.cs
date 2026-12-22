@@ -1,9 +1,15 @@
 using System.Globalization;
 using Kiln;
+using KilnShaper.Adapters;
+using KilnShaper.Core;
+using KilnShaper.Core.Selections;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Server;
+using CellBox = Kiln.CellBox;
+using CellPos = Kiln.CellPos;
+using CoreSel = KilnShaper.Core.Selections.Selection;
 
 namespace KilnShaper.WaterOps;
 
@@ -13,7 +19,7 @@ namespace KilnShaper.WaterOps;
 /// is the player's tier's <c>WaterMaxHeight</c> (checked by the operations), not a Kiln constant.</summary>
 public static class WaterSpans
 {
-    /// <summary>The selection's spans, row by row. A round area asks every cell of its box, so the operations do it off the
+    /// <summary>The selection's spans, row by row. A round area has millions of columns, so the operations do it off the
     /// tick; a box's rows are worked out one at a time as they are asked for.</summary>
     public static IReadOnlyList<CellBox> OfSelection(ISelection s, CancellationToken cancel = default)
     {
@@ -30,6 +36,7 @@ public static class WaterSpans
                 return new CellBox(b.X + x, b.Y, b.Z + i / pieces, Math.Min(piece, b.SizeX - x), b.SizeY, 1);
             });
         }
+        if (s is CoreSelection { Core: var core }) return core.Kind == SelectionKind.Curve ? OfCurve(core, cancel) : OfRound(core, cancel);
         var spans = new List<CellBox>();
         int passed = 0;
         for (int z = b.Z; z < b.Z + b.SizeZ; z++)
@@ -46,6 +53,51 @@ public static class WaterSpans
                     spans.Add(new CellBox(x, from, z, 1, y - from, 1));
                     start = null;
                 }
+            }
+        }
+        return spans;
+    }
+
+    // far-shapes: a rounded shape or an outline has one stretch of cells in a column, and only its ends are asked about.
+    private static List<CellBox> OfRound(CoreSel core, CancellationToken cancel)
+    {
+        var spans = new List<CellBox>();
+        var b = core.Bounds;
+        for (int z = b.Z; z < b.Z + b.SizeZ; z++)
+        for (int x = b.X; x < b.X + b.SizeX; x++)
+        {
+            if (((x - b.X) & 1023) == 0) LongWork.Step(cancel);
+            if (core.Column(x, z) is var (low, high)) spans.Add(new CellBox(x, low, z, 1, high - low + 1, 1));
+        }
+        return spans;
+    }
+
+    // A curve can cross a column more than once. Its walk leaves out the empty parts of its box (most of it), slice by slice.
+    private static List<CellBox> OfCurve(CoreSel core, CancellationToken cancel)
+    {
+        var spans = new List<CellBox>();
+        var b = core.Bounds;
+        var open = new (int From, int Last)?[b.SizeX];
+        for (int z = b.Z; z < b.Z + b.SizeZ; z++)
+        {
+            int first = spans.Count, n = 0;
+            foreach (var c in core.Cells(new Core.CellBox(b.X, b.Y, z, b.SizeX, b.SizeY, 1)))
+            {
+                if ((++n & 4095) == 0) LongWork.Step(cancel);
+                ref var run = ref open[c.X - b.X];
+                if (run is { } goes && goes.Last == c.Y - 1) { run = (goes.From, c.Y); continue; }
+                Close(c.X);
+                run = (c.Y, c.Y);
+            }
+            for (int x = b.X; n > 0 && x < b.X + b.SizeX; x++) Close(x);
+            // A column's runs follow each other in every list of spans.
+            spans.Sort(first, spans.Count - first, Comparer<CellBox>.Create((p, q) => (p.X, p.Y).CompareTo((q.X, q.Y))));
+            LongWork.Step(cancel);
+
+            void Close(int x)
+            {
+                if (open[x - b.X] is { } run) spans.Add(new CellBox(x, run.From, z, 1, run.Last - run.From + 1, 1));
+                open[x - b.X] = null;
             }
         }
         return spans;
@@ -138,6 +190,7 @@ public static class WaterSpans
         long columns = 0;
         for (int i = 0; i < spans.Count; i++)
         {
+            if ((i & 63) == 63) LongWork.Step();
             var s = spans[i];
             if (i > 0)
             {
@@ -169,7 +222,7 @@ public static class WaterSpans
     {
         if (spans.Count == 0) return default;
         int x0 = int.MaxValue, y0 = int.MaxValue, z0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue, z1 = int.MinValue;
-        foreach (var s in spans)
+        foreach (var s in InTurn(spans))
         {
             x0 = Math.Min(x0, s.X); y0 = Math.Min(y0, s.Y); z0 = Math.Min(z0, s.Z);
             x1 = Math.Max(x1, s.X + s.SizeX); y1 = Math.Max(y1, s.Y + s.SizeY); z1 = Math.Max(z1, s.Z + s.SizeZ);
@@ -183,9 +236,28 @@ public static class WaterSpans
     {
         var bounds = Bounds(spans);
         long cells = 0;
-        foreach (var s in spans) cells += s.Count;
+        foreach (var s in InTurn(spans)) cells += s.Count;
         return cells == SafeCells.Count(bounds) ? null : new FootprintScope(new Area(spans, bounds, cells), 1);
     }
+
+    /// <summary>far-shapes: goes over the spans: at once where there are few, else off the tick (a ball a few hundred metres across
+    /// has a million).</summary>
+    internal static Task<T> Over<T>(OperationContext ctx, IReadOnlyList<CellBox> spans, Func<T> work) =>
+        spans.Count <= Few ? Task.FromResult(work()) : ctx.OffTick("shaper.water.columns", cancel => { LongWork.Step(cancel); return work(); });
+
+    /// <summary>The spans one after the other, letting the runtime in now and then (<see cref="LongWork"/>): there can be millions, and
+    /// one can be a row across the whole world.</summary>
+    internal static IEnumerable<CellBox> InTurn(IReadOnlyList<CellBox> spans)
+    {
+        for (int i = 0; i < spans.Count; i++)
+        {
+            if ((i & 63) == 63) LongWork.Step();
+            yield return spans[i];
+        }
+    }
+
+    /// <summary>Spans gone over in well under a millisecond.</summary>
+    internal const int Few = 20_000;
 
     /// <summary>The spans as a selection, for the checks only.</summary>
     private sealed class Area(IReadOnlyList<CellBox> spans, CellBox bounds, long cells) : ISelection

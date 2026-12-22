@@ -17,6 +17,20 @@ public enum SelectionKind
     Curve,
 }
 
+/// <summary>What a count did so far, for the tests: speed is rows and tests, not a clock.</summary>
+internal sealed class CountSteps
+{
+    public long Rows, Tests;
+    /// <summary>Called after every layer, before the count looks whether it should stop.</summary>
+    public Action? Each;
+    public void Add(long rows, long tests)
+    {
+        Rows += rows;
+        Tests += tests;
+        Each?.Invoke();
+    }
+}
+
 /// <summary>Immutable cell-center selection. Rounded boundaries and polygon edges include their boundary cells.
 /// Resizing a rounded shape stretches it; a sphere can become an ellipsoid.</summary>
 public sealed class Selection
@@ -75,15 +89,18 @@ public sealed class Selection
         if (Kind == SelectionKind.Cuboid) return true;
         if (Kind == SelectionKind.Curve) return CurveShape!.Contains(p);
         double x = Unit(p.X, Bounds.X, Bounds.SizeX), y = Unit(p.Y, Bounds.Y, Bounds.SizeY), z = Unit(p.Z, Bounds.Z, Bounds.SizeZ);
-        if (Kind == SelectionKind.Ellipsoid) return x * x + y * y + z * z <= radiusScale * radiusScale + 1e-12;
-        if (Kind == SelectionKind.Cylinder) return x * x + z * z <= 1 + 1e-12;
-        double px = (x + 1) / 2, pz = (z + 1) / 2;
+        if (Kind == SelectionKind.Ellipsoid) return InRound(x, y * y, z * z, radiusScale * radiusScale + Slack);
+        if (Kind == SelectionKind.Cylinder) return InRound(x, 0, z * z, 1 + Slack);
+        return InOutline((x + 1) / 2, (z + 1) / 2);
+    }
+    private bool InOutline(double px, double pz)
+    {
         bool inside = false;
         for (int i = 0, j = polygon!.Length - 1; i < polygon.Length; j = i++)
         {
             var a = polygon[j]; var b = polygon[i];
             double cross = (px - a.X) * (b.Z - a.Z) - (pz - a.Z) * (b.X - a.X);
-            if (Math.Abs(cross) <= 1e-12 && px >= Math.Min(a.X, b.X) - 1e-12 && px <= Math.Max(a.X, b.X) + 1e-12 && pz >= Math.Min(a.Z, b.Z) - 1e-12 && pz <= Math.Max(a.Z, b.Z) + 1e-12) return true;
+            if (Math.Abs(cross) <= Slack && px >= Math.Min(a.X, b.X) - Slack && px <= Math.Max(a.X, b.X) + Slack && pz >= Math.Min(a.Z, b.Z) - Slack && pz <= Math.Max(a.Z, b.Z) + Slack) return true;
             if ((a.Z > pz) != (b.Z > pz) && px < (b.X - a.X) * (pz - a.Z) / (b.Z - a.Z) + a.X) inside = !inside;
         }
         return inside;
@@ -92,28 +109,163 @@ public sealed class Selection
     internal int NextCandidateX(int x, int y, int z, int endX) => Kind == SelectionKind.Curve ? CurveShape!.NextCandidateX(x, y, z, endX) : x;
     internal bool ContainsOffset(CellPos p, CellPos offset) => p.TryOffset(offset, out var neighbor) && Contains(neighbor);
     internal static double Unit(int p, int min, int size) => size <= 1 ? 0 : 2 * ((long)p - min) / (size - 1.0) - 1;
-    /// <summary>Exact count; non-box shapes scan their bounds without per-cell allocations (a cylinder or an outline only its
-    /// bottom layer: every layer is the same).</summary>
-    public long Count
+    /// <summary>Exact count (<see cref="CountCells(CancellationToken)"/>).</summary>
+    public long Count => Kind == SelectionKind.Curve ? CurveShape!.Count : CountCells();
+    /// <summary>The number of cells <see cref="Contains"/> says yes to, without asking about each: a box is its size; a rounded shape
+    /// or an outline holds whole stretches of a row, so only the ends of each row are asked about (a column and an outline have the
+    /// same rows in every layer). The largest shape a world can hold takes a few seconds.</summary>
+    /// <param name="cancel">Looked at after every layer, so a count of any size stops at once.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired.</exception>
+    public long CountCells(CancellationToken cancel = default) => CountCells(cancel, null);
+    internal long CountCells(CancellationToken cancel, CountSteps? steps)
     {
-        get
+        cancel.ThrowIfCancellationRequested();
+        if (Bounds.IsEmpty) return 0;
+        return Kind switch
         {
-            if (Kind == SelectionKind.Cuboid) return Bounds.Count;
-            if (Kind == SelectionKind.Curve) return CurveShape!.Count;
-            long count = 0;
-            if (Kind is SelectionKind.Cylinder or SelectionKind.PolygonPrism)
+            SelectionKind.Cuboid => Bounds.Count,
+            SelectionKind.Curve => CurveShape!.CountCells(cancel, steps),
+            SelectionKind.PolygonPrism => CountOutline(cancel, steps) * Bounds.SizeY,
+            SelectionKind.Cylinder => CountRound(1, 1 + Slack, cancel, steps) * Bounds.SizeY,
+            _ => CountRound(Bounds.SizeY, radiusScale * radiusScale + Slack, cancel, steps),
+        };
+    }
+
+    // How far over the edge still belongs to a shape.
+    private const double Slack = 1e-12;
+
+    // The one rule for a rounded shape: Contains and the count both ask it, in the same order, so they can't round differently. A
+    // column has no height in it (yy 0).
+    private static bool InRound(double x, double yy, double zz, double limit) => x * x + yy + zz <= limit;
+
+    // A row (one y, one z) of a rounded shape is one stretch around the middle: along it x * x only falls and then only grows. A
+    // square root says where it ends; the rule itself settles the last cell on either side.
+    private long CountRound(int layers, double limit, CancellationToken cancel, CountSteps? steps)
+    {
+        int sx = Bounds.SizeX, middle = (sx - 1) / 2;
+        double cells = (sx - 1) / 2.0;
+        long total = 0;
+        for (int iz = 0; iz < Bounds.SizeZ; iz++)
+        {
+            double z = Unit(iz, 0, Bounds.SizeZ), zz = z * z;
+            long tests = 0;
+            for (int iy = 0; iy < layers; iy++)
             {
-                foreach (var _ in Cells(new CellBox(Bounds.X, Bounds.Y, Bounds.Z, Bounds.SizeX, Math.Min(1, Bounds.SizeY), Bounds.SizeZ))) count++;
-                return count * Bounds.SizeY;
+                if ((iy & 4095) == 4095) LongWork.Step(cancel);
+                double y = Kind == SelectionKind.Cylinder ? 0 : Unit(iy, 0, Bounds.SizeY), yy = y * y;
+                if (!InRound(0, yy, zz, limit)) continue;
+                int high = (int)Math.Clamp((1 + Math.Sqrt(Math.Max(0, limit - yy - zz))) * cells, sx / 2, sx - 1);
+                if (Ask(high)) while (high < sx - 1 && Ask(high + 1)) high++;
+                else
+                {
+                    do high--; while (high >= middle && !Ask(high));
+                    if (high < middle) continue; // between two cells: the row holds none
+                }
+                int low = Math.Min(sx - 1 - high, high);
+                if (Ask(low)) while (low > 0 && Ask(low - 1)) low--;
+                else do low++; while (!Ask(low));
+                total += high - low + 1;
+
+                bool Ask(int ix) { tests++; return InRound(Unit(ix, 0, sx), yy, zz, limit); }
             }
-            foreach (var _ in Cells()) count++;
-            return count;
+            steps?.Add(layers, tests);
+            LongWork.Step(cancel);
+        }
+        return total;
+    }
+
+    /// <summary>The cells <see cref="Contains"/> says yes to at (<paramref name="x"/>, <paramref name="z"/>): in every shape but a curve
+    /// they are one stretch, so only its ends are asked about.</summary>
+    /// <returns>Its lowest and highest cell, or null when the shape has none there.</returns>
+    /// <exception cref="InvalidOperationException">A curve: it can cross a column more than once.</exception>
+    public (int Low, int High)? Column(int x, int z) => Column(x, z, null);
+    internal (int Low, int High)? Column(int x, int z, CountSteps? steps)
+    {
+        if (Kind == SelectionKind.Curve) throw new InvalidOperationException("A curve can cross a column more than once.");
+        if (Bounds.IsEmpty) return null;
+        int bottom = Bounds.Y, top = Bounds.Y + (Bounds.SizeY - 1), middle = bottom + (Bounds.SizeY - 1) / 2;
+        long tests = 0;
+        (int Low, int High)? column = null;
+        if (Has(middle)) column = Kind == SelectionKind.Ellipsoid ? (Last(middle, bottom), Last(middle, top)) : (bottom, top);
+        // Of an even height, two layers are the middle.
+        else if (Kind == SelectionKind.Ellipsoid && middle < top && Has(middle + 1)) column = (middle + 1, Last(middle + 1, top));
+        steps?.Add(1, tests);
+        return column;
+
+        bool Has(int y) { tests++; return Contains(new(x, y, z)); }
+        // From a cell it has towards an end of the box: the last one it has.
+        int Last(int from, int end)
+        {
+            if (Has(end)) return end;
+            while (Math.Abs(end - from) > 1)
+            {
+                int half = from + (end - from) / 2;
+                if (Has(half)) from = half; else end = half;
+            }
+            return from;
         }
     }
+
+    // A row of an outline only changes where a side crosses it: the cells beside each crossing are asked one by one, and one cell
+    // speaks for every stretch between them.
+    private long CountOutline(CancellationToken cancel, CountSteps? steps)
+    {
+        var corners = polygon!;
+        var near = new (int From, int To)[corners.Length * 2];
+        int sx = Bounds.SizeX;
+        long total = 0;
+        for (int iz = 0; iz < Bounds.SizeZ; iz++)
+        {
+            double pz = (Unit(iz, 0, Bounds.SizeZ) + 1) / 2;
+            int marks = 0;
+            for (int i = 0, j = corners.Length - 1; i < corners.Length; j = i++)
+            {
+                var (a, b) = (corners[j], corners[i]);
+                if (pz < Math.Min(a.Z, b.Z) - Slack || pz > Math.Max(a.Z, b.Z) + Slack) continue;
+                double from = Math.Min(a.X, b.X), to = Math.Max(a.X, b.X), rise = b.Z - a.Z;
+                if (rise != 0)
+                {
+                    // Where the side crosses the row, and how far beside it a cell still counts as on it.
+                    double at = (b.X - a.X) * (pz - a.Z) / rise + a.X, wide = Slack / Math.Abs(rise);
+                    (from, to) = (Math.Clamp(at - wide, from, to), Math.Clamp(at + wide, from, to));
+                }
+                Mark(from);
+                Mark(to);
+            }
+            Array.Sort(near, 0, marks);
+            int next = 0;
+            long tests = 0;
+            for (int m = 0; m < marks; m++)
+            {
+                var (from, to) = near[m];
+                if (from > next)
+                {
+                    if (Ask(next)) total += from - next;
+                    next = from;
+                }
+                for (; next <= to; next++)
+                    if (Ask(next)) total++;
+            }
+            if (next < sx && Ask(next)) total += sx - next;
+            steps?.Add(1, tests);
+            LongWork.Step(cancel);
+
+            // The cells on either side of a spot, and one more each way for what its working out rounded.
+            void Mark(double at)
+            {
+                double cell = at * (sx - 1.0);
+                near[marks++] = ((int)Math.Clamp(Math.Floor(cell) - 1, 0, sx - 1), (int)Math.Clamp(Math.Floor(cell) + 2, 0, sx - 1));
+            }
+            bool Ask(int ix) { tests++; return InOutline((Unit(ix, 0, sx) + 1) / 2, pz); }
+        }
+        return total;
+    }
+
     /// <summary>The cell tests listing this selection's cells takes, known before anything is counted: none for a box (its count
     /// is its size), its box for a sphere or a cylinder, its box times a quarter of its corners (rounded up) for an outline
     /// (each test looks at every edge), and about its estimated cells for a curve, which skips the empty parts of its box.
-    /// s8-1218: no shape is capped by it any more (counting runs off the server's tick); it says what counting costs.</summary>
+    /// far-shapes: it is what going through the cells one by one costs, as an edit does, not what counting them costs
+    /// (<see cref="CountCells(CancellationToken)"/> goes by rows). A group with a size limit is held to it, so it stays what it was.</summary>
     public long ScanCells => Kind switch
     {
         SelectionKind.Cuboid => 0,

@@ -99,11 +99,19 @@ public interface ISelection
     long CellCount { get; }
 
     /// <summary>perf-mod: whether <see cref="CellCount"/> is known (a box, or a shape counted once); false for a curve,
-    /// sphere, cylinder or outline not counted yet, whose count visits every cell (<see cref="ScanCells"/> of them);
-    /// <see cref="Operations.OperationContext.Counted"/> counts it, a big one off the tick.</summary>
+    /// sphere, cylinder or outline not counted yet; <see cref="Operations.OperationContext.Counted"/> counts it, a big one off the
+    /// tick.</summary>
     bool CellCountKnown => true;
 
-    /// <summary>perf-mod: the cell tests counting takes (box-cap's core <c>Selection.ScanCells</c>; 0 for a box).</summary>
+    /// <summary>Finds <see cref="CellCount"/>, which answers at once afterwards, and returns it. Any thread.</summary>
+    /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired first: the area stays uncounted.</exception>
+    long CountCells(CancellationToken cancel) => CellCount;
+
+    /// <summary><see cref="CellCount"/>, or null while it isn't known: for whoever must not count on the tick.</summary>
+    long? KnownCells() => CellCountKnown ? CellCount : null;
+
+    /// <summary>perf-mod: the cell tests going through its cells one by one takes (box-cap's core <c>Selection.ScanCells</c>; 0 for a
+    /// box). Counting takes far fewer.</summary>
     long ScanCells => 0;
 
     /// <summary>Whether the cell belongs to the selection.</summary>
