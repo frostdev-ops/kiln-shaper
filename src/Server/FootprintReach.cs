@@ -32,6 +32,7 @@ public sealed class FootprintReach
     private readonly IReadOnlyList<CellBox> extra;
     private readonly long weight;
     private long budget;
+    private Dictionary<CellBox, bool>? known;
 
     private FootprintReach(ISelection selection, CellBox box, int border, IReadOnlyList<CellBox> extra, long budget)
     {
@@ -122,7 +123,6 @@ public sealed class FootprintReach
         return false;
     }
 
-    /// <summary>Whether the edit reaches <paramref name="o"/>'s body (<see cref="BodyCells"/>).</summary>
     /// <summary><see cref="Reaches(CellBox)"/>, worked out once for each area: for one asked about again and again.</summary>
     public bool ReachesOnce(CellBox area)
     {
@@ -156,6 +156,7 @@ public sealed class FootprintReach
         void Add(CellBox part) => found = found is { } so ? BoxMath.Union(so, part) : part;
     }
 
+    /// <summary>Whether the edit reaches <paramref name="o"/>'s body (<see cref="BodyCells"/>).</summary>
     public bool Reaches(GuardedObject o, IShaperWorld world) => Reaches(BodyCells(o, world));
 
     /// <summary>Whether <paramref name="areas"/> together cover every reached cell: no reached cell lies in the part of the

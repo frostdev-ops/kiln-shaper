@@ -471,6 +471,7 @@ public sealed class RequestPipeline
                 if (state.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(state.HistoryOwner);
                 retiring.Remove(caller.Player.Value);
             }
+        job.Footprint = footprint;
         }
         if (outcome.Data is { Count: > ShaperProtocol.MaxArgs } tooMany)
         {
@@ -480,7 +481,7 @@ public sealed class RequestPipeline
         }
         // Also when it failed partway: what it wrote is kept all the same.
         if (holdsJob && !job.WritesKnown && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
-            Services.Kept.Record(box, caller.SteamId, baseAreas, FootprintReach.For(footprint));
+            Services.Kept.Record(box, caller.SteamId, baseAreas, job.Reach);
         // perf-mod: a selection still being counted (a later request set it) is sent when that request ends.
         if (state.Revision != revision && state.Selection is not { CellCountKnown: false }) replies.Selection(caller.Player, state.Snapshot());
         return outcome;
@@ -490,9 +491,10 @@ public sealed class RequestPipeline
     /// chunks there are theirs too (<see cref="KeptAreas"/>). Tick thread.</summary>
     public void Wrote(EntityId player, CellBox box)
     {
-        if (!states.TryGetValue(player.Value, out var state) && !retiring.TryGetValue(player.Value, out state)) return;
+        // One who left and still has an edit running comes first: whoever has their entity id now can't edit before it ends.
+        if (!retiring.TryGetValue(player.Value, out var state) && !states.TryGetValue(player.Value, out state)) return;
         if (state.Job is { } job) job.WritesKnown = true;
-        Services.Kept.Record(box, state.SteamId);
+        Services.Kept.Record(box, state.SteamId, reach: state.Job?.Reach);
     }
 
     /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs: their edit, else a request

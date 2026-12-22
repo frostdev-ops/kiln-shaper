@@ -57,8 +57,9 @@ public sealed class KeptAreas(Func<IReadOnlyList<KeptChunk>?>? kiln = null, Func
     /// unknown). Returns the chunks added.
     /// <para>With <paramref name="baseAreas"/> the box is a guess: the edit's whole area, not a write Kiln told of
     /// (<see cref="RequestPipeline.Wrote"/>). It counts only while Kiln can't list its chunks, else ground the edit never
-    /// changed would become this player's. Chunks wholly inside one of the bases are left out, and with
-    /// <paramref name="reach"/> those a shaped edit doesn't reach.</para></summary>
+    /// changed would become this player's. Chunks wholly inside one of the bases are left out.</para>
+    /// <para>With <paramref name="reach"/> those a shaped edit doesn't reach are left out: Kiln tells of the box around a
+    /// write, and what it keeps in the middle of a ring can be somebody else's.</para></summary>
     public int Record(CellBox box, ulong owner, IReadOnlyList<CellBox>? baseAreas = null, FootprintReach? reach = null)
     {
         if (box.IsEmpty || baseAreas is not null && KilnTells()) return 0;
@@ -69,7 +70,7 @@ public sealed class KeptAreas(Func<IReadOnlyList<KeptChunk>?>? kiln = null, Func
             if (chunks.TryGetValue(c, out var owners) && owners.Contains(owner)) continue;
             var area = ChunkBox(c);
             if (baseAreas is not null && baseAreas.Any(b => Inside(area, b))) continue;
-            if (reach is not null && !reach.Reaches(area)) continue;
+            if (reach is not null && !reach.ReachesOnce(area)) continue;
             if (owners is null) { chunks[c] = owners = []; added++; }
             changed |= owners.Add(owner);
         }

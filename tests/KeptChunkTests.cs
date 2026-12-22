@@ -173,6 +173,53 @@ public sealed class KeptChunkTests
     }
 
     [Fact]
+    public void Ground_in_the_middle_of_a_ring_stays_with_whoever_edited_it()
+    {
+        CoreSelection.Register();
+        // Kiln tells of the box around what it wrote; Bo's chunk is in the middle of it, where the ring has no cells.
+        world.Kept!.Add(new KeptChunk(2, 0, 2, false));
+        var pipe = Pipe();
+        pipe.Services.Kept.Record(Chunk(2, 2), Bo);
+        (CellPos, int)[] points = [new(new(8, 10, 8), 100), new(new(150, 10, 8), 100), new(new(150, 10, 150), 100), new(new(8, 10, 150), 100)];
+        var ring = SelectionFactory.TryCreate(new SelectionWire(SelectionShape.Curve, new CellBox(0, 0, 0, 1, 1, 1), 1, [],
+            new CurveWire(0, true, 2, 6, 1, points)), out var why) ?? throw new InvalidOperationException(why);
+        registry.Register(new TestOp("pave", Fill)
+        {
+            FootprintOf = s => OperationFootprint.Of(s) with { Scope = new FootprintScope(s, 1) },
+            Body = _ =>
+            {
+                for (int i = 0; i < 3; i++) pipe.Wrote(AdaId, ring.Bounds);
+                world.Kept!.Add(new KeptChunk(0, 0, 0, false));
+                return Task.FromResult(OperationOutcome.Done("ok", 100));
+            },
+        });
+        pipe.StateOf(AdaId).SetSelection(ring);
+        Assert.True(Run(pipe, "pave").Ok);
+        Assert.Equal([[Ada], [Bo]], pipe.Services.Kept.Areas().OrderBy(a => a.Bounds.Z).Select(a => a.Owners.ToArray()));
+    }
+
+    [Fact]
+    public async Task What_a_player_who_left_still_writes_is_theirs_and_not_the_next_ones()
+    {
+        var pipe = Pipe();
+        var gate = new TaskCompletionSource<OperationOutcome>();
+        registry.Register(new TestOp("fill", Fill) { Body = _ => gate.Task });
+        pipe.StateOf(AdaId).SetSelection(new CuboidSelection(new CellBox(0, 0, 0, 4, 4, 4)));
+        Task<OperationOutcome> Send(string name, ulong account) =>
+            pipe.Submit(new ShaperCaller(AdaId, name, account), new ShaperRequest(1, "fill", null, new ShaperArgs(), RequestFlags.None));
+        var running = Send("Ada", Ada);
+        pipe.Forget(AdaId);
+        // Bo joins with Ada's entity id while the edit is still ending.
+        pipe.StateOf(AdaId).SteamId = Bo;
+        Assert.Equal(RefusalCode.Busy, (await Send("Bo", Bo)).Code);
+        pipe.Wrote(AdaId, Chunk(0, 0));
+        world.Kept!.Add(new KeptChunk(0, 0, 0, false));
+        Assert.Equal([Ada], Assert.Single(pipe.Services.Kept.Areas()).Owners);
+        gate.SetResult(OperationOutcome.Done("late", 1));
+        await running;
+    }
+
+    [Fact]
     public void An_edit_kiln_kept_nothing_of_makes_nobody_an_owner()
     {
         // Bo's ground; Ada's edit covers it and changes something there that the save doesn't keep (water, say).

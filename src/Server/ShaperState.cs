@@ -48,6 +48,14 @@ public sealed record ActiveJob(uint RequestId, string Op, CancellationTokenSourc
     /// <summary>Kiln told which cells this job wrote (<see cref="RequestPipeline.Wrote"/>), so nobody has to guess.</summary>
     internal bool WritesKnown { get; set; }
 
+    /// <summary>What it may change, once it runs.</summary>
+    internal Operations.OperationFootprint Footprint { get; set; }
+
+    /// <summary>The cells a shaped job reaches in its box (null: all of it).</summary>
+    internal FootprintReach? Reach => reach ??= FootprintReach.For(Footprint);
+
+    private FootprintReach? reach;
+
     // A release can arrive while a dab is still reading/planning, before it has borrowed an edit group.
     internal long BrushStroke { get; init; }
     internal bool BrushReleased { get; set; }
