@@ -141,7 +141,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 : plan.Changes.Length == 1 ? ShaperLocale.In(language, "props.ready_one", 1) : ShaperLocale.In(language, "props.ready_other", plan.Changes.Length);
             return OperationOutcome.Done(would + warning + plan.Note + outside + HoldWarning(language), data: data);
         }
-        context.Cancel.ThrowIfCancellationRequested();
+        // Stopped before the first object changes.
+        OperationOutcome Unchanged() => OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"));
+        if (context.Cancel.IsCancellationRequested) return Unchanged();
         context.State.Extra.Remove("props.preview");
         // Revalidate catalog exclusions and identities after planning; never silently edit a changed/reused entity.
         // prop-hands: a hands-on put-down never takes confirm: a fresh put-down only ever moves an empty object.
@@ -149,10 +151,11 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         bool removes = Id == "prop-delete";
         var attached = new List<EntityId?>(removes ? plan.Changes.Length : 0);
         bool confirmed = plan.Held is null && AreaObjects.Confirmed(context);
-        var look = new CellIo.Pacer(context, 4 * CellIo.ObjectsPerTick(context));
+        var look = new CellIo.Pacer(context, 4 * CellIo.ObjectsPerTick(context), throwOnCancel: false);
         foreach (var change in plan.Changes)
         {
             await look.Step();
+            if (context.Cancel.IsCancellationRequested) return Unchanged();
             if (change.Template is { } t && (Id == "prop-place" ? ResolvePlaceable(t.Id.ToString()) : Props.Catalogue.ResolveObject(t.Id)) is null)
                 return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "props.refusals.prop_gone"));
             if (change.Before is { } before && Props.Get(before.Entity) != before)
@@ -172,7 +175,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         if (removes)
         {
             if (await RemovalOrder.WhenSettledAsync(context, Props, plan.Changes.Select(c => c.Before!).ToArray(), [.. attached]) is not { } removals)
-                return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"));
+                return Unchanged();
             (order, withPrevious) = removals;
         }
         using var group = context.World.BeginGroup(context.Edit);

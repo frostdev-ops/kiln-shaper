@@ -471,12 +471,13 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var still = new List<PlacedProp>(pick.Taken.Length);
         var attached = new List<EntityId?>(pick.Taken.Length);
         (int[] Order, bool[] WithPrevious)? settled;
-        var pace = new CellIo.Pacer(ctx, 4 * CellIo.ObjectsPerTick(ctx));
+        var pace = new CellIo.Pacer(ctx, 4 * CellIo.ObjectsPerTick(ctx), throwOnCancel: false);
         try
         {
             foreach (var p in pick.Taken)
             {
                 await pace.Step();
+                if (ctx.Cancel.IsCancellationRequested) break;
                 if (world.Get(p.Entity) != p || world.IdentityState(p.Entity) != PropIdentityState.None || !(confirmed || world.ItemsInside(p.Entity) is 0))
                     continue;
                 if (!ctx.Edit.IncludeProtected && world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
@@ -487,7 +488,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 still.Add(p);
                 attached.Add(world.AttachedTo(p.Entity));
             }
-            settled = await RemovalOrder.WhenSettledAsync(ctx, world, still, [.. attached]);
+            settled = ctx.Cancel.IsCancellationRequested ? null : await RemovalOrder.WhenSettledAsync(ctx, world, still, [.. attached]);
         }
         catch
         {

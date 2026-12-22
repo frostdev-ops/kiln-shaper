@@ -239,10 +239,15 @@ public sealed class PerfModObjectsTests
     }
 
     [Theory]
-    [InlineData("set", "air")]
-    [InlineData("cut", null)]
-    [InlineData("move", "4 up")]
-    public async Task Canceling_the_wait_for_them_changes_nothing_and_takes_no_materials(string op, string? args)
+    [InlineData("set", "air", 2)]
+    [InlineData("set", "air", 3)]
+    [InlineData("set", "air", 4)]
+    [InlineData("set", "air", 5)]
+    [InlineData("set", "air", 6)]
+    [InlineData("set", "air", 25)]
+    [InlineData("cut", null, 25)]
+    [InlineData("move", "4 up", 25)]
+    public async Task Canceling_the_wait_for_them_changes_nothing_and_takes_no_materials(string op, string? args, int tick)
     {
         settings.EditObjectsPerTick = 2;
         settings.RequireMaterials = true;
@@ -253,12 +258,12 @@ public sealed class PerfModObjectsTests
         world.Cells[new(0, 0, 0)] = Voxel.Of(5);
         Fresh(20);
         int waits = 0;
-        onTick = () => { if (++waits == 25) Assert.True(pipe.Cancel(Player, 0)); };
+        onTick = () => { if (++waits == tick) Assert.True(pipe.Cancel(Player, 0)); };
         var result = await Run(op, args?.Split(' ') ?? []);
         onTick = null;
         Assert.False(result.Ok);
         Assert.Equal("Stopped. Nothing was changed.", result.Text);
-        Assert.Equal(25, waits);
+        Assert.Equal(tick, waits);
         Assert.Equal(1000, bank.Stock);
         Assert.Empty(props.Inner.Removed);
         Assert.Empty(world.Groups);

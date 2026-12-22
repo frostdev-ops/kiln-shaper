@@ -223,15 +223,17 @@ public sealed class PropsPacingTests
         Assert.InRange(ticks, 0, 4); // no wait for the game: only the checks may take a tick
     }
 
-    [Fact]
-    public async Task Canceling_the_wait_for_objects_placed_a_moment_ago_changes_nothing()
+    [Theory]
+    [InlineData(1)] // while they are checked
+    [InlineData(10)] // while it waits for the game to see them
+    public async Task Canceling_before_the_first_object_goes_changes_nothing_and_says_so(int tick)
     {
         Fresh(300);
-        onTick = t => { if (t == 10) cancel.Cancel(); };
+        onTick = t => { if (t == tick) cancel.Cancel(); };
         var result = await Run(new DeletePropsOperation(f.Props), new ShaperArgs());
         Assert.False(result.Ok);
         Assert.Equal("Stopped. Nothing was changed.", result.Text);
-        Assert.Equal(10, ticks);
+        Assert.Equal(tick, ticks);
         Assert.Empty(f.Props.Removed);
         Assert.Equal(0, f.World.Groups);
     }
@@ -299,7 +301,9 @@ public sealed class PropsPacingTests
         Hall(2000);
         onTick = _ => cancel.Cancel();
         var op = new MovePropsOperation(f.Props);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(op, new ShaperArgs().Set("dz", 40)));
+        var result = await Run(op, new ShaperArgs().Set("dz", 40));
+        Assert.False(result.Ok);
+        Assert.Equal("Stopped. Nothing was changed.", result.Text);
         Assert.Empty(f.Props.Placements);
         Assert.Empty(f.Props.Removed);
         Assert.Equal(0, f.World.Groups);
