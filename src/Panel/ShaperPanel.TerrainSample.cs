@@ -7,8 +7,8 @@ using KilnShaper.Protocol;
 
 namespace KilnShaper.Panel;
 
-/// <summary>Terrain eyedropper integration on <see cref="ShaperPanel"/>: a middle click takes the material for the tool in hand, or
-/// through the existing palette selection path into Paint when that tool uses none; preserves active material mixes without silently overwriting them, tracks context
+/// <summary>Terrain eyedropper integration on <see cref="ShaperPanel"/>: gives a sampled material to the tool in hand,
+/// or to Paint when that tool has none, preserves active material mixes without silently overwriting them, tracks context
 /// changes for stale-response rejection, and draws localized swatch/mix controls.</summary>
 public sealed partial class ShaperPanel
 {
@@ -25,6 +25,11 @@ public sealed partial class ShaperPanel
     }
 
     private SampleReturn? sampleReturn;
+
+    /// <summary>Replace and Swap material take two samples: "Change" first, then "Into". This says "Change" was the last one filled,
+    /// for which tool, and since when: another pick, a dab or the change made begins with "Change" again.</summary>
+    private sealed record ChangeSampled(object Of, long Picked, long Applied);
+    private ChangeSampled? changeSampled;
 
     private SampleReturn? LiveSampleReturn() =>
         sampleReturn is { Paint: { } paint } r && ReferenceEquals(armedTool, paint) ? r : null;
@@ -153,6 +158,7 @@ public sealed partial class ShaperPanel
             lastTerrainSample = null;
             pendingMixSample = null;
             sampleReturn = null;
+            changeSampled = null;
         }
     }
 
@@ -190,12 +196,15 @@ public sealed partial class ShaperPanel
         ItemId icon = existing is { Icon.IsNone: false } ? existing.Icon : sample.Icon;
         Color swatch = TerrainSampleHud.SwatchFor(sample.Material, existing?.Swatch);
 
-        if (SampleTool() is { } inHand) return SampleForTool(inHand, sample, existing, new(sample.Material, displayName, swatch, icon, MixPreserved: false), replaceMix);
+        // ux-hand: the tool in hand takes the material; a sample goes to Paint only from a tool that has none.
+        object? taker = SampleTaker();
+        bool swap = taker is not null && Swaps(taker);
+        bool change = swap && !replaceMix && !ChangeFilled(SwapTool(taker!));
 
-        // Never silently overwrite an active material mix (panel mix or external //brush mix pattern).
+        // Never silently overwrite an active material mix (panel mix or external //brush mix pattern). "Change" has none.
         bool externalMix = job is null && armedTool is BrushDabTool extCheck
             && IsMixPattern(extCheck.Settings.GetValueOrDefault(ShaperToolIds.Pattern));
-        if (!replaceMix && (mix.Count > 0 || externalMix))
+        if (!replaceMix && !change && (mix.Count > 0 || externalMix))
         {
             var preserved = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: true);
             lastTerrainSample = preserved;
@@ -203,12 +212,14 @@ public sealed partial class ShaperPanel
             Message = preserved.FeedbackText;
             return TerrainSampleOutcome.PreservedMix(preserved);
         }
+        if (taker is not null)
+            return TakeSample(taker, sample.Material, existing ?? AddSampled(sample, displayName, icon, swatch),
+                new(sample.Material, displayName, swatch, icon, MixPreserved: false), swap, change, replaceMix);
 
         bool isExternalBrush = job is null && armedTool is BrushDabTool;
-        bool isAlreadyPaint = job?.Id == "ground" && VariantOf(job)?.Id == "ground.paint" && armedTool is BrushDabTool;
         ShaperJob? groundJob = null;
         JobVariant? paintVariant = null;
-        if (!isExternalBrush && !isAlreadyPaint)
+        if (!isExternalBrush)
         {
             groundJob = ShaperJobs.ById("ground");
             paintVariant = groundJob?.Variants.FirstOrDefault(v => v.Id == "ground.paint");
@@ -216,11 +227,8 @@ public sealed partial class ShaperPanel
                 return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
         }
 
-        // level-grass: a sample that changes the tool remembers the one before it (Esc goes back); one that only changes Paint's
-        // material keeps an earlier sample's way back.
-        bool externalPaint = isExternalBrush && armedTool is BrushDabTool extKind
-            && string.Equals(extKind.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add"), "paint", StringComparison.OrdinalIgnoreCase);
-        var before = isAlreadyPaint || externalPaint ? null : BeforeSample(isExternalBrush);
+        // level-grass: a sample that changes the tool remembers the one before it (Esc goes back).
+        var before = BeforeSample(isExternalBrush);
 
         // Snapshot prior palette and mix state so any refused Arm/Choose restores the previous selection atomically.
         byte prevMaterial = material;
@@ -255,15 +263,7 @@ public sealed partial class ShaperPanel
 
         if (replaceMix) mix.Clear();
 
-        if (existing is null)
-        {
-            string category = string.IsNullOrWhiteSpace(sample.Category)
-                ? (sample.Material < 128 ? "Ground" : "Blocks")
-                : sample.Category;
-            var added = new MaterialChoice(sample.Material, displayName, category, icon, swatch);
-            Materials = new MaterialPicker(Materials.Choices.Append(added));
-            existing = added;
-        }
+        existing ??= AddSampled(sample, displayName, icon, swatch);
 
         // Use the same palette selection state as SetMaterial without firing an intermediate preview on the old tool.
         material = sample.Material;
@@ -287,25 +287,13 @@ public sealed partial class ShaperPanel
             next.Remove(ShaperToolIds.Pattern);
             next.Remove(ShaperToolIds.From);
             next.Remove(BrushPreset.YKey);
-            if (string.Equals(extBrush.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add"), "paint", StringComparison.OrdinalIgnoreCase))
-            {
-                extBrush.Use(next);
-                if (closePanel && State.Open) Close();
-            }
-            else if (!Arm(new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), next, includeProtected),
+            if (!Arm(new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), next, includeProtected),
                 ShaperToolText.BrushName("paint"), 0, close: closePanel))
             {
                 string error = Message;
                 Rollback();
                 return TerrainSampleOutcome.Rejected(error);
             }
-        }
-        else if (isAlreadyPaint && armedTool is BrushDabTool paintBrush)
-        {
-            SyncArmedSettings();
-            var paintDraft = MakeDraft(VariantOf(job)!);
-            if (paintDraft.Parameters is not null) paintBrush.Use(paintDraft.Parameters);
-            if (closePanel && State.Open) Close();
         }
         else if (!Choose(groundJob!, paintVariant!, close: closePanel, runAction: false))
         {
@@ -314,7 +302,7 @@ public sealed partial class ShaperPanel
             return TerrainSampleOutcome.Rejected(error);
         }
 
-        if (!isAlreadyPaint && !externalPaint) sampleReturn = before is null ? null : before with { Paint = armedTool };
+        sampleReturn = before is null ? null : before with { Paint = armedTool };
         var back = LiveSampleReturn();
         // sample-review: with a card still open (a sample from the world while the card stays), the card has Esc, and its Esc
         // puts the tool away (its footer says so): the toast then promises no Esc. The world's Esc still goes back later.
@@ -325,42 +313,86 @@ public sealed partial class ShaperPanel
         return TerrainSampleOutcome.Ok(notice);
     }
 
-    // ---- the tool in hand takes the sample ----
-
-    /// <summary>Replace and Swap material: the next middle click is what it becomes (the one before was what changes).</summary>
-    private bool sampleInto;
-
-    /// <summary>The tool a middle click takes the material for: the one in hand when it uses a material, else none (Paint is picked then).
-    /// Paint itself, a typed brush and a feature's tool go their own way.</summary>
-    private JobVariant? SampleTool() => featureTool is null && VariantOf(job) is { Id: not "ground.paint" } v && (v.NeedsMaterial || Swaps(v)) &&
-        ShaperJobs.Allowed(v, session.Grant) && (armedTool is not null || KindOf(v) == JobKind.Area) ? v : null;
-
-    /// <summary>The sampled material goes to <paramref name="v"/>, the tool in hand: to its one row, or first to Change and then to Into.
-    /// The mix stays until the player asks for it to go (<see cref="ApplyPendingSampleReplacingMix"/>), as with Paint.</summary>
-    private TerrainSampleOutcome SampleForTool(JobVariant v, TerrainSampleMatch sample, MaterialChoice? known, SampledMaterialNotice taken, bool replaceMix)
+    private MaterialChoice AddSampled(TerrainSampleMatch sample, string name, ItemId icon, Color swatch)
     {
-        bool change = Swaps(v) && !sampleInto;
-        if (!change && mix.Count > 0 && !replaceMix)
+        string category = !string.IsNullOrWhiteSpace(sample.Category) ? sample.Category : sample.Material < 128 ? "Ground" : "Blocks";
+        var added = new MaterialChoice(sample.Material, name, category, icon, swatch);
+        Materials = new MaterialPicker(Materials.Choices.Append(added));
+        return added;
+    }
+
+    /// <summary>What takes a sampled material: the armed brush or shape, or the tool chosen for the marked area. Null: the tool in
+    /// hand has no material (Dig, Level, Paste, Select, a feature's tool).</summary>
+    private object? SampleTaker() => featureTool is not null ? null : armedTool switch
+    {
+        BrushDabTool brush => TakesMaterial(BrushKind(brush)) ? brush : null,
+        PanelTool tool => tool.HasMaterial ? tool : null,
+        null => VariantOf(job) is { NeedsMaterial: true } v && KindOf(v) == JobKind.Area ? v : null,
+        _ => null,
+    };
+
+    // A slider on its card arms the same tool anew: it is still the one whose "Change" was filled.
+    private object SwapTool(object taker) => VariantOf(job) ?? taker;
+
+    /// <summary>The last sample filled <paramref name="tool"/>'s "Change": the next one is what it becomes.</summary>
+    private bool ChangeFilled(object tool) => changeSampled is { } filled && ReferenceEquals(filled.Of, tool)
+        && filled.Picked == Signals.At(UiSignal.ToolPicked) && filled.Applied == Signals.At(UiSignal.Applied);
+
+    /// <summary>The kinds of brush that have a material of their own (Dig, Smooth and Level have none).</summary>
+    internal static bool TakesMaterial(string brushKind) => brushKind is "add" or "paint" or "replace";
+    private static string BrushKind(BrushDabTool brush) => brush.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add").ToLowerInvariant();
+    private static bool Swaps(object taker) => taker is BrushDabTool brush ? BrushKind(brush) == "replace" : taker is JobVariant { Op: "replace" or "tapestry" };
+
+    /// <summary>The tool in hand keeps its size, its height and its place; only its material changes. A preview on screen is shown
+    /// again with it.</summary>
+    private TerrainSampleOutcome TakeSample(object taker, byte id, MaterialChoice choice, SampledMaterialNotice notice, bool swap, bool change, bool replaceMix)
+    {
+        bool closeRing = !State.Open || Palette.Open;
+        if (change) fromMaterial = id;
+        else
         {
-            pendingMixSample = lastTerrainSample = taken with { MixPreserved = true };
-            Message = pendingMixSample.FeedbackText;
-            return TerrainSampleOutcome.PreservedMix(pendingMixSample);
+            material = id; water = air = false; PatternColour = choice.Swatch;
+            MaterialWanted();
+            if (replaceMix) mix.Clear();
+            pendingMixSample = null;
         }
-        if (known is null)
-            Materials = new(Materials.Choices.Append(new(sample.Material, taken.Name,
-                string.IsNullOrWhiteSpace(sample.Category) ? sample.Material < 128 ? "Ground" : "Blocks" : sample.Category, taken.Icon, taken.Swatch)));
-        SyncArmedSettings(); // the size the wheel set in the world stays
-        flyoutOpen = false; pendingMixSample = null;
-        if (change) SetFromMaterial(sample.Material);
-        else SetMaterial(sample.Material);
-        sampleInto = change;
-        if (State.Open && Palette.Open) Close();
-        lastTerrainSample = taken = taken with
+        recent.Remove(id); recent.Insert(0, id); if (recent.Count > 5) recent.RemoveAt(5);
+        flyoutOpen = false;
+        string name = armedTool?.Name ?? AreaToolLabel((JobVariant)taker), text = id.ToString(CultureInfo.InvariantCulture);
+        bool paint = false;
+        switch (taker)
         {
-            Tool = !Swaps(v) ? v.Label : v.Label + " · " + (change ? ShaperLocale.Get("panel.material.change") : ShaperLocale.Get("panel.material.into")),
-        };
-        Message = taken.FeedbackText;
-        return TerrainSampleOutcome.Ok(taken);
+            case BrushDabTool brush:
+                paint = BrushKind(brush) == "paint";
+                if (job is null) // a typed //brush owns its settings
+                {
+                    var next = new Dictionary<string, string>(brush.Settings) { [change ? ShaperToolIds.From : ShaperToolIds.Material] = text };
+                    if (!change) next.Remove(ShaperToolIds.Pattern);
+                    if (paint) { next.Remove(ShaperToolIds.From); next.Remove(BrushPreset.YKey); }
+                    brush.Use(next);
+                }
+                else
+                {
+                    SyncArmedSettings();
+                    if (MakeDraft(VariantOf(job)!).Parameters is { } settings) brush.Use(settings);
+                }
+                break;
+            case PanelTool tool: tool.TakeMaterial(text); break;
+            default: Drop(); Changed(); break;
+        }
+        if (closeRing && State.Open) Close();
+        changeSampled = change ? new(SwapTool(taker), Signals.At(UiSignal.ToolPicked), Signals.At(UiSignal.Applied)) : null;
+        var back = LiveSampleReturn();
+        notice = swap
+            ? change ? notice with { For = ShaperLocale.Get("panel.material.change"), Says = TerrainSampleText.Change(notice.Name, Shortcuts.Label("sample")) }
+                : notice with { For = ShaperLocale.Get("panel.material.into"), Says = TerrainSampleText.Into(NameOf(fromMaterial), notice.Name) }
+            : paint ? notice with { SwitchedFrom = back?.Name, BackKey = back is null || State.Open ? null : BackKeyLabel() }
+            : notice with { For = name, Says = TerrainSampleText.SampledFor(notice.Name, name) };
+        lastTerrainSample = notice;
+        Message = notice.FeedbackText;
+        return TerrainSampleOutcome.Ok(notice);
+
+        string NameOf(int? from) => from is not { } m ? "" : Materials.Of((byte)m)?.Name is { Length: > 0 } known ? known : KernelArgs.MaterialName((byte)m);
     }
 
     private static string ResolveSampleName(TerrainSampleMatch sample, MaterialChoice? existing)

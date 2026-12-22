@@ -22,7 +22,6 @@ public sealed partial class ShaperPanel
         if (next is null || ReferenceEquals(next, numbersFor)) return;
         if (numbersFor is { } was) numbersOf[was.Id] = new(radius, strength, height, amount, thickness, Lands);
         numbersFor = next;
-        sampleInto = false;
         var n = numbersOf.TryGetValue(next.Id, out var kept) ? kept : FirstNumbers(next);
         (radius, strength, height, amount, thickness, Lands) = (n.Radius, n.Strength, n.Height, n.Amount, n.Thickness, n.Lands);
     }

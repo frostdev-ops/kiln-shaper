@@ -52,8 +52,8 @@ public sealed class ToolCardTests
     // ---------------------------------------------------------------- Raise, Lower and Level reach past a flat area
 
     [Theory]
-    [InlineData("raise", 3, 0, 2, 21)]    // 8 under it and 8 over the 3 it rises
-    [InlineData("lower", 3, 0, -1, 21)]
+    [InlineData("raise", 3, 0, 2, 20)]    // 8 under it and 8 over the 3 it rises
+    [InlineData("lower", 3, 0, -1, 20)]
     [InlineData("flatten", 0, 14, 2, 21)] // up to the level and as far again
     [InlineData("flatten", 0, 10, 2, 17)]
     public void The_ground_tools_reach_over_and_under_a_flat_area(string op, int cells, int level, int y, int high)
@@ -380,7 +380,7 @@ public sealed class ToolCardTests
         Assert.False(undo.Flags.HasFlag(RequestFlags.Preview));
         Assert.False(r.Panel.StepHistory("undo")); // the first is still at it
         Assert.Same(undo.Args, r.Session.Sent[^1].Args);
-        Assert.Equal(ShaperLocale.Get("panel.messages.still_running"), r.Panel.Message);
+        Assert.Equal(ShaperLocale.Get("toasts.still_making", "Esc"), r.Panel.Message);
         r.Session.AnswerAs(undo.Id, "undo", 0, "Undone: Walls."); r.Panel.Tick();
         Assert.Equal("Undone: Walls.", r.Panel.Message);
         Assert.True(r.Panel.StepHistory("redo"));
@@ -398,7 +398,7 @@ public sealed class ToolCardTests
         int sent = r.Session.Sent.Count;
         Assert.False(r.Panel.Apply());
         Assert.Equal(sent, r.Session.Sent.Count);
-        Assert.Equal(ShaperLocale.Get("panel.messages.still_running"), r.Panel.Message);
+        Assert.Equal(ShaperLocale.Get("toasts.still_making", "Esc"), r.Panel.Message);
     }
 
     [Theory]

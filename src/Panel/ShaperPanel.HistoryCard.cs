@@ -114,7 +114,7 @@ public sealed partial class ShaperPanel
             if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(() => StepHistory(op)); return true; }
             if (Job.Active || State.Phase == PreviewPhase.Applying)
             {
-                StillRunning();
+                SayStillMaking();
                 return false;
             }
             Drop(); debounce.Cancel();
@@ -124,13 +124,5 @@ public sealed partial class ShaperPanel
             Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
-    }
-
-    /// <summary>A click, Enter or Undo while a change is still being made does nothing, and says so.</summary>
-    private void StillRunning()
-    {
-        if (disposed || !Job.Active && State.Phase != PreviewPhase.Applying) return;
-        Message = ShaperLocale.Get("panel.messages.still_running");
-        SayUnseen(Message);
     }
 }

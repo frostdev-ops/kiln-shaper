@@ -228,8 +228,10 @@ public static class PlanViewRenderer
     }
 
     /// <summary>Draws the player's current selection, in its own shape, and its two corners. <paramref name="curve"/>: a curve
-    /// selection's path (<see cref="CurveDisplay.Of"/>, worked out once per selection).</summary>
-    internal static void DrawSelection(WorldCanvas world, IPlanDrawSink sink, ShaperGrid grid, ShaperSelectionState selection, CurveDisplay? curve, float u)
+    /// selection's path (<see cref="CurveDisplay.Of"/>, worked out once per selection). <paramref name="pop1"/>, <paramref name="pop2"/>: how
+    /// much bigger a corner's mark is right after it was set.</summary>
+    internal static void DrawSelection(WorldCanvas world, IPlanDrawSink sink, ShaperGrid grid, ShaperSelectionState selection, CurveDisplay? curve, float u,
+        float pop1 = 0, float pop2 = 0)
     {
         if (curve is not null)
         {
@@ -251,9 +253,12 @@ public static class PlanViewRenderer
         }
 
         if (selection.Pos1 is { } p1)
-            DrawDiamond(world, sink, grid.CenterOf(p1), Corner1Color, 7f * u);
+            DrawDiamond(world, sink, grid.CenterOf(p1), Corner1Color, (7f + pop1) * u);
         if (selection.Pos2 is { } p2 && world.ToScreen(grid.CenterOf(p2), out var s))
-            sink.FillRect(s.X - 7f * u, s.Y - 7f * u, s.X + 7f * u, s.Y + 7f * u, Corner2Color);
+        {
+            float r = (7f + pop2) * u;
+            sink.FillRect(s.X - r, s.Y - r, s.X + r, s.Y + r, Corner2Color);
+        }
     }
 
     /// <summary>The path a held curve sweep has recorded so far.</summary>
@@ -310,9 +315,10 @@ public static class PlanViewRenderer
         }
     }
 
-    /// <summary>Draws the ring at the pointer and the pill that says what it points at, or why nothing can be done there.</summary>
+    /// <summary>Draws the ring at the pointer and the pill that says what it points at, or why nothing can be done there.
+    /// <paramref name="onlyWhyNot"/>: only the latter, because the tool shows by itself what a click does (a brush's ring, the preview).</summary>
     internal static void DrawPointer(IPlanDrawSink sink, PlanViewport viewport, PlanTargetSnapshot target, Vector2? pointer, double airDistance,
-        PlanPill pill, float u, float textScale)
+        PlanPill pill, float u, float textScale, bool onlyWhyNot = false)
     {
         // The ring is the pointer: it never waits for the server.
         if (pointer is not { } px || !viewport.Rect.Contains(px)) return;
@@ -335,6 +341,7 @@ public static class PlanViewRenderer
             sink.Line(new(px.X - d, px.Y - d), new(px.X + d, px.Y + d), BlockedColor, line);
             sink.Line(new(px.X - d, px.Y + d), new(px.X + d, px.Y - d), BlockedColor, line);
         }
+        if (onlyWhyNot && target.HasWorldTarget && !target.IsBlocked) return;
         if (pill.Say(target, airDistance) is { } text) DrawCursorPill(sink, px, viewport, pill, text, ringColor, u, textScale);
     }
 

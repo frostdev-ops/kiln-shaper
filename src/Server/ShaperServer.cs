@@ -133,6 +133,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     {
         var state = Pipeline.StateOf(net.Player);
         state.Protocol = hello.Protocol;
+        state.CopySizeSaid = null;
         Tools.WandHeldServer.Resync(net.Player, hello.ReadsHand);
         net.Reply(Welcome(net.Player, hello.Protocol));
     }
@@ -206,7 +207,9 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     /// <summary>The hosting game's own client: hello.</summary>
     public void LocalHello(EntityId player, ShaperHello hello)
     {
-        Pipeline.StateOf(player).Protocol = hello.Protocol;
+        var state = Pipeline.StateOf(player);
+        state.Protocol = hello.Protocol;
+        state.CopySizeSaid = null;
         Tools.WandHeldServer.Resync(player, hello.ReadsHand);
         SendTo(player, Welcome(player, hello.Protocol));
     }
@@ -255,7 +258,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         }
         if (outcome.Ok)
             SendTo(caller.Player, new ShaperResult(request.Id, request.Op, true, outcome.CellsChanged, outcome.JournalId, outcome.Text,
-                outcome.Data ?? ShaperArgs.Empty, outcome.Names));
+                WithCopySize(caller.Player, outcome.Data) ?? outcome.Data ?? ShaperArgs.Empty, outcome.Names));
         else SendTo(caller.Player, new ShaperRefusal(request.Id, request.Op, outcome.Code, outcome.Text, outcome.Names, outcome.Data));
         if (Registry.TryGet(request.Op, out var op) && AlsoToChat(request, TraitsOf(op, request), outcome) &&
             Pipeline.TryGetState(caller.Player, out var state) && TakeChatEcho(state, Environment.TickCount64))
@@ -502,8 +505,23 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     /// client-run command) also goes to the client.</summary>
     private void ForwardMode(EntityId player, ShaperRequest request, OperationOutcome outcome)
     {
-        if (ToClient(outcome))
-            SendTo(player, new ShaperResult(request.Id, request.Op, true, 0, 0, outcome.Text, outcome.Data!));
+        if (!outcome.Ok) return;
+        var copy = WithCopySize(player, outcome.Data);
+        if (copy is not null || ToClient(outcome))
+            SendTo(player, new ShaperResult(request.Id, request.Op, true, 0, 0, outcome.Text, copy ?? outcome.Data!));
+    }
+
+    /// <summary><paramref name="data"/> with the size of the player's copy, when their client hasn't heard this size yet; else null.
+    /// Every answer is asked, so whatever changed the copy (a copy, a turn, a Blueprint, a typed command) says it.</summary>
+    internal ShaperArgs? WithCopySize(EntityId player, ShaperArgs? data)
+    {
+        if (!Pipeline.TryGetState(player, out var state) || state.Protocol == 0) return null;
+        string size = (state.Clipboard as ClipboardStore)?.Value is { Bounds: var b } ? ShaperArgs.FormatCell(new(b.SizeX, b.SizeY, b.SizeZ)) : "none";
+        if (size == (state.CopySizeSaid ?? "none")) return null;
+        state.CopySizeSaid = size;
+        var said = new ShaperArgs();
+        if (data is not null) foreach (var (key, value) in data.Items) said.Set(key, value);
+        return said.Set(ShaperProtocol.CopySizeKey, size);
     }
 
     /// <summary>Whether a command's result has to reach the player's client half.</summary>

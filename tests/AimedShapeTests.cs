@@ -40,12 +40,13 @@ public sealed class AimedShapeTests
         panel.SideNumber("size", radius);        // the fields the card's sliders set
         panel.SideNumber("level", height);
         var tool = panel.ArmedTool!;
+        bool line = v.Op == "line";   // its first click says where it starts, its second where it ends
+        if (line) tool.Primary(new(new(At.X - 2 * radius, At.Y - height + 1, At.Z - 3), false, KeyMods.None, false));
+        // the ghost at the aim before the click
+        var ghost = ((IAimLookTool)tool).AimLook.Shape!.Value.Box(At);
         tool.Primary(new(At, false, KeyMods.None, false));
         var sent = session.Sent.Last(s => s.Op == v.Op);
         var footprint = sent.Selection!.Bounds;
-
-        // the ghost at the aim before the click
-        var ghost = ((IAimLookTool)tool).AimLook.Shape!.Value.Box(At);
         Assert.Equal(footprint, ghost);
 
         // what the server builds in that footprint with the same numbers
@@ -61,7 +62,8 @@ public sealed class AimedShapeTests
 
         // and as big as the card's numbers say
         Assert.Equal(2 * radius + 1, footprint.SizeX);
-        if (ShapeChoices.HasHeight(v.Op, v.Value)) Assert.Equal(height, footprint.SizeY);
+        if (line) Assert.Equal(new CellBox(At.X - 2 * radius, At.Y - height + 1, At.Z - 3, 2 * radius + 1, height, 4), footprint);
+        else if (ShapeChoices.HasHeight(v.Op, v.Value)) Assert.Equal(height, footprint.SizeY);
         else Assert.Equal(ShapeChoices.IsFloor(v.Op, v.Value) ? 1 : 2 * radius + 1, footprint.SizeY);
     }
 
@@ -115,10 +117,14 @@ public sealed class AimedShapeTests
         panel.SetGrid(.5, default);
         Assert.True(panel.ArmTool(new("line", false, 1, new Dictionary<string, string> { ["material"] = "9", ["radius"] = "4", ["size"] = "4",
             ["thickness"] = thickness.ToString(System.Globalization.CultureInfo.InvariantCulture) }), "Thick line"));
-        var ghost = ((IAimLookTool)panel.ArmedTool!).AimLook.Shape!.Value.Shown(At)!.Value;
-        Assert.Equal(9 + 2 * (thickness / 2), ghost.SizeX);
         panel.ArmedTool!.Primary(new(At, false, KeyMods.None, false));
+        Assert.Empty(session.Sent);
+        CellPos end = new(At.X + 8, At.Y + 2, At.Z + 5);
+        var ghost = ((IAimLookTool)panel.ArmedTool!).AimLook.Shape!.Value.Shown(end)!.Value;
+        Assert.Equal(9 + 2 * (thickness / 2), ghost.SizeX);
+        panel.ArmedTool!.Primary(new(end, false, KeyMods.None, false));
         var sent = session.Sent.Last(s => s.Op == "line");
+        Assert.Equal((ShaperArgs.FormatCell(At), ShaperArgs.FormatCell(end)), (sent.Args.Get("start"), sent.Args.Get("end")));
         ShaperRequest Corner(uint id, string op, CellPos at) => new(id, op, null, new ShaperArgs().Set("pos", at), RequestFlags.None, 0);
         var cells = await Build(Corner(1, "pos1", At), Corner(2, "pos2", new(At.X + 2, At.Y + 1, At.Z)),
             new(3, sent.Op, sent.Selection, sent.Args, RequestFlags.None, sent.Seed));

@@ -36,6 +36,9 @@ public readonly struct ViewLens
     /// <summary>There is a picture to draw on.</summary>
     public bool Valid { get; }
 
+    /// <summary>Where the camera stands.</summary>
+    public WorldPosition Eye => new(eyeX, eyeY, eyeZ);
+
     /// <summary>The pixel of <paramref name="p"/>, also outside the rectangle; false behind the near plane.</summary>
     public bool ToScreen(WorldPosition p, out Vector2 pixel)
     {
@@ -151,6 +154,13 @@ public sealed class WorldCanvas
 
     /// <summary>The camera is known this frame.</summary>
     public bool Ready => world?.Ready ?? lens.Valid;
+
+    /// <summary>Where the overhead camera stands; false in the player's own view.</summary>
+    internal bool Eye(out WorldPosition eye)
+    {
+        eye = lens.Eye;
+        return sink is not null && lens.Valid;
+    }
 
     /// <summary>The pixel of <paramref name="p"/>; false behind the camera.</summary>
     public bool ToScreen(WorldPosition p, out Vector2 pixel) =>

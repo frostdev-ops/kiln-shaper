@@ -59,8 +59,9 @@ public sealed partial class ShaperPanel
             if (Switch(ui, ChipLabel(ShaperLocale.Get("panel.material.grounds_own"), "ground.own"), ref groundsOwn)) OptionsChanged();
             if (groundsOwn) return;
         }
-        if (swap) MaterialRow(ui, k, from: true, ShaperLocale.Get("panel.material.change"));
-        MaterialRow(ui, k, from: false, swap ? ShaperLocale.Get("panel.material.into") : null);
+        bool into = swap && ChangeFilled(v);
+        if (swap) MaterialRow(ui, k, from: true, SwapCaption(from: true, next: !into), next: !into);
+        MaterialRow(ui, k, from: false, swap ? SwapCaption(from: false, next: into) : null, next: into);
         if (WaterFor(v)) Sentence(ui, k, WaterBlocked(v) ?? WaterNote());
         else if (air && v.Op == "path") Sentence(ui, k, ShaperLocale.Get("panel.enter.pick_material"));
         // card-footer: the picker's bottom line stays short; what Air does with Replace is said here
@@ -68,6 +69,17 @@ public sealed partial class ShaperPanel
         // a middle click while a mix is on keeps the mix: the material it took is one click away
         if (pendingMixSample is { } pending && HasActiveMix && SmallLine(ui, k, "sample.replace_mix", TerrainSampleText.ReplaceMix(pending.Name))) ApplyPendingSampleReplacingMix();
     }
+
+    /// <summary>"Change" and "Into"; the one the next middle click fills names that key ("Into (Middle mouse)").</summary>
+    internal string SwapCaption(bool from, bool next)
+    {
+        string words = from ? ShaperLocale.Get("panel.material.change") : ShaperLocale.Get("panel.material.into");
+        if (!next || Shortcuts["sample"].IsNone) return words;
+        ref var kept = ref swapCaptions[from ? 0 : 1];
+        if (kept.Text is null || kept.Words != footerWords) kept = (footerWords, ShaperLocale.Get("panel.copy.with_key", words, Shortcuts.Label("sample")));
+        return kept.Text;
+    }
+    private readonly (int Words, string? Text)[] swapCaptions = new (int, string?)[2];
 
     // The width of a name's longest word, by the name and its size.
     private readonly Dictionary<(string Name, float Size), float> longestWords = [];
@@ -82,7 +94,7 @@ public sealed partial class ShaperPanel
 
     /// <summary>One material in a row: its picture, its name beside it, the ones used last, and All, which opens the picker. A mix
     /// shows its materials in the picture and a button that ends it.</summary>
-    private void MaterialRow(UiDraw ui, UiKit k, bool from, string? caption)
+    private void MaterialRow(UiDraw ui, UiKit k, bool from, string? caption, bool next = false)
     {
         var c = ui.Cursor;
         long now = Clock();
@@ -100,7 +112,8 @@ public sealed partial class ShaperPanel
         int others = 0;
         if (!from && !mixed) foreach (byte m in recent) if ((m != material || isWater || isAir) && Materials.Of(m) is not null) others++;
         float line = k.LineHeight(GameTextStyle.UiControl, size), captionHigh = caption is null ? 0 : k.LineHeight(GameTextStyle.UiCaption, small);
-        var row = MaterialRowLayout.Build(width, slot, WordsWidth(k, name, GameTextStyle.UiControl, size), LongestWord(k, name, size), others,
+        float captionWide = caption is null ? 0 : WordsWidth(k, caption, GameTextStyle.UiCaption, small);
+        var row = MaterialRowLayout.Build(width, slot, Math.Max(captionWide, WordsWidth(k, name, GameTextStyle.UiControl, size)), Math.Max(captionWide, LongestWord(k, name, size)), others,
             allWide + (mixed ? clearWide + CardBody.Gap : 0), Math.Max(1, (int)((k.U(slot) - captionHigh) / line)));
 
         // the name wraps between its words; the row grows with it
@@ -118,7 +131,7 @@ public sealed partial class ShaperPanel
             mixed ? null : isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), open, now: now, badge: false);
         if (mixed) DrawMixPictures(ui, k, x, top, side);
         float at = y + (high - captionHigh - nameHigh) / 2, nx = x + k.U(row.Name);
-        if (caption is not null) k.Text(nx, at, caption, GameTextStyle.UiCaption, small);
+        if (caption is not null) k.Text(nx, at, caption, GameTextStyle.UiCaption, small, next ? UiToken.Gold : null);
         var ink = open ? UiToken.Gold : UiToken.Ink;
         if (oneLine) k.Text(nx, at + captionHigh, name, GameTextStyle.UiControl, size, ink);
         else ui.DrawText(UiLayer.Window, nx, at + captionHigh, name, k.TokenColor(ink), px, wrap);

@@ -222,6 +222,8 @@ internal sealed class BrushController : IDisposable
     private readonly Action? onPaintStart;
     private readonly Action? onInputEnded;
     private BrushPreset preset;
+    private string changeName = "";
+    private bool changeSampled; // Replace: the last sample filled what it changes, the next one what it becomes
     private BrushPreset? beforeSample; // what a sample switched to Paint; the back key returns to it until the next dab
     private KeyChord backTaken = KeyChord.None; // the back key while this input has it; else it is the game's
     private long activeSampleKeyBits;
@@ -310,28 +312,28 @@ internal sealed class BrushController : IDisposable
         Publish();
     }
 
-    /// <summary>Applies a validated sampled terrain material into the held Shaper Brush as Paint, preserving active
-    /// material mixes rather than overwriting them silently.</summary>
+    /// <summary>Applies a validated sampled terrain material into the held Shaper Brush, preserving active material mixes rather than
+    /// overwriting them silently. Raise, Paint and Replace take it (Replace what it changes first, then what it becomes); Dig, Smooth
+    /// and Level have no material, so they become Paint.</summary>
     internal TerrainSampleOutcome ApplySampledMaterial(TerrainSampleMatch sample)
     {
         ArgumentNullException.ThrowIfNull(sample);
         if (sample.Material == 0)
             return TerrainSampleOutcome.Rejected(TerrainSampleText.InvalidMaterial(0));
-        if (ShaperPanel.IsMixPattern(preset.Pattern))
+        string before = preset.Kind;
+        bool takes = ShaperPanel.TakesMaterial(before), change = before == "replace" && !changeSampled;
+        if (!change && ShaperPanel.IsMixPattern(preset.Pattern))
         {
             var preserved = new SampledMaterialNotice(sample.Material, sample.Name,
                 TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: true);
             return TerrainSampleOutcome.PreservedMix(preserved);
         }
-        string before = preset.Kind;
-        if (before != "paint") beforeSample = preset; // a second sample before the first dab still goes back to the first tool
-        var next = preset with
-        {
-            Kind = "paint",
-            Pattern = sample.Material.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            From = null,
-            Y = null,
-        };
+        if (!takes) beforeSample = preset; // a second sample before the first dab still goes back to the first tool
+        string id = sample.Material.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var next = change ? preset with { From = id }
+            : before is "add" or "replace" ? preset with { Pattern = id }
+            : preset with { Kind = "paint", Pattern = id, From = null, Y = null };
+        changeSampled = change;
         preset = next;
         tool.Use(Settings(next));
         sync.Changed(next);
@@ -339,9 +341,19 @@ internal sealed class BrushController : IDisposable
         Publish();
         // sample-review: the same cue as in Shaper mode when the sample switched the tool ("Now on Paint with Clay. Esc: back
         // to Level."). Esc is only taken from the game while there is something to go back to (Tick).
+        var from = before is "add" or "replace" ? null : beforeSample;
         var notice = new SampledMaterialNotice(sample.Material, sample.Name,
             TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: false,
-            SwitchedFrom: beforeSample is { } first ? ShaperToolText.BrushName(first.Kind) : null, BackKey: beforeSample is null ? null : BackKey()?.Label);
+            SwitchedFrom: from is { } first ? ShaperToolText.BrushName(first.Kind) : null, BackKey: from is null ? null : BackKey()?.Label);
+        if (change)
+        {
+            changeName = sample.Name;
+            notice = notice with { For = ShaperLocale.Get("panel.material.change"), Says = TerrainSampleText.Change(sample.Name, ShaperLocale.Key("sample")) };
+        }
+        else if (before == "replace")
+            notice = notice with { For = ShaperLocale.Get("panel.material.into"), Says = TerrainSampleText.Into(changeName, sample.Name) };
+        else if (before == "add")
+            notice = notice with { For = ShaperToolText.BrushName(before), Says = TerrainSampleText.SampledFor(sample.Name, ShaperToolText.BrushName(before)) };
         return TerrainSampleOutcome.Ok(notice);
     }
 
@@ -394,6 +406,7 @@ internal sealed class BrushController : IDisposable
     {
         preset = next;
         beforeSample = null;
+        changeSampled = false;
         sampleContextVersion++;
         sync.Settled(); // the server's own copy
         tool.Use(Settings(next));
@@ -517,7 +530,7 @@ internal sealed class BrushController : IDisposable
         if (!Active || sampleBlocksPaint?.Invoke() == true) return;
         onPaintStart?.Invoke();
         var click = aim();
-        if (click is not null) beforeSample = null; // it is used: the back key is the game's again
+        if (click is not null) { beforeSample = null; changeSampled = false; } // it is used: the back key is the game's again
         clicks.Press(ShaperInput.Left, click, clock(), session.Grant.StrokesPerSecond);
         Publish();
     }
@@ -608,6 +621,7 @@ internal sealed class BrushController : IDisposable
         if (running) onInputEnded?.Invoke();
         running = false;
         beforeSample = null;
+        changeSampled = false;
         backTaken = KeyChord.None;
         if (shownStatus is not null) hints.Hide(BrushInput.HintOwner);
         shownStatus = null;

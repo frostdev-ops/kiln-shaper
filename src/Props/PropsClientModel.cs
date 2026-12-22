@@ -219,6 +219,9 @@ public sealed class PropsClientModel : IDisposable
         }
     }
 
+    /// <summary>Shift on the click that makes the copy: it stays in hand after that.</summary>
+    public void KeepCopy() { lock (gate) if (held is { Copy: true, KeepNext: false } h) held = h with { KeepNext = true }; }
+
     /// <summary>"Select aimed prop" with nothing under the crosshair: the tab says what to do.</summary>
     public void NothingAimed() { lock (gate) if (!disposed) Say(ShaperLocale.Get("props.refusals.aim_prop")); }
 

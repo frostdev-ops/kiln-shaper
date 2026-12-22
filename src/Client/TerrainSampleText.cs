@@ -51,6 +51,21 @@ internal static class TerrainSampleText
     public static string SampledIn(string? language, string name) =>
         Text(ShaperLocale.In(language, "sample.sampled", name), "sample.sampled", "Sampled {0} for Paint.", name);
 
+    /// <summary>The tool in hand took the material (<paramref name="tool"/>: "Raise", "Ball").</summary>
+    public static string SampledFor(string name, string tool) =>
+        Text(ShaperLocale.Get("sample.sampled_for", name, tool), "sample.sampled_for", "Sampled {0} for {1}.", name, tool);
+
+    /// <summary>Replace and Swap material: what is changed. The next sample is what it changes into.</summary>
+    public static string Change(string name, string key) =>
+        Text(ShaperLocale.Get("sample.change", name, key), "sample.change", "Change: {0}. {1} again for Into.", name, key);
+
+    /// <summary>Replace and Swap material: both are picked.</summary>
+    public static string Into(string from, string name) =>
+        Text(ShaperLocale.Get("sample.into", from, name), "sample.into", "Changes {0} into {1}.", from, name);
+
+    public static string BannerFor(string tool, string name) =>
+        Text(ShaperLocale.Get("sample.banner_for", tool, name), "sample.banner_for", "{0} · {1}", tool, name);
+
     /// <summary>level-grass: a sample switched the tool to Paint. <paramref name="backKey"/> is the back key's cap ("Esc"; null
     /// or empty: unbound), <paramref name="from"/> the tool before the sample.</summary>
     public static string Switched(string name, string? backKey, string from) => string.IsNullOrWhiteSpace(backKey)
@@ -59,10 +74,6 @@ internal static class TerrainSampleText
 
     public static string Banner(string name) =>
         Text(ShaperLocale.Get("sample.banner", name), "sample.banner", "Paint · {0}", name);
-
-    /// <summary>The tool in hand took the material ("Fill: Stone", "Replace · Change: Stone").</summary>
-    public static string Taken(string tool, string name) =>
-        Text(ShaperLocale.Get("sample.taken", tool, name), "sample.taken", "{0}: {1}", tool, name);
 
     public static string MixKept(string name) =>
         Text(ShaperLocale.Get("sample.mix_kept", name), "sample.mix_kept",

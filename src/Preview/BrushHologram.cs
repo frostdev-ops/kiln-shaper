@@ -150,7 +150,7 @@ public sealed class BrushHologram : IShaperClientFeature
     /// take a fresh seed each time, so where a mix's materials land can't match the dab anyway; the cells it changes do.</summary>
     private readonly long seed = Random.Shared.NextInt64();
     private readonly IDisposable hooks;
-    private AimKey? lastKey, sentKey;
+    private AimKey? lastKey, sentKey, shownKey; // shownKey: the aim the cells on screen are for
     private bool haveKey, retried, disposed;
     private long changedAt, lastSentAt = long.MinValue / 4;
     private uint asking, broken;
@@ -296,9 +296,10 @@ public sealed class BrushHologram : IShaperClientFeature
                 changedAt = now;
                 retried = false;
                 // An answer still on its way is for a spot the player has left: it won't be drawn, and coming back asks again.
-                // What is drawn stays until the next answer replaces it.
                 asking = 0;
                 sentKey = null;
+                // The cells don't stay behind where the brush was. One cell aside (a little sway) they do, until the next answer.
+                if (shownKey is { } at && !(key is { } to && Beside(at, to))) ClearDrawing();
             }
             if (now - changedAt < QuietMs) return;
             if (key is null)
@@ -340,6 +341,7 @@ public sealed class BrushHologram : IShaperClientFeature
             {
                 renderer.Begin(p.Id);
                 ring = null;
+                shownKey = sentKey;
             }
             if (!renderer.Add(p))
             {
@@ -372,6 +374,7 @@ public sealed class BrushHologram : IShaperClientFeature
             ring = HologramRing.Read(r.Data, askingKind, held.Grid) is { } landed ? new(landed) : null;
             // An answer before its pages: the old cells don't stay under the new ring (its pages still come to this id).
             if (renderer.Id != r.Id) renderer.Begin(r.Id);
+            shownKey = sentKey;
             Publish();
         }
     }
@@ -413,6 +416,7 @@ public sealed class BrushHologram : IShaperClientFeature
     {
         renderer.Clear();
         ring = null;
+        shownKey = null;
         broken = 0;
         Publish();
     }
@@ -442,6 +446,15 @@ public sealed class BrushHologram : IShaperClientFeature
                 Step(ray.Direction.X, DirectionStep), Step(ray.Direction.Y, DirectionStep), Step(ray.Direction.Z, DirectionStep));
         }
         return a.InAir ? null : new(version, null, null, a.Cell, 0, 0, 0, 0, 0, 0);
+    }
+
+    // The same brush, at most one cell further on every axis.
+    private static bool Beside(in AimKey a, in AimKey b)
+    {
+        if (a.Version != b.Version) return false;
+        return a == b || Near(a.Solid, b.Solid) || Near(a.Outside, b.Outside) || Near(a.Cell, b.Cell);
+        static bool Near(CellPos? a, CellPos? b) => a is { } p && b is { } q &&
+            Math.Abs((long)p.X - q.X) <= 1 && Math.Abs((long)p.Y - q.Y) <= 1 && Math.Abs((long)p.Z - q.Z) <= 1;
     }
 
     private static long Step(double value, double step) => double.IsFinite(value) ? (long)Math.Clamp(Math.Round(value / step), -1e15, 1e15) : 0;

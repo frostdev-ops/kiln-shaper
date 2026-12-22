@@ -71,7 +71,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         this.session = session;
         lastGrant = session.Grant;
         renderer = new(backend);
-        stagingLease = ShaperPanelStaging.Attach(Stage, ArmTool);
+        stagingLease = ShaperPanelStaging.Attach(Stage, ArmTool, this);
         session.Preview += ReceivePreview; session.Result += ReceiveResult; session.Progress += ReceiveProgress;
         session.Refusal += ReceiveRefusal; session.SelectionChanged += ReceiveSelection; session.GrantChanged += ReceiveGrant;
     }
@@ -108,6 +108,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (debounce.Due(Clock())) AutoPreview();
             NameMaterials(Clock());
             if (armedTool is PanelTool lifting) lifting.Tick();
+            TickRenewal();
             TickBlueprints();
             if (!started) return;
             if (!Kiln.Client.InGame || !session.Connected)
@@ -189,7 +190,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         lock (gate)
         {
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
-            if (Job.Active || State.Phase == PreviewPhase.Applying) { if (!auto) incoming.Enqueue(StillRunning); return false; }
+            if (Job.Active || State.Phase == PreviewPhase.Applying) { if (!auto) incoming.Enqueue(() => { if (Job.Active) SayStillMaking(); }); return false; }
             if (started && Environment.CurrentManagedThreadId != clientThread)
             {
                 var snapshot = Snapshot(draft);
@@ -247,8 +248,8 @@ public sealed partial class ShaperPanel : IShaperPanel
                 incoming.Enqueue(() => { if (id == State.PreviewId) Apply(); });
                 return true;
             }
-            if (Job.Active) { StillRunning(); return false; }
-            if (EnterWaits() || State.Apply() is not { } draft) return false;
+            if (Job.Active) { SayStillMaking(); return false; }
+            if (EnterWaits() || EnterAfterRenewal() || State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);
             if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
@@ -312,12 +313,13 @@ public sealed partial class ShaperPanel : IShaperPanel
     }
     private void ReceivePreview(ShaperPreview p) => incoming.Enqueue(() =>
     {
-        if (State.Phase is not (PreviewPhase.Loading or PreviewPhase.Ready) || p.Id != State.PreviewId) return;
+        if (ReadRenewed(p) || State.Phase is not (PreviewPhase.Loading or PreviewPhase.Ready) || p.Id != State.PreviewId) return;
         if (renderer.Add(p)) { surfaceReceived = true; TryReady(); }
         else { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_too_big")); }
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
     {
+        if (ReadRenewed(r)) return;
         NoteCopy(r);
         if (ReadList(() => ReadPanelResult(r)) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterResult(r) || ReadCardAnswer(r.Id, r.Ok, r.Text)) return;
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
@@ -328,9 +330,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (historyPreview) previewBindings["to"] = r.Data.GetString("to");
             Marker = PreviewMarker.Read(r.Data);
             ReceiveSitePreview(r);
-            if (Marker is not null && r.Data.GetLong(ShaperPreviewKeys.Chest) > 0) previewBindings[ShaperPreviewKeys.Expected] = r.Data.GetString(ShaperPreviewKeys.Chest);
-            // The token binds Enter to the previewed plan, marker or not (clipboard/schem previews only send surfaces).
-            if (r.Data.Has(ShaperPreviewKeys.Token)) previewBindings[ShaperPreviewKeys.Token] = r.Data.GetString(ShaperPreviewKeys.Token);
+            BindPreview(r.Data);
             NoteReady(r);
             if (historyPreview) Message = r.Text;
             previewSucceeded = true; TryReady(); return;
@@ -349,7 +349,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
     {
-        if (ReadList(() => ReadPanelRefusal(r)) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterRefusal(r) || ReadCardAnswer(r.Id, false, r.Text)) return;
+        if (ReadRenewed(r) || ReadList(() => ReadPanelRefusal(r)) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterRefusal(r) || ReadCardAnswer(r.Id, false, r.Text)) return;
         if (r.Code == RefusalCode.Busy && autoPreviews.Remove(r.Id))
         {
             // A newer automatic preview replaced this one (s2 review): never news. If it was the one on screen, build it

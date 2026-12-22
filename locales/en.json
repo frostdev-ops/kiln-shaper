@@ -27,6 +27,13 @@
     "place": "Place",
     "sample": "Sample",
     "tools": "Tools",
+    // the Thick line's clicks: the first sets where it starts, the second where it ends; the right one takes the start back
+    "line": {
+      "start": "Start here",
+      "end": "End here",
+      "start_again": "Start again",
+      "thickness": "Thickness"
+    },
     // between two ways to do the same: a mouse picture "or" the key Enter
     "or": "or",
     // what a left click does with the thing in the hand
@@ -84,12 +91,14 @@
       "clear_selection": "Clear selection",
       // level-grass: a sample just switched to Paint; Esc goes back to the tool before it
       "back_to_tool": "Back to the last tool",
+      "stop_change": "Stop the change",
       "short": {
         // the hint row's one or two words for the next Esc, after the Esc key cap
         "cancel_sample": "Cancel",
         "back": "Back",
         "put_away": "Put away",
         "drop": "Drop",
+        "stop": "Stop",
         "close": "Close",
         "clear": "Clear"
       }
@@ -679,7 +688,6 @@
       "no_server": "Can't reach the server. Try again.",
       "preparing": "Preparing your preview",
       "waiting": "Waiting for the server",
-      "still_running": "Your last change is still being made. Wait for it.",
       "preview_ready": "Preview ready: {0} makes it, {1} drops it.",
       "preview_too_big": "Too big to preview. Mark a smaller area.",
       "brush_armed": "Hold left click on the ground to shape it.",
@@ -690,6 +698,8 @@
       "size": "{0} · size {1}",
       // after panel.strip.size: {0} the height in cells
       "height": " · height {0}",
+      // the Thick line: {1} its thickness in cells
+      "thick": "{0} · thickness {1}",
       "click_hint": "click to preview; click again or {0} to make the change",
       // {0} tool name ("Clear cube"), {1} cube edge in cells
       "clearcube": "{0} · {1} × {1} × {1}",
@@ -1108,7 +1118,12 @@
       "sample_canceled": "Sample canceled",
       // level-grass: Esc went back from Paint to the tool before a sample; {0} that tool ("Raise", "Select")
       "back_to": "Back to {0}",
-      "back_to_tool": "Back to the last tool"
+      "back_to_tool": "Back to the last tool",
+      // Esc stopped the change being made. A cut and a move go back whole; the rest keeps what it wrote (the server's answer
+      // says whether Undo takes that back)
+      "stopping": "Stopping the change",
+      "stopping_puts_back": "Stopping. Everything goes back as it was.",
+      "stopping_keeps": "Stopping. What was already made stays."
     },
     "aim_first": "Aim at a spot first.",
     // a "… where I aim" button while Plan View is on: its cursor waits while the card is open
@@ -1125,6 +1140,14 @@
     "select_first": "Select an area first.",
     "getting_preview": "Getting a preview... {0} makes the change, {1} drops it.",
     "preview_not_ready": "The preview isn't ready yet.",
+    "preview_changed": "Something changed here, so this is a new preview. Press {0} or click it again to make it.",
+    // {0} how many points the outline or curve has that the click would throw away
+    "replace_points": "This area has {0} points. Click again to replace it with a new one.",
+    // a click while a change is being made; {0} the key that stops it (Esc)
+    "still_making": "Still making the last change. {0} stops it.",
+    // R or M with something in the hand that has no sides to turn; {0} its name (Ball)
+    "cant_turn": "{0} can't be turned.",
+    "cant_mirror": "{0} can't be mirrored.",
     // after the reason an undo or a redo was turned down
     "undo_stays": "The change stays in your history.",
     "select_first_corners": "Select an area first: left click and right click set the corners.",
@@ -3496,11 +3519,12 @@
     },
     // hint row; {0} the object's name
     "hints": {
-      "copy_here": "Copy {0} here",
-      "put_here": "Put {0} here",
       "keep_copying": "Keep copying",
       "place_it": "Place it",
-      "put_down": "Put it down",
+      // the first click, a click beside its preview, and the right click on a prop that was set down
+      "preview_here": "Preview here",
+      "move_preview": "Move preview here",
+      "pick_up_again": "Pick it up",
       "place": "Place",
       "pick_up": "Pick up {0}",
       "pick_up_button": "Pick up",
@@ -4009,8 +4033,15 @@
     "invalid_material": "That terrain material (#{0}) can't be painted. Previous selection kept.",
     "no_permission": "Your group can't use brushes to sample terrain here.",
     "sampled": "Sampled {0} for Paint.",
+    // the tool in hand took the material: {0} the material, {1} the tool ("Raise", "Ball")
+    "sampled_for": "Sampled {0} for {1}.",
+    // Replace and Swap material: {0} the material that is changed, {1} the sample key ("Middle Click"). "Change" and "Into" as panel.material
+    "change": "Change: {0}. {1} again for Into.",
+    // {0} the material that is changed, {1} what it becomes
+    "into": "Changes {0} into {1}.",
+    // {0} the tool, or "Change" or "Into"; {1} the material
+    "banner_for": "{0} · {1}",
     "banner": "Paint · {0}",
-    "taken": "{0}: {1}",
     "mix_kept": "Sampled {0} — active mix kept. Clear the mix to paint with it.",
     "mix_kept_banner": "{0} · mix kept",
     "replace_mix": "Replace mix with {0}",

@@ -16,6 +16,7 @@ public sealed partial class ShaperPanel
     private bool footerLabelsRead;
     private string footerApply = "", footerApplyShort = "", footerEsc = "", footerEscShort = "", footerUndo = "";
     private string? footerWordsProbe;
+    private Client.ShortcutMap? footerKeys;
     private int footerWords;
     private long footerWordsAt;
     private bool footerWordsEver;
@@ -81,8 +82,9 @@ public sealed partial class ShaperPanel
         footerWordsEver = true;
         footerWordsAt = now;
         string probe = ShaperLocale.Get("panel.footer.undo") + "|" + ShaperLocale.Key("confirm") + "|" + ShaperLocale.Key("back") + "|" + ShaperLocale.Key("settings");
-        if (probe == footerWordsProbe) return;
+        if (probe == footerWordsProbe && ReferenceEquals(Shortcuts, footerKeys)) return;
         footerWordsProbe = probe;
+        footerKeys = Shortcuts; // a new map when any key changed
         footerWords++;
     }
 
