@@ -99,6 +99,39 @@ public sealed class UploadTests
         Assert.False(server.Pipeline.TryGetState(ada, out _));
     });
 
+    private sealed class OwingBank : IMaterialBank
+    {
+        public int Looks { get; private set; }
+        public bool Available => true;
+        public double CostMultiplier(EntityId player) => 1;
+        public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) => new Dictionary<byte, bool?>();
+        public bool TryResolveItem(byte material, string? language, out ItemId item, out string name) { item = default; name = ""; return false; }
+        public MaterialStockCheck CheckStock(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements) => new(true, []);
+        public Task<MaterialChargeOutcome> ChargeAsync(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements, string? language) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyList<ReturnedMaterial>> ReturnOwedAsync(EntityId player) { Looks++; return Task.FromResult<IReadOnlyList<ReturnedMaterial>>([]); }
+    }
+
+    [Fact]
+    public void A_player_who_left_during_a_build_gets_the_rest_back_with_their_next_request() => With("shaper.admin", (server, ada, kiln) =>
+    {
+        // Lab, 12-22: the build's end looked for a player who was gone, and the next look had to wait a minute.
+        var bank = new OwingBank();
+        server.Services.Materials = bank;
+        var gate = new TaskCompletionSource<OperationOutcome>();
+        server.Registry.Register(new TestOp("audit-wait", OperationTraits.Free) { Body = c => gate.Task });
+        server.Registry.Register(new TestOp("audit-now", OperationTraits.Free) { Body = c => Task.FromResult(OperationOutcome.Done("now")) });
+        void Ask(uint id, string op) => server.LocalRequest(ada, new ShaperRequest(id, op, null, new ShaperArgs(), RequestFlags.None, 0, 7));
+        Ask(1, "audit-wait");
+        server.PlayerLeft(ada);
+        gate.SetResult(OperationOutcome.Done("late"));
+        Assert.Equal(0, bank.Looks);
+        Ask(2, "audit-now");
+        Assert.Equal(1, bank.Looks);
+        Ask(3, "audit-now"); // at most once a minute
+        Assert.Equal(1, bank.Looks);
+    });
+
     [Fact]
     public void An_upload_larger_than_its_reader_takes_is_dropped() => With("shaper.admin", (server, ada, kiln) =>
     {

@@ -292,9 +292,10 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         LoadKept();
         DropIdleUploads();
         var outcome = await Pipeline.Submit(caller, request);
+        // The player may have left meanwhile: their state must not come back, nor the minute between two looks at what they are owed.
+        if (!Pipeline.TryGetState(caller.Player, out var state)) return outcome;
         _ = ReturnOwed(caller.Player);
-        // The player may have left meanwhile: their state must not come back.
-        if (request.Payload != 0 && Pipeline.TryGetState(caller.Player, out var state)) state.Extra.Remove(PayloadKey(request.Payload));
+        if (request.Payload != 0) state.Extra.Remove(PayloadKey(request.Payload));
         return outcome;
     }
 
