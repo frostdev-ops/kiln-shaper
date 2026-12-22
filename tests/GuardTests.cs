@@ -28,6 +28,7 @@ public sealed class GuardTests
         public HashSet<string> Exempt { get; } = [];
         public int BodyReads { get; private set; }
         public int ZoneQuestions { get; private set; }
+        public double ZoneTouch { get; set; }
 
         public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player) => AllBases;
         public IEnumerable<EntityId> Altars => AltarList;
@@ -276,6 +277,66 @@ public sealed class GuardTests
         kiln.ZoneList[0] = From(7);
         Assert.NotNull(Zone(ball.Bounds, ReachOf(ball)));
     }
+
+    [Theory]
+    [InlineData(ZoneShape.Box)]
+    [InlineData(ZoneShape.Cylinder)]
+    [InlineData(ZoneShape.Sphere)]
+    public void Building_right_beside_a_zone_is_free_only_where_kiln_lets_it(ZoneShape shape)
+    {
+        // The zone's sides, top and foot are at 5 and 10 m: the edges of the cells 10 and 20.
+        kiln.ZoneList.Add(new()
+        {
+            Name = "House", Shape = shape, Min = new(5, 5, 5), Max = new(10, 10, 10), Center = new(7.5, 7.5, 7.5), Radius = 2.5,
+            Deny = GameplayActions.Build,
+        });
+        CellBox[] beside = [new(6, 12, 12, 4, 6, 6), new(20, 12, 12, 4, 6, 6), new(12, 6, 12, 6, 4, 6), new(12, 20, 12, 6, 4, 6),
+            new(12, 12, 6, 6, 6, 4), new(12, 12, 20, 6, 6, 4)];
+        foreach (double touch in new[] { 0, 0.01 })
+        foreach (var box in beside)
+        {
+            kiln.ZoneTouch = touch;
+            string? expected = touch == 0 ? "The zone \"House\"" : null;
+            Assert.Equal(expected, Zone(box));
+            Assert.Equal(expected, Zone(box, ReachOf(new CuboidSelection(box))));
+            // One cell farther in is in the zone on every Kiln.
+            var into = new CellBox(box.X + (box.X == 6 ? 1 : box.X == 20 ? -1 : 0), box.Y + (box.Y == 6 ? 1 : box.Y == 20 ? -1 : 0),
+                box.Z + (box.Z == 6 ? 1 : box.Z == 20 ? -1 : 0), box.SizeX, box.SizeY, box.SizeZ);
+            Assert.NotNull(Zone(into));
+            Assert.NotNull(Zone(into, ReachOf(new CuboidSelection(into))));
+        }
+    }
+
+    [Fact]
+    public void A_zone_smaller_than_a_cell_still_counts_when_touching_is_free()
+    {
+        kiln.ZoneTouch = 0.01;
+        kiln.ZoneList.Add(new() { Name = "Lamp", Shape = ZoneShape.Box, Min = new(3.1, 3.1, 3.1), Max = new(3.3, 3.3, 3.3), Deny = GameplayActions.Build });
+        Assert.NotNull(Zone());
+        Assert.NotNull(Zone(new CellBox(6, 6, 6, 1, 1, 1)));
+        Assert.Null(Zone(new CellBox(7, 6, 6, 1, 1, 1)));
+    }
+
+    [Theory]
+    [InlineData("0.2.0-dev.33.7", false)]
+    [InlineData("0.2.0-dev.33.25", false)]
+    [InlineData("0.2.0-dev.33.26", true)]
+    [InlineData("0.2.0-dev.33.26+20261222.4063b1f", true)]
+    [InlineData("0.2.0-dev.33.100", true)]
+    [InlineData("0.2.0-dev.34.0", true)]
+    [InlineData("0.2.0-dev.32.99", false)]
+    [InlineData("0.2.0", true)]
+    [InlineData("0.2.0-beta.1", false)]
+    [InlineData("0.1.9", false)]
+    [InlineData("1.0.0", true)]
+    [InlineData("1.0.0-beta.1", true)]
+    [InlineData("0.2.0-dev.local.33.26", false)] // a local build: nobody can tell what is in it
+    [InlineData("0.2.0-dev.33", false)]
+    [InlineData("newest", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Kiln_33_26_lets_an_edit_touch_a_zone(string? running, bool lets) =>
+        Assert.Equal(lets, ShaperKilnVersion.IsAtLeast(running, 33, 26));
 
     [Fact]
     public void Cells_on_both_sides_of_a_zone_count_as_kiln_counts_them()

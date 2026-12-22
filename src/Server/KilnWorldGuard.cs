@@ -35,7 +35,7 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
     public string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language)
     {
         if (!kiln.Available) return null;
-        return NameOf(ZoneCheck.Denying(kiln.Zones, box, reach, kiln.CornerOf, p => kiln.DeniedAt(player, p)), language);
+        return NameOf(ZoneCheck.Denying(kiln.Zones, box, reach, kiln.CornerOf, p => kiln.DeniedAt(player, p), kiln.ZoneTouch), language);
     }
 
     public string? ZoneDenyingObject(EntityId player, WorldPosition at, bool taking, string? language) =>

@@ -44,6 +44,10 @@ internal interface IGuardSource
     /// <summary>The protected zones in force.</summary>
     IReadOnlyList<ProtectionZone> Zones { get; }
 
+    /// <summary>How far, in metres, an edit may reach into a zone and still only touch it. 0: touching a zone is inside
+    /// it.</summary>
+    double ZoneTouch => 0;
+
     /// <summary>The zone that stops <paramref name="player"/> from building or changing ground at a point, or null.</summary>
     ProtectionZone? DeniedAt(EntityId player, WorldPosition at);
 
@@ -125,6 +129,12 @@ internal sealed class KilnGuardSource : IGuardSource
 
     // Without kiln.gameplay nobody can register a zone, so none is in force (KilnBuildWorld.Flags goes by the same rule).
     public IReadOnlyList<ProtectionZone> Zones => Gameplay.Available ? Gameplay.Zones.Select(z => z.Zone).ToArray() : [];
+
+    // Kiln 33.26 takes a centimetre off each side of an edit before it asks for zones. An older Kiln refuses the write that
+    // touches one, and then Shaper has to say so first.
+    public double ZoneTouch => (touchIsOutside ??= ShaperKilnVersion.IsAtLeast(Game.KilnVersion, 33, 26)) ? 0.01 : 0;
+
+    private bool? touchIsOutside;
 
     public ProtectionZone? DeniedAt(EntityId player, WorldPosition at) => DeniedAt(player, at, ZoneCheck.CellEdits);
 

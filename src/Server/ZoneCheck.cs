@@ -25,12 +25,13 @@ internal static class ZoneCheck
     /// <summary>The first zone that stops an edit of <paramref name="box"/>, or null. <paramref name="reach"/> narrows the
     /// box to the cells a shaped edit really reaches. <paramref name="corner"/> is a cell's low corner in the world;
     /// <paramref name="deniedAt"/> asks Kiln which zone stops the player at a point (it knows who is exempt, and which of
-    /// several zones counts).</summary>
+    /// several zones counts). <paramref name="touch"/>: how far an edit may reach into a zone and still only touch it, taken
+    /// off every side of it before anything is asked; it must be Kiln's own (<see cref="IGuardSource.ZoneTouch"/>).</summary>
     public static ProtectionZone? Denying(IReadOnlyList<ProtectionZone> zones, CellBox box, FootprintReach? reach,
-        Func<CellPos, WorldPosition> corner, Func<WorldPosition, ProtectionZone?> deniedAt)
+        Func<CellPos, WorldPosition> corner, Func<WorldPosition, ProtectionZone?> deniedAt, double touch = 0)
     {
         if (zones.Count == 0 || box.IsEmpty) return null;
-        var all = Metres(box, corner);
+        var all = Metres(box, corner, touch);
         var near = zones.Where(z => z.Contains(Closest(z, all))).ToArray();
         // Of several "smallest wins" zones another one may decide at another point; alone, a zone answers the same all over.
         bool several = near.Count(z => z.Overlap == ZoneOverlap.SmallestWins) > 1;
@@ -39,7 +40,7 @@ internal static class ZoneCheck
             if ((zone.Deny & CellEdits) == 0) continue;
             var contested = several && zone.Overlap != ZoneOverlap.Combine ? near : null;
             if (contested is null && deniedAt(Closest(zone, all)) is null) continue; // this player may build in it
-            var by = reach is null ? null : Inside(zone, box, contested, reach, corner, deniedAt);
+            var by = reach is null ? null : Inside(zone, box, contested, reach, corner, deniedAt, touch);
             // No shape, or one too big to look at: its box.
             if (by is null && reach is not { OutOfBudget: false }) by = DeniedIn(zone, all, contested, deniedAt);
             if (by is not null) return by;
@@ -49,16 +50,16 @@ internal static class ZoneCheck
 
     // contested: the zones near the edit when another one may decide at another point, else null.
     private static ProtectionZone? Inside(ProtectionZone zone, CellBox box, ProtectionZone[]? contested, FootprintReach reach, Func<CellPos, WorldPosition> corner,
-        Func<WorldPosition, ProtectionZone?> deniedAt)
+        Func<WorldPosition, ProtectionZone?> deniedAt, double touch)
     {
-        if (reach.OutOfBudget || !zone.Contains(Closest(zone, Metres(box, corner)))) return null;
+        if (reach.OutOfBudget || !zone.Contains(Closest(zone, Metres(box, corner, 0)))) return null;
         // The far parts of a big shape are never looked at: that would use up the budget on ground without a zone.
         if (box.SizeX <= LookCells && box.SizeY <= LookCells && box.SizeZ <= LookCells && !reach.Reaches(box)) return null;
         var pieces = Pieces(box);
         if (pieces.Count == 1)
-            return reach.Within(box) is { } cells && !reach.OutOfBudget ? DeniedIn(zone, Metres(cells, corner), contested, deniedAt) : null;
+            return reach.Within(box) is { } cells && !reach.OutOfBudget ? DeniedIn(zone, Metres(cells, corner, touch), contested, deniedAt) : null;
         foreach (var piece in pieces)
-            if (Inside(zone, piece, contested, reach, corner, deniedAt) is { } by) return by;
+            if (Inside(zone, piece, contested, reach, corner, deniedAt, touch) is { } by) return by;
         return null;
     }
 
@@ -76,10 +77,12 @@ internal static class ZoneCheck
 
     private readonly record struct Span3(WorldPosition Lo, WorldPosition Hi);
 
-    // The whole box: Kiln counts a cell that only touches a zone's side as inside it, and up to 33.25 it refuses the write.
-    // Kiln 33.26 plans to ask with a box 1 cm smaller. Then this one must be as much smaller (once Shaper needs that Kiln):
-    // the row of cells around a zone stays refused until both are.
-    private static Span3 Metres(CellBox box, Func<CellPos, WorldPosition> corner) => new(corner(box.Min), corner(box.End));
+    // A point on a zone's face counts as in the zone, so only an edit made smaller by `touch` can lie right beside one.
+    private static Span3 Metres(CellBox box, Func<CellPos, WorldPosition> corner, double touch)
+    {
+        WorldPosition lo = corner(box.Min), hi = corner(box.End);
+        return new(new(lo.X + touch, lo.Y + touch, lo.Z + touch), new(hi.X - touch, hi.Y - touch, hi.Z - touch));
+    }
 
     // The part of an area inside the zone's bounds (upside down when they don't meet).
     private static Span3 Overlap(ProtectionZone z, Span3 a)
