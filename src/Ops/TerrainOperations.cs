@@ -25,16 +25,32 @@ public static class GroundPattern
         return KernelArgs.Pattern(ctx, -1, out error);
     }
 
-    /// <summary>The terrain material most cells of the volume have; null when there is none.</summary>
+    /// <summary>The terrain material most of the ground's surface in the volume has: what a player sees and stands on, not the
+    /// soil under a thin layer of grass. With no surface in it (deep in the ground), what most cells have; null when there is
+    /// no terrain.</summary>
     public static ICellPattern? Dominant(SCellVolume volume)
     {
-        Span<int> counts = stackalloc int[128];
-        foreach (var c in volume.Cells)
-            if (c.Class == CoreClass.Terrain) counts[c.Material]++;
-        int best = 0;
-        for (int m = 1; m < 128; m++)
-            if (counts[m] > counts[best]) best = m;
-        return best == 0 || counts[best] == 0 ? null : new SinglePattern(CoreCell.Of((byte)best));
+        Span<int> top = stackalloc int[128], all = stackalloc int[128];
+        var cells = volume.Cells;
+        int row = volume.Bounds.SizeX, layer = row * volume.Bounds.SizeY;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            var c = cells[i];
+            if (c.Class != CoreClass.Terrain) continue;
+            all[c.Material]++;
+            if (i % layer + row < layer && cells[i + row].IsAir) top[c.Material]++;
+        }
+        int best = Most(top);
+        if (best == 0) best = Most(all);
+        return best == 0 ? null : new SinglePattern(CoreCell.Of((byte)best));
+
+        static int Most(Span<int> counts)
+        {
+            int best = 0;
+            for (int m = 1; m < 128; m++)
+                if (counts[m] > counts[best]) best = m;
+            return best;
+        }
     }
 
     /// <summary>Runs <paramref name="kernel"/> with the requested pattern or the dominant ground.</summary>
