@@ -71,7 +71,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         keyName ??= DefaultKey;
         if (model.Held is { } held)
         {
-            var holding = new List<ShaperHint> { ShaperHint.Left(held.Copy ? ShaperLocale.Get("props.hints.copy_here", Short(held.Name)) : ShaperLocale.Get("props.hints.put_here", Short(held.Name))) };
+            var holding = new List<ShaperHint> { ShaperHint.Left(held.Copy ? ShaperLocale.Get("props.hints.copy_here", held.Name) : ShaperLocale.Get("props.hints.put_here", held.Name)) };
             if (held.Copy) holding.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.keep_copying"), "Shift"));
             if (held.Staged && !ShaperShortcuts.Display["confirm"].IsNone)
                 holding.Add(ShaperHint.Press(ShaperLocale.Key("confirm"), held.Copy ? ShaperLocale.Get("props.hints.place_it") : ShaperLocale.Get("props.hints.put_down")));
@@ -81,7 +81,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         if (model.Tool.Template is not null || model.Tool.FreeHammer) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.place")));
         if (model.Snapshot.Look is { } look)
         {
-            string name = Short(look.Name);
+            string name = look.Name; // whole: the hint row gets smaller when it needs more room
             if (keyName(PropHandKey.PickUp) is { } pick)
                 hints.Add(ShaperHint.Press(pick, look.CanMove ? ShaperLocale.Get("props.hints.pick_up", name)
                     : look.MoveBrief is { } why ? ShaperLocale.Get("props.hints.cant_pick_up_why", name, why) : ShaperLocale.Get("props.hints.cant_pick_up", name)));
@@ -90,6 +90,4 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         }
         return hints.Count == 0 ? null : hints;
     }
-
-    private static string Short(string name) => name.Length <= 32 ? name : name[..31] + "…";
 }

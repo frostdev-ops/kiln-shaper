@@ -113,7 +113,7 @@ public abstract class ChestOperationBase(IChestBackend backend) : IShaperOperati
 public sealed class ChestOperation : ChestOperationBase
 {
     public ChestOperation() : this(new KilnChestBackend()) { }
-    public ChestOperation(ShaperServices services) : this(new KilnChestBackend(() => services.Settings)) { }
+    public ChestOperation(ShaperServices services) : this(KilnChestBackend.For(services)) { }
     public ChestOperation(IChestBackend backend) : base(backend) { }
     public override string Id => "chest";
     public override OperationTraits Traits => OperationTraits.Edits | OperationTraits.Props;
@@ -190,7 +190,7 @@ public sealed class ChestOperation : ChestOperationBase
         {
             context.State.Extra[PreviewKey] = new PreviewStamp(context.Request.Seed, p.At, p.Target?.Chest ?? EntityId.None, context.Args.Items.Where(a => a.Key != "expected").ToArray());
             var target = p.Target ?? new ChestTarget(EntityId.None, p.Look!.DisplayName, p.At);
-            return OperationOutcome.Done(p.Action == "place" ? ShaperLocale.In(context.Language, "chests.ready_place")
+            return OperationOutcome.Done(p.Action == "place" ? ShaperLocale.In(context.Language, "chests.ready_place") + Props.OutsideBases.Note(context, [p.At])
                 : ShaperLocale.In(context.Language, "chests.ready_change"), data: PointData(target));
         }
         // The panel freezes a nonzero seed with each preview. A chest replaced at the same aim between preview and
@@ -239,7 +239,7 @@ public sealed class ChestOperation : ChestOperationBase
             }
             if (!result.Ok) return ChestFeedback.Outcome(result, "", context.Language);
             configured = true;
-            return OperationOutcome.Done(ShaperLocale.In(context.Language, "chests.placed"), journal: group.Commit(), data: PointData(new(chest, p.Look!.DisplayName, p.At)));
+            return OperationOutcome.Done(ShaperLocale.In(context.Language, "chests.placed") + Props.OutsideBases.Note(context, [p.At]), journal: group.Commit(), data: PointData(new(chest, p.Look!.DisplayName, p.At)));
         }
         finally
         {
@@ -314,7 +314,7 @@ public sealed class ChestJumpOperation : ChestOperationBase
 public sealed class ChestCatalogOperation : ChestOperationBase
 {
     public ChestCatalogOperation() : this(new KilnChestBackend()) { }
-    public ChestCatalogOperation(ShaperServices services) : this(new KilnChestBackend(() => services.Settings)) { }
+    public ChestCatalogOperation(ShaperServices services) : this(KilnChestBackend.For(services)) { }
     public ChestCatalogOperation(IChestBackend backend) : base(backend) { }
     // Read-only: M1's read budget, never the edit budget (opening the tab must not make the next edit "too fast").
     public override OperationTraits Traits => OperationTraits.Read;

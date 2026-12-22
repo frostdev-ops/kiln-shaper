@@ -37,11 +37,20 @@ public sealed class ZonesViewModel
     public bool Uncounted, Hidden, NoTeleport;
     private uint pending, positionRequest;
     private int requestedPage;
-    private long nextRefresh, deadline, nextPageAt;
+    private long nextRefresh, deadline, nextPageAt, jumpNoteUntil;
     private bool pageQueued;
     private readonly List<ZoneEntry> incomingZones = [];
     private readonly List<string> incomingGroups = [];
     private readonly ConcurrentQueue<object> replies = new();
+    private long seen;
+
+    /// <summary>The Zones tab drew this frame.</summary>
+    public void Seen(long now) => seen = Math.Max(1, now);
+
+    /// <summary>Someone looks at the zones now: an admin in Shaper mode (they are drawn in the world), or the open tab.
+    /// Nobody else needs the list asked for every few seconds.</summary>
+    public bool Watched(bool admin, bool mode, long now) => mode && (admin || seen != 0 && now - seen < 500);
+
     public void Enqueue(ShaperResult result) => replies.Enqueue(result);
     public void Enqueue(ShaperRefusal refusal) => replies.Enqueue(refusal);
     public void Refresh(IShaperSession session, long now, bool force = false)
@@ -50,6 +59,7 @@ public sealed class ZonesViewModel
         if (pending != 0 && now > deadline) { pending = 0; Note = ShaperLocale.Get("zones.panel.timeout"); }
         if (pageQueued)
         { if (now >= nextPageAt) { pageQueued = false; RequestPage(session, now); } return; }
+        if (force) jumpNoteUntil = 0;
         if (pending != 0 || (!force && now < nextRefresh)) return;
         incomingZones.Clear(); incomingGroups.Clear(); requestedPage = 0;
         RequestPage(session, now); nextRefresh = now + 5_000;
@@ -57,17 +67,22 @@ public sealed class ZonesViewModel
     private void RequestPage(IShaperSession session, long now)
     {
         pending = session.Send("zone.list", new ShaperArgs().Set("page", requestedPage)); deadline = now + 10_000;
-        Note = pending == 0 ? ShaperLocale.Get("zones.panel.no_server") : ShaperLocale.Get("zones.panel.loading");
+        if (pending == 0) Note = ShaperLocale.Get("zones.panel.no_server");
+        else if (now >= jumpNoteUntil) Note = ShaperLocale.Get("zones.panel.loading");
     }
+    // The list is asked for again every few seconds; its "loading" and count don't take a jump's answer away at once.
+    private void Jumped(string text, long now) { Note = text; jumpNoteUntil = now + 6_000; }
     public void ReadReplies(IShaperSession session, long now)
     {
         while (replies.TryDequeue(out var value))
         {
             if (value is ShaperRefusal f)
-            { if (f.Id == pending) { pending = 0; Note = f.Text; } if (f.Id == positionRequest) { positionRequest = 0; Note = f.Text; } continue; }
+            { if (f.Op == "zone.jump") Jumped(f.Text, now); if (f.Id == pending) { pending = 0; Note = f.Text; } if (f.Id == positionRequest) { positionRequest = 0; Note = f.Text; } continue; }
             if (value is not ShaperResult r) continue;
             if (positionRequest != 0 && r.Id == positionRequest)
             { positionRequest = 0; if (r.Ok) Fallback = r.Data.Get("zones.fallback"); Note = r.Text; continue; }
+            // The panel shows only its own previews' answers: say here where the jump went, or why it didn't.
+            if (r.Op == "zone.jump") { Jumped(r.Text, now); continue; }
             if (r.Id != pending || r.Op != "zone.list") continue;
             pending = 0;
             if (!r.Ok) { Note = r.Text; continue; }
@@ -84,7 +99,7 @@ public sealed class ZonesViewModel
                     else { pageQueued = true; nextPageAt = now + 1100; }
                 }
                 else
-                { HasCatalogue = true; Zones = incomingZones.DistinctBy(z => (z.Owner, z.Key)).ToArray(); Groups = incomingGroups.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); Note = page.Note; nextRefresh = now + 5000; }
+                { HasCatalogue = true; Zones = incomingZones.DistinctBy(z => (z.Owner, z.Key)).ToArray(); Groups = incomingGroups.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); if (now >= jumpNoteUntil) Note = page.Note; nextRefresh = now + 5000; }
             }
             catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or ArgumentException)
             { Note = ShaperLocale.Get("zones.panel.unreadable"); }
@@ -113,10 +128,14 @@ public sealed class ZonesViewModel
         .Set("noTerraforming", Rules.HasFlag(ZoneRules.NoTerraforming)).Set("noGlider", Rules.HasFlag(ZoneRules.NoGlider))
         .Set("noRespawn", Rules.HasFlag(ZoneRules.NoRespawn)).Set("visitorsOnly", Rules.HasFlag(ZoneRules.VisitorsOnly))
         .Set("groups", string.Join(';', ExemptGroups)).Set("fallback", Fallback ?? "");
-    public void ChoosePosition(IShaperSession session) => positionRequest = session.Send("zone.position");
+    public void ChoosePosition(IShaperSession session)
+    {
+        positionRequest = session.Send("zone.position");
+        if (positionRequest == 0) Note = ShaperLocale.Get("zones.panel.no_server");
+    }
     public void Clear()
     {
-        HasCatalogue = false; pending = positionRequest = 0; requestedPage = 0; nextRefresh = 0; pageQueued = false; nextPageAt = 0; Zones = []; Groups = []; Room = null; RoomReason = null; AvailableRules = ZoneRules.None;
+        HasCatalogue = false; pending = positionRequest = 0; requestedPage = 0; nextRefresh = jumpNoteUntil = 0; pageQueued = false; nextPageAt = 0; Zones = []; Groups = []; Room = null; RoomReason = null; AvailableRules = ZoneRules.None;
         incomingZones.Clear(); incomingGroups.Clear(); while (replies.TryDequeue(out _)) { }
         New(); Uncounted = Hidden = NoTeleport = false; Note = ShaperLocale.Get("zones.panel.start");
     }
@@ -137,6 +156,7 @@ public sealed class ZonesPanelTab : IShaperPanelTab
         var model = ZonesViewModel.For(session);
         lock (model.Gate)
         {
+            model.Seen(Environment.TickCount64);
             var ui = c.Draw; var kit = c.Kit;
             bool compact = PanelChromeLayout.Compact(c.Area.Height, kit.Scale);
             TabCardControls.Pages(ui, kit, "zones.pages", TabCardControls.ZonePages, ref page);
