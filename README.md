@@ -313,8 +313,8 @@ the wall** empties the space under it, so an arch set into a wall makes a doorwa
 ### Brushes and materials
 
 Pick **Ground → Brushes** on the ring, choose a brush, and hold left click on the ground. The circle lies on the slope or
-wall you aim at, and the brush reaches what is inside it. (With its card open, press
-<kbd>G</kbd> first.) One held stroke is one undo step. `//brush`, or **Get it as a Shaper Brush** on the card, gives you a
+wall you aim at, and the brush reaches what is inside it. With Kiln 0.2.0-dev.33.27 or newer and one of the game's
+upscalers on, it follows the ground itself, over every bump. (With the brush's card open, press <kbd>G</kbd> first.) One held stroke is one undo step. `//brush`, or **Get it as a Shaper Brush** on the card, gives you a
 **Shaper Brush**, which paints outside Shaper mode too.
 
 - **Smooth** moves ground from bumps into the dips beside them, so let the brush cover the low spot too. Level ground
@@ -736,7 +736,8 @@ it, and preview, undo, limits and protection come from `KernelOperation`.
 
 ## Kiln APIs used
 
-All of them are in Kiln 0.2.0-dev.33.7 (mod API 0.2.63), the oldest version Shaper runs on. See the
+All of them are in Kiln 0.2.0-dev.33.7 (mod API 0.2.63), the oldest version Shaper runs on, but for two that Shaper uses
+where the running Kiln has them: locked windows (33.25) and rings on the ground (`Render.CreateRings`, 33.27). See the
 [Kiln API reference](https://frostdev.io/kiln/api/).
 
 | Kiln | For |

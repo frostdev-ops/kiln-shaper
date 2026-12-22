@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A brush's circle lies on the ground itself, over every bump, edge and wall, where it was a flat circle before. This needs Kiln 0.2.0-dev.33.27 or newer in your game and one of the game's upscalers (DLSS, FSR, ...) on. Without them you see the flat, tilted circle of 1.8.1.
+
 ## 1.8.1 — Brushes lie on slopes and walls
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
