@@ -18,7 +18,7 @@ public sealed class ClipboardTests
         await f.Select(0, 0, 0, 1, 0, 0);
         f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
         Assert.True((await f.Run("copy")).Ok);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         var other = await f.RunAs(new(9), "paste", "at=4,0,0");
         Assert.False(other.Ok);
         Assert.Contains("copy", other.Text, StringComparison.OrdinalIgnoreCase);
@@ -31,7 +31,7 @@ public sealed class ClipboardTests
     [InlineData("paste")]
     [InlineData("stack")]
     [InlineData("move")]
-    public async Task Preview_matches_apply_and_typed_apply_uses_one_job(string op)
+    public async Task Preview_matches_apply_and_typed_apply_makes_one_undo_entry(string op)
     {
         await f.Select(0, 0, 0, 1, 0, 0);
         f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
@@ -47,14 +47,14 @@ public sealed class ClipboardTests
         var before = new Dictionary<CellPos, Voxel>(f.World.Cells);
         var preview = await f.RunFlags(op, RequestFlags.Preview, words);
         Assert.True(preview.Ok, preview.Text);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.Equal(before, f.World.Cells);
         var faces = f.Replies.Previews.SelectMany(p => BuildSurfacePage.Decode(p.Page.Data).Faces).Select(p => p.Cell).ToHashSet();
         Assert.NotEmpty(faces);
         var apply = await f.Run(op, words);
         Assert.True(apply.Ok, apply.Text);
-        Assert.Single(f.World.Jobs);
-        Assert.Equal(42, apply.JournalId);
+        Assert.Single(f.World.Entries);
+        Assert.Equal(77, apply.JournalId);
         Assert.Equal(faces, f.World.Written.Keys.ToHashSet());
     }
 
@@ -110,7 +110,7 @@ public sealed class ClipboardTests
         await f.Select(0, 0, 0, 0, 0, 0);
         f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
         Assert.True((await f.Run("copy")).Ok);
-        f.World.BeforeJob = () => f.World.Cells[new(4, 0, 0)] = Voxel.Of(9);
+        f.World.BeforeWrite = _ => f.World.Cells[new(4, 0, 0)] = Voxel.Of(9);
         Assert.True((await f.Run("paste", "at=4,0,0")).Ok);
         Assert.Equal(Voxel.Of(9), f.World.Cells[new(4, 0, 0)]);
     }
@@ -128,7 +128,7 @@ public sealed class ClipboardTests
         var r = await f.Run(op, word);
         Assert.Equal(RefusalCode.BadArguments, r.Code);
         Assert.DoesNotContain("failed", r.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class ClipboardTests
 internal sealed class ClipboardFixture
 {
     public static readonly EntityId Player = new(5);
-    public FakeWorld World { get; } = new() { ApplyEdits = true };
+    public FakeWorld World { get; } = new();
     public FakeGuard Guard { get; } = new();
     public FakeLocator Locator { get; } = new();
     public FakePermissions Permissions { get; } = new();

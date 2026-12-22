@@ -120,12 +120,12 @@ public static class ShaperEscape
         string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("toasts.escape.back_to_tool") : ShaperLocale.Get("toasts.escape.back_to", tool);
 
     /// <summary>What Esc just did to the running change (<paramref name="id"/>: <see cref="HandTool.Id"/>): a cut and a move are put
-    /// back whole, everything else keeps what it wrote as one undo step. The server's answer says how much that was.</summary>
+    /// back whole, everything else keeps what it wrote. The server's answer says how much that was, and whether Undo takes it back.</summary>
     public static string Stopping(string? id) => id switch
     {
         "cut" or "move" => ShaperLocale.Get("toasts.escape.stopping_puts_back"),
         "undo" or "redo" or "prop-move" => ShaperLocale.Get("toasts.escape.stopping"),
-        _ => ShaperLocale.Get("toasts.escape.stopping_keeps", ShaperLocale.Key("undo")),
+        _ => ShaperLocale.Get("toasts.escape.stopping_keeps"),
     };
 
     /// <summary>What Esc just did ("Preview dropped").</summary>

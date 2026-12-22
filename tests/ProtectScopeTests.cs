@@ -617,7 +617,7 @@ public sealed class ProtectScopeKernelTests
     {
         guard.Protected.Add((new CellBox(1, 0, 1, 1, 1, 1), new GuardedObject(new EntityId(99), "Flame Altar", new WorldPosition(0.5, 0, 0.5))));
         Assert.Equal(RefusalCode.Protected, Dab("flatten", new(0, 0, 0)).Code);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         Assert.NotEqual(RefusalCode.Protected, Dab("flatten", new(20, 0, 0)).Code);
         Assert.NotEqual(RefusalCode.Protected, Dab("flatten", new(0, 0, 0), RequestFlags.IncludeProtected).Code);
     }

@@ -18,7 +18,7 @@ public static class PaletteGeometry
     public const float InnerRadius = 104, OuterRadius = 252, DeadZone = 30;
     /// <summary>A concentric outer band. All variants keep the same wedge size, with two-degree gaps (over 9 units at the inner edge).
     /// Unlike square tiles on an arc, these curved sectors cannot overlap each other or the inner ring.</summary>
-    public const float ToolInnerRadius = 276, ToolOuterRadius = 378, ToolDegrees = 22, ToolGapDegrees = 2;
+    public const float ToolInnerRadius = 276, ToolOuterRadius = 378, ToolDegrees = 26, ToolGapDegrees = 2;
     public const float ToolRadius = (ToolInnerRadius + ToolOuterRadius) / 2;
 
     public static PaletteArc TileArc(int sector, int tile, float count) =>

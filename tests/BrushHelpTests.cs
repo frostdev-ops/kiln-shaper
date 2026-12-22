@@ -112,7 +112,7 @@ public sealed class BrushHelpTests
         Assert.True(pages > 1);
         for (int i = 0; i < 40; i++) Assert.Contains("/sh help-test-" + i + " <material>", all.ToString());
         Assert.Empty(world.Reads);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]

@@ -169,7 +169,8 @@ internal static class PropHands
                 return ShaperLocale.In(language, "props.hands.cant_check_items", TypedMove(prop, target, language));
             case > 0:
                 brief = ShaperLocale.In(language, "props.hands.brief.has_items");
-                return ShaperLocale.In(language, "props.hands.has_items", props.NameOf(prop), TypedMove(prop, target, language));
+                return KernelOperation.UndoWorks(ctx) ? ShaperLocale.In(language, "props.hands.has_items", props.NameOf(prop), TypedMove(prop, target, language))
+                    : ShaperLocale.In(language, "props.hands.has_items_no_undo", props.NameOf(prop));
         }
         // The area edits' rule has the last word: whatever it leaves, a pick-up leaves too.
         var pick = AreaObjects.Classify(ctx, props, AreaObjectUse.Move, [prop]);

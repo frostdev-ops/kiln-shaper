@@ -4,12 +4,13 @@ from PIL import Image, ImageDraw, ImageFont
 
 SCENES = {
     "01": "Shaper mode just turned on, nothing marked", "02": "One corner set", "03": "Area marked, ring open on Fill & clear",
-    "03b": "Area marked, ring open, pointing at the Fill section", "04": "Fill card, preview ready", "05": "Material picker open beside the Fill card",
+    "03b": "Area marked, ring open, pointing at the Fill section", "03c": "Ring open, pointing at a tool of the open group", "04": "Fill card, preview ready", "05": "Material picker open beside the Fill card",
     "06": "A Ball picked on the ring, in hand, before the first click", "07": "The Ball after the first click, preview ready",
     "08": "Shapes card with Ball", "09": "Shapes card with the Wedge", "10": "Ground card with Raise", "11": "Brushing with Raise in hand",
     "12": "Copy & Paste card, nothing copied", "13": "Copy & Paste card, something copied", "14": "Blueprints card, empty",
     "15": "Blueprints card with six blueprints", "16": "Props card (choose a prop)", "17": "Area card with Box", "18": "Area card with Curve",
     "19": "History with eight changes", "20": "Settings, Display page", "21": "A refusal (protected altar) in the card's footer",
+    "21b": "The same refusal with no card open: Shaper's toast",
     "99": "Check: the Curve card at a player's own size, to compare widths with their screenshot",
 }
 TRUTH = "Real drawing code (Shaper b0f4a19, Kiln 33.7). Not the game's: font (free, narrowed to its widths), art, item pictures, landscape; no game HUD."

@@ -44,7 +44,7 @@ public sealed class HandKeysTests
     }
 
     [Theory]
-    [InlineData("fill", "fill.set", "set", "Stopping. What was already made stays; Ctrl+Z takes it back.")]
+    [InlineData("fill", "fill.set", "set", "Stopping. What was already made stays.")]
     [InlineData("copy", "copy.cut", "cut", "Stopping. Everything goes back as it was.")]
     [InlineData("copy", "copy.move", "move", "Stopping. Everything goes back as it was.")]
     public void Esc_stops_the_running_change_first_and_says_what_becomes_of_it(string card, string tile, string op, string said) => Run(r =>

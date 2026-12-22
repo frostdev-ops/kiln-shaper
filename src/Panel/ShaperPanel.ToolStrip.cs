@@ -50,19 +50,20 @@ public sealed partial class ShaperPanel
     private string? stripTitleSeen;
     private long stripTitleChangedAt;
 
-    /// <summary>The bottom line in Shaper mode: the tool in hand and its settings, a small light for the preview (building,
-    /// ready for Enter, being placed, placed, refused), and the keys. It slides in and out; a tool change sweeps gold across.</summary>
+    /// <summary>The bottom line in Shaper mode: a small light for the change (building, ready, being made, made, refused), what is
+    /// in the hand with its material's picture, one line on what is going on, and the two keys that open the tools and their
+    /// settings. It slides in and out; a tool change sweeps gold across.</summary>
     private void DrawToolStrip(RenderDraw d, float width, float height, ShaperUiLayout? layout = null)
     {
         layout ??= LayoutFor(width, height);
         long now = Clock();
         float u = layout.HudUnit, alpha = motion.Strip.At(now);
-        // Kiln's Text size: the words grow and the strip with them (ShaperUiLayout makes it taller, never shorter than 100 %).
-        float ts = layout.TextScale, g = ShaperTextScale.Grow(ts);
+        // Kiln's Text size: the words grow and the strip with them (ShaperUiLayout makes it larger, never smaller than at 100 %).
+        float g = ShaperTextScale.Grow(layout.TextScale);
         if (alpha <= .001f) return;
-        var (title, settings) = StripText();
-        if (stripTitleSeen is not null && stripTitleSeen != title) stripTitleChangedAt = now;
-        stripTitleSeen = title;
+        var words = StripNow();
+        if (stripTitleSeen is not null && stripTitleSeen != words.Name) stripTitleChangedAt = now;
+        stripTitleSeen = words.Name;
         var status = LightNow();
         var result = StripLight.Result(Signals, now);
         bool refused = result is { Signal: UiSignal.Refused };
@@ -80,48 +81,25 @@ public sealed partial class ShaperPanel
         d.FillRect(b.X, b.Y, b.Right, b.Bottom, Show(PanelMotion.Mix(SlateDark, flashColor, .22f * flash)), 4 * u);
         if (sweeping) DrawStripSweep(d, b, u, ShaperUiMotion.EaseInOut(sweep), alpha);
         d.Rect(b.X, b.Y, b.Right, b.Bottom, Show(edge), (1 + (sweeping ? 1 - sweep : flash)) * u, 4 * u);
+        DrawStripLight(d, b.X + 22 * u, b.Y + b.Height / 2, u, now, status, result, alpha);
 
-        float cx = b.X + 22 * u, cy = b.Y + b.Height / 2, textX = b.X + 40 * u;
-        DrawStripLight(d, cx, cy, u, now, status, result, alpha);
-
-        // The key legends get their own column on the right, as wide as they measure; the title and the settings fit in the rest.
-        // Read and measured once a second (a rebound key, another language, a font that has just loaded), not every frame.
-        ReadFooterWords(now);
-        if (stripKeys.Settings is null || stripKeys.At != footerWordsAt || stripKeys.Size != ts * u)
+        var keys = hand?.Shortcuts ?? ShaperShortcuts.Display;
+        if (stripLaid is not { } laid || !ReferenceEquals(laid.Words, words) || !ReferenceEquals(laid.Keys, keys) || laid.Unit != u ||
+            laid.TextScale != layout.TextScale || laid.Tips != showTips || now - laid.At > 1000)
+            stripLaid = laid = LayStrip(d, layout, words, keys, showTips, now);
+        float top = b.Y + 16 * g * u, low = b.Y + 35 * g * u, textX = b.X + laid.TextX;
+        if (laid.Pictures.Length > 0) DrawStripPictures(d, laid, b.X + 38 * u, b.Y + (b.Height - laid.Tile) / 2, u, alpha);
+        // The name slides in from the right as the old one slides out to the left.
+        foreach (var t in motion.StripTitle.Sample(words.Name, now))
         {
-            string settingsWords = ShaperLocale.Get("panel.strip.settings_key", ShaperLocale.Key("settings"));
-            string toolsWords = ShaperLocale.Get("panel.strip.tools_key", ShaperLocale.Key("tools"));
-            stripKeys = (footerWordsAt, ts * u, settingsWords, toolsWords, d.MeasureText(settingsWords, 15 * ts * u).Width, d.MeasureText(toolsWords, 12 * ts * u).Width);
+            float slide = (t.Text == words.Name ? 1 - t.Alpha : -(1 - t.Alpha)) * RingLook.StripTitleSlideUnits * u;
+            d.Text(textX + slide, top, t.Text, Show(Gold, t.Alpha), laid.NameSize, TextAlign.Left, TextStyle.Shadow, middle: true);
         }
-        string settingsKey = stripKeys.Settings, toolsKey = stripKeys.Tools;
-        float legend = Math.Max(stripKeys.SettingsWidth, showTips ? stripKeys.ToolsWidth : 0) + 14 * u;
-        float room = Math.Max(0, b.Right - legend - 16 * u - textX);
-        // The title slides in from the right as the old one slides out to the left.
-        float titleWidth = 0;
-        foreach (var t in motion.StripTitle.Sample(title, now))
-        {
-            float slide = (t.Text == title ? 1 - t.Alpha : -(1 - t.Alpha)) * RingLook.StripTitleSlideUnits * u;
-            string shown = FitPixels(d, t.Text, 16 * ts * u, room);
-            d.Text(textX + slide, b.Y + 8 * g * u, shown, Show(Gold, t.Alpha), 16 * ts * u);
-            if (t.Text == title && status == StripStatus.Ready) titleWidth = d.MeasureText(shown, 16 * ts * u).Width;
-        }
-        if (status == StripStatus.Ready && titleWidth > 0)
-        {
-            // Ready: the confirm key, breathing gold, right after the title.
-            string key = ShaperLocale.Key("confirm");
-            float breathe = ShaperUiMotion.Breathe(now), kw = d.MeasureText(key, 12 * ts * u).Width + 12 * u;
-            float kx = textX + titleWidth + 10 * u, ky = b.Y + 8 * g * u;
-            if (kx + kw < textX + room)
-            {
-                d.FillRect(kx, ky, kx + kw, ky + 18 * g * u, Show(Cream), 3 * u);
-                d.Rect(kx - u, ky - u, kx + kw + u, ky + (18 * g + 1) * u, Show(Gold, .35f + .65f * breathe), 1.5f * u, 3 * u);
-                d.Text(kx + kw / 2, ky + 2 * g * u, key, Show(DarkInk), 12 * ts * u, TextAlign.Center);
-            }
-        }
-        foreach (var t in motion.StripSettings.Sample(settings, now))
-            d.Text(textX, b.Y + 29 * g * u, FitPixels(d, t.Text, 13 * ts * u, room), Show(Sub, t.Alpha), 13 * ts * u);
-        d.Text(b.Right - 14 * u, b.Y + 10 * g * u, settingsKey, Show(Ink), 15 * ts * u, TextAlign.Right);
-        if (showTips) d.Text(b.Right - 14 * u, b.Y + 30 * g * u, toolsKey, Show(Sub), 12 * ts * u, TextAlign.Right);
+        foreach (var t in motion.StripSettings.Sample(laid.Line, now))
+            d.Text(textX + laid.LineX, top, t.Text, Show(Sub, t.Alpha), laid.LineSize, TextAlign.Left, TextStyle.Shadow, middle: true);
+        d.Text(textX, low, words.State, Show(words.Waits ? Ink : Caption), laid.StateSize, TextAlign.Left, TextStyle.Shadow, middle: true);
+        DrawStripKey(d, laid, laid.Settings, b.Right, top, u, Show(Ink), alpha);
+        DrawStripKey(d, laid, laid.Tools, b.Right, low, u, Show(Sub), alpha);
 
         // Placing an edit: a thin meter along the bottom (a travelling segment while the server has not counted yet).
         if (status == StripStatus.Applying)
@@ -139,7 +117,75 @@ public sealed partial class ShaperPanel
         else motion.Meter.Snap(0);
     }
 
-    private (long At, float Size, string Settings, string Tools, float SettingsWidth, float ToolsWidth) stripKeys;
+    /// <summary>A key and what it opens, on the strip's right.</summary>
+    private readonly record struct StripKey(string Cap, string Words, float CapWidth, float WordsWidth);
+
+    // The strip's words as they fit, in pixels from its left edge. Made again when the words, the keys or the sizes change, and
+    // once a second (another language, a font that has just loaded).
+    private sealed record StripLaid(StripWords Words, ShortcutMap Keys, bool Tips, float Unit, float TextScale, long At)
+    {
+        public float TextX, NameSize, LineX, LineSize, StateSize, KeySize, CapHeight, KeyColumn, Tile;
+        public string Line = "";
+        public StripKey Settings, Tools;
+        public UiImage?[] Pictures = [];
+    }
+    private StripLaid? stripLaid;
+
+    // Apart from the drawing: its lambdas cost objects.
+    private static StripLaid LayStrip(RenderDraw d, ShaperUiLayout layout, StripWords words, ShortcutMap keys, bool tips, long now)
+    {
+        float u = layout.HudUnit, s = layout.TextScale * u, g = ShaperTextScale.Grow(layout.TextScale), size = 12 * s;
+        float Wide(string text, float at) => d.MeasureText(text, at).Width;
+        StripKey Key(string action, string says)
+        {
+            if (keys.Named(action) is not { } key) return default;
+            key = key.ToUpperInvariant();
+            return new(key, says, Math.Max(18 * g * u, Wide(key, size) + 10 * u), Wide(says, size));
+        }
+        var laid = new StripLaid(words, keys, tips, u, layout.TextScale, now)
+        {
+            KeySize = size, CapHeight = 17 * g * u, Tile = 38 * g * u,
+            Settings = Key("settings", ShaperLocale.Get("hints.tool_settings")),
+            Tools = tips ? Key("tools", ShaperLocale.Get("panel.strip.pick_tools")) : default,
+            Pictures = words.Pictures.Select(p => p.Icon.IsNone || !Ui.Available ? null : Ui.ItemImage(p.Icon)).ToArray(),
+        };
+        laid.KeyColumn = Math.Max(laid.Settings.WordsWidth, laid.Tools.WordsWidth);
+        laid.TextX = words.Pictures.Count > 0 ? 38 * u + laid.Tile + 12 * u : 40 * u;
+        float legend = laid.KeyColumn + Math.Max(laid.Settings.CapWidth, laid.Tools.CapWidth) + 36 * u;
+        float room = Math.Max(1, layout.Strip.Width - legend - laid.TextX);
+        // The name always stands whole: smaller when it has to be. Then as many values as fit beside it.
+        float Fit(string text, float at, float within) => Wide(text, at) is var wide && wide > within ? at * within / wide : at;
+        laid.NameSize = Fit(words.Name, 16 * s, room);
+        laid.LineX = Wide(words.Name, laid.NameSize) + 12 * u;
+        float left = Math.Max(1, room - laid.LineX), at = 13 * s;
+        laid.Line = left < 40 * u ? "" : words.Fitting(left, text => Wide(text, at));
+        laid.LineSize = Fit(laid.Line, at, left);
+        laid.StateSize = Fit(words.State, at, room);
+        return laid;
+    }
+
+    private static void DrawStripKey(RenderDraw d, StripLaid laid, in StripKey key, float right, float y, float u, Color words, float alpha)
+    {
+        if (key.Cap is null) return;
+        float x = right - 14 * u - laid.KeyColumn, cap = x - 6 * u - key.CapWidth, half = laid.CapHeight / 2;
+        d.FillRect(cap, y - half, cap + key.CapWidth, y + half, PanelMotion.Fade(Cream, alpha), 3 * u);
+        d.Text(cap + key.CapWidth / 2, y, key.Cap, PanelMotion.Fade(DarkInk, alpha), laid.KeySize, TextAlign.Center, TextStyle.Plain, middle: true);
+        d.Text(x, y, key.Words, words, laid.KeySize, TextAlign.Left, TextStyle.Shadow, middle: true);
+    }
+
+    // One material fills the tile; a mix shares it, two by two.
+    private static void DrawStripPictures(RenderDraw d, StripLaid laid, float x, float y, float u, float alpha)
+    {
+        int count = laid.Pictures.Length, across = count > 1 ? 2 : 1;
+        float gap = across > 1 ? 2 * u : 0, side = (laid.Tile - gap) / across;
+        for (int i = 0; i < count; i++)
+        {
+            float x0 = x + i % across * (side + gap), y0 = count == 2 ? y + (laid.Tile - side) / 2 : y + i / across * (side + gap);
+            d.FillRect(x0, y0, x0 + side, y0 + side, PanelMotion.Fade(laid.Pictures[i] is null ? laid.Words.Pictures[i].Swatch : Slate, alpha), 3 * u);
+            if (laid.Pictures[i] is { } picture) d.Image(picture, x0 + u, y0 + u, x0 + side - u, y0 + side - u, PanelMotion.Fade(Color.White, alpha));
+            d.Rect(x0, y0, x0 + side, y0 + side, PanelMotion.Fade(Edge, alpha), u, 3 * u);
+        }
+    }
 
     /// <summary>A soft gold band crossing the strip (left to right as <paramref name="t"/> goes 0 → 1), in a few steps.</summary>
     private static void DrawStripSweep(RenderDraw d, ShaperRect b, float u, float t, float alpha)
@@ -214,22 +260,13 @@ public sealed partial class ShaperPanel
         d.Polyline(arc, color, thickness, false);
     }
 
-    // ---- what the player holds (HandState): the panel's share of it, and the strip's two lines from it ----
+    // ---- what the player holds (HandState): the panel's share of it (the strip's words from it: StripWords.cs) ----
 
     private HandState? hand;
     private IShaperTool? featureTool; // the tool in use when it is a feature's (Props, a curve), not the panel's
 
     /// <inheritdoc/>
     public void InHand(HandState now) { lock (gate) { hand = now; featureTool = ReferenceEquals(now.Armed, armedTool) ? null : now.Armed; } }
-
-    /// <summary>The tool strip's two lines. With no tool armed the second is the panel's own: its message while a preview shows,
-    /// the slope of a Wedge in the marked area, or how the area is marked.</summary>
-    internal (string Title, string Settings) StripText()
-    {
-        lock (gate)
-            return (hand?.Title ?? ShaperLocale.Get("badge.select"),
-                hand?.Values ?? (HasPreview ? Message : WedgeAreaReadout() ?? Selections.AreaGuide.Strip(session.Area.Chosen)));
-    }
 
     private (string Name, string Title)? areaTitle; // "Walls · marked area", kept while the tool's name stays
     private (Dictionary<byte, int> Of, string Text)? areaMix;
@@ -297,11 +334,6 @@ public sealed partial class ShaperPanel
             }
         }
     }
-
-    /// <summary><paramref name="text"/>, or its start and "…" when wider than <paramref name="width"/> pixels at
-    /// <paramref name="size"/> pixels.</summary>
-    internal static string FitPixels(RenderDraw d, string text, float size, float width) =>
-        RingWords.Shorten(text, size, width, d, static (draw, t, s) => draw.MeasureText(t, s).Width);
 
     // Typed brushes retain their own draft (including fractional sizes, mixes, masks and fixed level). Edit their live
     // dictionary rather than rebuilding them from a stale ring card. All choices are visual; never a text box.

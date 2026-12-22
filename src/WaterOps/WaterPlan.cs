@@ -1,5 +1,7 @@
 using System.Globalization;
 using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Server;
 
@@ -166,6 +168,44 @@ public static class WaterSpans
             x1 = Math.Max(x1, s.X + s.SizeX); y1 = Math.Max(y1, s.Y + s.SizeY); z1 = Math.Max(z1, s.Z + s.SizeZ);
         }
         return new CellBox(x0, y0, z0, x1 - x0, y1 - y0, z1 - z0);
+    }
+
+    /// <summary>What the checks go by when the spans don't fill their bounds (a round area, a hole), else null. The spans are
+    /// in this class's order: by z, then x, then y.</summary>
+    public static FootprintScope? ScopeOf(IReadOnlyList<CellBox> spans)
+    {
+        var bounds = Bounds(spans);
+        long cells = 0;
+        foreach (var s in spans) cells += s.Count;
+        return cells == SafeCells.Count(bounds) ? null : new FootprintScope(new Area(spans, bounds, cells), 1);
+    }
+
+    /// <summary>The spans as a selection, for the checks only.</summary>
+    private sealed class Area(IReadOnlyList<CellBox> spans, CellBox bounds, long cells) : ISelection
+    {
+        public SelectionShape Shape => SelectionShape.PolygonPrism; // any but a box: ask Contains
+        public CellBox Bounds => bounds;
+        public long CellCount => cells;
+
+        public bool Contains(CellPos cell)
+        {
+            // The last span that starts at or before the cell; no other can hold it.
+            int from = 0, to = spans.Count;
+            while (from < to)
+            {
+                int middle = from + (to - from) / 2;
+                var s = spans[middle];
+                if ((s.Z, s.X, s.Y).CompareTo((cell.Z, cell.X, cell.Y)) <= 0) from = middle + 1;
+                else to = middle;
+            }
+            return from > 0 && spans[from - 1].Contains(cell);
+        }
+
+        public ISelection Expand(ShaperFace face, int cells) => throw Fixed();
+        public ISelection Contract(ShaperFace face, int cells) => throw Fixed();
+        public ISelection Shift(CellPos delta) => throw Fixed();
+        public SelectionWire ToWire() => throw Fixed();
+        private static NotSupportedException Fixed() => new("A water edit's area is only checked, never changed or sent.");
     }
 }
 

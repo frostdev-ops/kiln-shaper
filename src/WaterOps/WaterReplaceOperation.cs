@@ -43,7 +43,6 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
     public override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = !services.Water.Available ? OperationOutcome.Refused(RefusalCode.Unavailable, ShaperKilnVersion.WaterNeedsIn(ctx.Language))
-            : !ctx.World.DirectCells ? OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.replace.cant_combine"))
             : ctx.Selection is { } s && Limits(ctx).WaterMaxHeight is > 0 and var height && s.Bounds.SizeY > height
                 ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.too_tall", s.Bounds.SizeY, height))
                 : null;
@@ -97,7 +96,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             ctx.Cancel.ThrowIfCancellationRequested();
             if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.replace.nothing"));
             if (ColumnLimit(ctx, columns.Count) is { } limit) return limit;
-            string material = Named(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0)) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
+            string material = Named(ctx, ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0)) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
             string label = ShaperLocale.In(ctx.Language, "water.label.replace", matched);
             bool undoOff = ctx.Grant.HistoryEntries <= 0;
             if (ctx.PreviewOnly)
@@ -121,9 +120,9 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
     }
 
     // The panel sends material numbers, several with commas; the reply names each one.
-    private static string? Named(string? from) => from is null ? null : string.Join(", ",
+    private static string? Named(OperationContext ctx, string? from) => from is null ? null : string.Join(", ",
         from.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(w => KernelArgs.TryMaterial(w, out byte m) ? KernelArgs.MaterialName(m) : w));
+            .Select(w => KernelArgs.TryMaterial(w, out byte m) ? ctx.MaterialName(m) : w));
 
     private OperationOutcome? ColumnLimit(OperationContext ctx, int columns) =>
         Limits(ctx).WaterColumnsPerEdit is > 0 and var limit && columns > limit
@@ -205,7 +204,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         }
         ctx.Progress(ShaperJobState.Done, cut.Count, cut.Count, label);
         string lang = ctx.Language;
-        string back = undoOff ? ShaperLocale.In(lang, "water.back.undo_off") : ShaperLocale.In(lang, "water.back.pour");
+        string back = !UndoWorks(ctx) ? ShaperLocale.In(lang, "water.back.undo_off") : ShaperLocale.In(lang, "water.back.pour");
         if (canceled || failure.Length > 0)
         {
             string ground = restored ? ShaperLocale.In(lang, "water.replace.terrain_back") : ShaperLocale.In(lang, "water.replace.terrain_not_back");

@@ -24,8 +24,9 @@ internal sealed class ShaperUiLayout
     public ShaperRect BadgeZone { get; }
     private readonly float width, height;
 
-    /// <summary>The tool strip's height at Text size 100 % and how far its bottom edge sits above the screen's bottom, in units.</summary>
-    public const float StripHeight = 50, StripFromBottom = 180;
+    /// <summary>The tool strip's size at Text size 100 % (it grows with the words) and how far its bottom edge sits above the
+    /// screen's bottom, in units.</summary>
+    public const float StripWidth = 760, StripHeight = 50, StripFromBottom = 180;
     /// <summary>The clear space kept between the ring's outer band and the HUD above and below it, in units.</summary>
     public const float RingClearTop = 24, RingClearBottom = 12;
 
@@ -50,7 +51,8 @@ internal sealed class ShaperUiLayout
         float outer = PaletteGeometry.ToolOuterRadius * Unit;
         Menu = new(CentreX - outer, CentreY - outer, 2 * outer, 2 * outer);
         Ring = new(CentreX - 258 * Unit, CentreY - 258 * Unit, 516 * Unit, 516 * Unit);
-        Strip = new(width / 2 - 380 * HudUnit, height - (StripFromBottom + stripHeight) * HudUnit, 760 * HudUnit, stripHeight * HudUnit);
+        float strip = Math.Min(StripWidth * grow * HudUnit, width - 24 * HudUnit);
+        Strip = new((width - strip) / 2, height - (StripFromBottom + stripHeight) * HudUnit, strip, stripHeight * HudUnit);
         float row = Client.ShaperHintBoard.RowHeight * grow;
         Hint = new(12 * HudUnit, height - (Client.ShaperHintBoard.RowFromBottom + row / 2) * HudUnit, width - 24 * HudUnit, row * HudUnit);
         BadgeZone = new(12 * HudUnit, Client.ShaperModeHud.BadgeTop * HudUnit, width - 24 * HudUnit, (hudTop - Client.ShaperModeHud.BadgeTop) * HudUnit);

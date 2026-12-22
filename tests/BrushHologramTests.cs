@@ -867,7 +867,7 @@ public sealed class BrushHologramTests
 
     private static (RequestPipeline Pipe, FakeWorld World, FakeReplies Replies) Server()
     {
-        var world = new FakeWorld { Solid = c => c.Y < 0, ApplyEdits = true };
+        var world = new FakeWorld { Solid = c => c.Y < 0 };
         for (int x = -4; x <= 4; x++)
         for (int z = -4; z <= 4; z++)
         for (int y = -3; y <= -1; y++)
@@ -936,7 +936,7 @@ public sealed class BrushHologramTests
             Assert.False(hologram.Showing);
             Assert.False(HeldBrush.HologramShowing);
             // Previews only: the world is as it was.
-            Assert.Empty(world.Jobs);
+            world.AssertUntouched();
             Assert.Equal(before, world.Cells.ToDictionary());
         }
         finally

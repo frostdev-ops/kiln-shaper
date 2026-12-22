@@ -219,9 +219,11 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
     }
 
     /// <summary>"smooth, size 6, strength 50%, soft edge" (plus the material, replace's source and the mask when set), in
-    /// <paramref name="language"/> (the player's).</summary>
-    public string Describe(string? language)
+    /// <paramref name="language"/> (the player's). <paramref name="nameOf"/> names a material
+    /// (<see cref="KernelArgs.MaterialName"/> without it).</summary>
+    public string Describe(string? language, Func<byte, string>? nameOf = null)
     {
+        nameOf ??= KernelArgs.MaterialName;
         var parts = new List<string>
         {
             ShaperLocale.In(language, "ops.brush.kind." + Kind), // text-keys: ops.brush.kind.*
@@ -229,8 +231,8 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
             ShaperLocale.In(language, "ops.brush.describe.strength", Strength),
             ShaperLocale.In(language, "ops.brush.describe.edge." + EdgeWord(Falloff)), // text-keys: ops.brush.describe.edge.*
         };
-        if (Pattern is { } pattern) parts.Add(MaterialText(pattern, language));
-        if (Kind == "replace" && From is { } from) parts.Add(ShaperLocale.In(language, "ops.brush.describe.replacing", MaterialText(from, language)));
+        if (Pattern is { } pattern) parts.Add(MaterialText(pattern, language, nameOf));
+        if (Kind == "replace" && From is { } from) parts.Add(ShaperLocale.In(language, "ops.brush.describe.replacing", MaterialText(from, language, nameOf)));
         if (Mask is { } mask) parts.Add(ShaperLocale.In(language, "ops.brush.describe.only", And(mask.Split(','), language)));
         if (Kind == "flatten" && Y is { } y) parts.Add(ShaperLocale.In(language, "ops.brush.describe.levels_to", y));
         return string.Join(", ", parts);
@@ -239,11 +241,11 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
     /// <summary>The hint chip: "Smooth · 6", in the game's language (the client's).</summary>
     public string Status => ShaperLocale.Get("ops.brush.status", ShaperLocale.Get("ops.brush.kind_name." + Kind), Size); // text-keys: ops.brush.kind_name.*
 
-    private static string MaterialText(string pattern, string? language)
+    private static string MaterialText(string pattern, string? language, Func<byte, string> nameOf)
     {
         var names = pattern.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(p => p.Split(':')[0])
-            .Select(p => byte.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte m) ? KernelArgs.MaterialName(m) : p)
+            .Select(p => byte.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte m) ? nameOf(m) : p)
             .Distinct().ToArray();
         return names.Length <= 1 ? names.FirstOrDefault() ?? pattern : ShaperLocale.In(language, "ops.brush.describe.mix", And(names, language));
     }

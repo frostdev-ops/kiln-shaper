@@ -46,6 +46,10 @@ internal interface IGuardSource
 
     /// <summary>The zone that stops <paramref name="player"/> from building or changing ground at a point, or null.</summary>
     ProtectionZone? DeniedAt(EntityId player, WorldPosition at);
+
+    /// <summary>The zone that stops <paramref name="player"/> from placing an object at a point (<paramref name="taking"/>: from
+    /// taking one away), or null: what <c>IPropWorld.MayChange</c> asks.</summary>
+    ProtectionZone? ObjectDeniedAt(EntityId player, WorldPosition at, bool taking) => DeniedAt(player, at);
 }
 
 /// <summary>A player's right to build in a base.</summary>
@@ -94,10 +98,13 @@ internal sealed class KilnGuardSource : IGuardSource
     public IReadOnlyList<PropGeometry> Overlapping(CellBox box)
     {
         if (!Build.Available) throw Off();
-        // The far corner a hair inside the box, so a body that only touches the box's outer face doesn't count.
         var far = Build.CornerOf(box.End);
-        return Build.PropsOverlapping(Build.CornerOf(box.Min), new(far.X - 1e-3, far.Y - 1e-3, far.Z - 1e-3), PropExtent.Collider, PropFilter.All).Matches;
+        return Build.PropsOverlapping(Build.CornerOf(box.Min), new(far.X - Hair, far.Y - Hair, far.Z - Hair), PropExtent.Collider, PropFilter.All).Matches;
     }
+
+    /// <summary>The far corner sits this far inside the box, in metres, so a body that only touches the box's outer face doesn't
+    /// count.</summary>
+    internal const double Hair = 1e-3;
 
     public bool MeasuresBodies => Capabilities.Is("build.prop_collider_bounds");
 
@@ -109,9 +116,7 @@ internal sealed class KilnGuardSource : IGuardSource
     {
         get
         {
-#if KILN_3218
             if (Spawn.Available) return static template => Spawn.Template(template)?.Family ?? "";
-#endif
             return null;
         }
     }
@@ -121,9 +126,14 @@ internal sealed class KilnGuardSource : IGuardSource
     // Without kiln.gameplay nobody can register a zone, so none is in force (KilnBuildWorld.Flags goes by the same rule).
     public IReadOnlyList<ProtectionZone> Zones => Gameplay.Available ? Gameplay.Zones.Select(z => z.Zone).ToArray() : [];
 
-    public ProtectionZone? DeniedAt(EntityId player, WorldPosition at)
+    public ProtectionZone? DeniedAt(EntityId player, WorldPosition at) => DeniedAt(player, at, ZoneCheck.CellEdits);
+
+    public ProtectionZone? ObjectDeniedAt(EntityId player, WorldPosition at, bool taking) =>
+        DeniedAt(player, at, taking ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build);
+
+    private static ProtectionZone? DeniedAt(EntityId player, WorldPosition at, GameplayActions actions)
     {
-        if (!Gameplay.Available || !Gameplay.IsDenied(player, at, ZoneCheck.CellEdits, out uint id)) return null;
+        if (!Gameplay.Available || !Gameplay.IsDenied(player, at, actions, out uint id)) return null;
         return Gameplay.Zones.FirstOrDefault(z => z.Id == id)?.Zone ?? new ProtectionZone(); // a zone Kiln names no owner for
     }
 

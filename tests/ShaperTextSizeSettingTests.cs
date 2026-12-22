@@ -175,8 +175,8 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
         saved = 140;
         var at140 = panel.RingTextNow(1, 0, 4, Counting);
         Assert.True(calls > 0);
-        Assert.Equal(ToolArcContent.NameText * 1.4f, at140.Tile.NameSize, 3);
-        Assert.Equal(RingTextLayout.SectorTitle * 1.4f, at140.Label.Title[0].Size, 3);
+        Assert.Equal(ToolArcContent.NameSizeAt(1.4f), at140.Tile.NameSize, 3);
+        Assert.Equal(RingTextLayout.SectorTitleAt(1.4f), at140.Label.Title[0].Size, 3);
         saved = 0;
         Assert.Equal(ToolArcContent.NameText, panel.RingTextNow(1, 0, 4, Counting).Tile.NameSize, 3);
     }
@@ -195,8 +195,8 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
 
     /// <summary>HadToRegister, 12-21: in 1.6.0's sub-ring "the text gets smaller and smaller" (a long name shrank to fit its
     /// tile). Now a settled tile's name is never drawn below its size: at 100 % (Kiln's, or Shaper's own) every tile's name in
-    /// every band (1.7.0: each section's tools, groups, and each group's Back and tools) is 14 units, in English and Korean,
-    /// and whole; a long name takes two lines or drops its caption instead.</summary>
+    /// every band (1.7.0: each section's tools, groups, and each group's Back and tools) is NameText units, in English and
+    /// Korean, and whole; a long name takes two lines or READY's row instead.</summary>
     [Theory]
     [InlineData("en-us")]
     [InlineData("ko-kr")]

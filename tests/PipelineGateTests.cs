@@ -19,7 +19,7 @@ public sealed class PipelineGateTests
     private const OperationTraits Fill = OperationTraits.Edits | OperationTraits.NeedsSelection | OperationTraits.Destructive;
     private const OperationTraits Copy = OperationTraits.Read | OperationTraits.NeedsSelection;
 
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, OccupancyFromVoxel = true, Extent = Map };
+    private readonly FakeWorld world = new() { OccupancyFromVoxel = true, Extent = Map };
     private readonly FakeGuard guard = new();
     private readonly FakeLocator players = new();
     private readonly FakePermissions perms = new();
@@ -100,7 +100,6 @@ public sealed class PipelineGateTests
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), clock.Elapsed.ToString());
         Assert.Empty(world.Loads);
         Assert.Empty(world.Reads);
-        Assert.Empty(world.DirectReads);
         Assert.Empty(world.ReadIntos);
     }
 
@@ -257,7 +256,7 @@ public sealed class PipelineGateTests
         var waiting = Send(Ada, "bigcopy");
         Assert.True(waiting.IsCompleted); // one that ran would wait for the gate for ever
         var second = await waiting;
-        Assert.Equal((RefusalCode.Busy, "Your last change is still running. Wait for it, or type /sh cancel."), (second.Code, second.Text));
+        Assert.Equal((RefusalCode.Busy, "Still copying. Wait for it, or press Esc."), (second.Code, second.Text));
         Assert.Equal(1, op.Runs);
         // Another player's, an edit and a list are not held up.
         Select(Root, new CellBox(0, 0, 0, 2, 2, 2));

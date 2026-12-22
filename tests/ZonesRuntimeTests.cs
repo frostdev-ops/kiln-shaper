@@ -106,7 +106,7 @@ public sealed class ZonesRuntimeTests
         OperationContext C(bool preview) => new(new(new(3), "Player"), new(1, "zone", null, args, preview ? RequestFlags.Preview : 0), state, grid,
             ShaperGrant.None, null, null, null, CancellationToken.None);
         var op = new ZoneOperation(z); var r = await op.RunAsync(C(true)); Assert.True(r.Ok, r.Text);
-        Assert.Empty(z.Sets); Assert.Empty(z.Removes); Assert.Empty(z.AltarSets); Assert.Empty(grid.Jobs); Assert.Empty(grid.HistoryList);
+        Assert.Empty(z.Sets); Assert.Empty(z.Removes); Assert.Empty(z.AltarSets); grid.AssertUntouched(); Assert.Empty(grid.HistoryList);
         args.Set("preview.token", r.Data!.GetString("preview.token")); args.Set("noBuilding", false);
         r = await op.RunAsync(C(false)); Assert.False(r.Ok); Assert.Empty(z.Sets);
     }

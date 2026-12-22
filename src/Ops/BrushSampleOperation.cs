@@ -82,6 +82,7 @@ public sealed class BrushSampleOperation : ShaperOperation
 
         string displayName = !string.IsNullOrWhiteSpace(info.Name) ? info.Name! : KernelArgs.MaterialName(material);
         ItemId icon = info.Icon;
+        ctx.Named(displayName, icon);
 
         // Survival mode: disallow sampling locked, unplaceable or unknown-unlock materials, while staying strictly
         // read-only (never checking or deducting item stock).
@@ -96,7 +97,7 @@ public sealed class BrushSampleOperation : ShaperOperation
                     ShaperLocale.In(ctx.Language, "errors.materials.unplaceable", displayName, material));
             }
             if (!string.IsNullOrWhiteSpace(itemName) && (fromFallback || string.IsNullOrWhiteSpace(info.Name) || info.Name == material.ToString(CultureInfo.InvariantCulture)))
-                displayName = itemName;
+                displayName = ctx.Named(itemName, placingItem);
             if (icon.IsNone) icon = placingItem;
 
             var unlocks = bank.CheckUnlocks(ctx.Caller.Player, [material]);
@@ -281,21 +282,15 @@ public sealed class BrushSampleOperation : ShaperOperation
 
     private readonly record struct CellRead(Voxel Voxel, bool Unloaded);
 
-    // Strictly read-only and non-loading on DirectCells: never calls LoadAsync so sampling never triggers chunk loads or stalls.
+    // Strictly read-only and non-loading: never calls LoadAsync so sampling never triggers chunk loads or stalls.
     private static async Task<CellRead> TryReadCellAsync(OperationContext ctx, CellPos cell)
     {
         ctx.Cancel.ThrowIfCancellationRequested();
         var box = new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1);
         try
         {
-            if (ctx.World.DirectCells)
-            {
-                var buffer = new Voxel[1];
-                return ctx.World.ReadInto(box, buffer) ? new(buffer[0], false) : new(default, true);
-            }
-            var cells = await ctx.World.ReadAsync(box);
-            ctx.Cancel.ThrowIfCancellationRequested();
-            return cells.Length == 1 ? new(cells[0], false) : new(default, true);
+            var buffer = new Voxel[1];
+            return ctx.World.ReadInto(box, buffer) ? new(buffer[0], false) : new(default, true);
         }
         catch (Exception e) when (e is BuildException or KilnUnavailableException or TimeoutException)
         {

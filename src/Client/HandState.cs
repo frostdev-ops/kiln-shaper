@@ -120,6 +120,9 @@ public readonly record struct HandTool(HandKind Kind, string Id, string Name)
     /// <summary>The keys that always work for it; the reader adds those of the moment.</summary>
     public HandKeys Keys { get; init; }
     public double? Size { get; init; }
+    /// <summary>How big the copy or the Blueprint is as it is turned now: width, height and depth, as a box at 0,0,0. Null: a tool without
+    /// one, or not known (nothing copied, a server that doesn't say).</summary>
+    public CellBox? Extent { get; init; }
     public int? Height { get; init; }
     /// <summary>0 to 1.</summary>
     public double? Strength { get; init; }

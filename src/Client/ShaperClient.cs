@@ -144,7 +144,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>Runs work on the client main thread (tests run it at once).</summary>
     internal Action<Action> Post { get; init; } = a => GameClient.Post(a);
     /// <summary>Warnings the player must see ("couldn't take the mouse"); tests record them.</summary>
-    internal Action<string> Alert { get; init; } = t => Hud.Toast(t, ToastKind.Warning, ShaperUiMotion.ReadSeconds(t));
+    internal Action<string> Alert { get; init; } = ShaperToasts.Refuse;
     /// <summary>Milliseconds, for the retries and the waiting toast (tests drive it).</summary>
     internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
     /// <summary>The game's language as the player reads it (Kiln's <c>Game.Language</c>; tests set it).</summary>
@@ -400,7 +400,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         panel = MakePanel();
         if (panel is Panel.ShaperPanel shaperPanel)
         {
-            shaperPanel.Say = Info;
+            shaperPanel.Say = Toast;
             // side-panel: the panel's Undo/Redo and eyedropper buttons run the same paths as Ctrl+Z, Ctrl+Y and the middle button.
             shaperPanel.SideHooks = new(
                 Undo: () => Post(() => { if (modeOn && !modeSuspended) Hotkey(ShaperHotkeys.Map(ShaperInput.Z, KeyMods.Ctrl)); }),
@@ -433,7 +433,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             () => settings.Value.ShowHud, m => context.Log.Debug(m), Hints, inputs,
             tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast, a => Post(a), () => Clock(), () => OverlayOpen()));
         brush = new Tools.BrushController(() => held.BrushHeld, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
-            Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Info, SaveBrush, m => context.Log.Debug(m),
+            Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Toast, SaveBrush, m => context.Log.Debug(m),
             inputs, Hints, a => Post(a), () => Clock(),
             sampleKey: () => Shortcuts.Current["sample"],
             onSampleKey: (down, repeat) => { if (down) terrainSample.KeyDown(forHeldBrush: true, repeat); else terrainSample.KeyUp(); },
@@ -628,12 +628,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         var held = ReadHand(tool, marks);
         if (!ReferenceEquals(held, hand))
         {
-            badgeTool = ShaperModeText.Badge(held.Tool.Summary);
+            badgeTool = ShaperModeText.Badge(held.Kind == HandKind.Nothing ? null : held.Name);
             hand = held;
             TellPanel(held);
         }
-        Hints.Show(ModeHintOwner, ShaperHud.ModeRow(held, selection, Temporary, Connected, grant.CanUse, next,
-            panel?.PickerOpen == true, panel?.PickerHeld == true, confirm, marks));
+        Hints.Show(ModeHintOwner, ShaperHud.ModeRow(held, selection, Connected, next, panel?.PickerOpen == true, panel?.PickerHeld == true,
+            panel?.IsOpen == true, marks));
     }
 
     // Apart from the tick: its lambda costs an object, and only a change needs it.
@@ -816,11 +816,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnProgress(ShaperProgress p) => Progress?.Invoke(p);
 
+    /// <summary>What this player's game calls an item, for the answers' sentences (<see cref="AnswerNames"/>).</summary>
+    internal Func<ItemId, string?> ItemName { get; init; } = Panel.ShaperPanel.GameItemName;
+
     public void OnResult(ShaperResult r)
     {
         // First: what follows may build the paste's preview again, at the copy's new size.
         if (r.Data.Has(ShaperProtocol.CopySizeKey))
             copy = r.Data.GetCell(ShaperProtocol.CopySizeKey) is { X: > 0, Y: > 0, Z: > 0 } cells ? new(new(0, 0, 0, cells.X, cells.Y, cells.Z)) : null;
+        r = AnswerNames.Local(r, ItemName);
         if (terrainSample.HandleResult(r))
         {
             Result?.Invoke(r);
@@ -848,6 +852,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnRefusal(ShaperRefusal r)
     {
+        r = AnswerNames.Local(r, ItemName);
         if (terrainSample.HandleRefusal(r))
         {
             Refusal?.Invoke(r);
@@ -867,7 +872,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             Volatile.Write(ref reasonAt, now);
         }
         else if (r.Op != "brush" && preview) Volatile.Write(ref aimedRefusedAt, now);
-        if (modeRequests.Remove(r.Id) || (wasStaged && !staged.HasPreview)) Toast(r.Text);
+        if (modeRequests.Remove(r.Id) || (wasStaged && !staged.HasPreview)) Toast(ShaperToasts.Words(r));
         // A brush whose view ray met nothing in reach: once per stroke, not once per repeat.
         else if (!preview && r.Op == "brush" && r.Code == RefusalCode.Nothing && groundHint.Show(r.Text, Environment.TickCount64)) Info(r.Text);
         Refusal?.Invoke(r);
@@ -1583,8 +1588,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             }
         }
         var toast = ShaperToasts.Slot.At(Environment.TickCount64);
-        if (toast is { } t) ShaperModeHud.DrawToast(e.PlayHud, e.Width, u, t.Text, t.Alpha);
-        if ((modeOn || brushActive) && terrainSample.Slot.At(Clock()) is { } sampled)
+        if (toast is { } t) ShaperModeHud.DrawToast(e.PlayHud, e.Width, u, t.Text, t.Alpha, t.Refusal);
+        // In Shaper mode the strip shows the material and the toast says how to go back.
+        if (!modeOn && brushActive && terrainSample.Slot.At(Clock()) is { } sampled)
         {
             UiImage? swatchIcon = !sampled.Notice.Icon.IsNone && Ui.Available ? Ui.ItemImage(sampled.Notice.Icon) : null;
             TerrainSampleHud.DrawSampleBanner(e.PlayHud, e.Width, u, sampled.Notice, sampled.Alpha, swatchIcon, toastShowing: toast is not null);
@@ -1634,10 +1640,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (!string.IsNullOrWhiteSpace(text)) Alert(text);
     }
 
-    private static void Info(string text)
-    {
-        if (!string.IsNullOrWhiteSpace(text)) Hud.Toast(text, ToastKind.Info, ShaperUiMotion.ReadSeconds(text));
-    }
+    private void Info(string text) => Say(text);
 
     private void Safe(Action a)
     {

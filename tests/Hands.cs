@@ -22,13 +22,15 @@ internal static class Hands
     }
 
     /// <summary>The hint row for these parts.</summary>
-    public static ShaperHintRow Row(ShaperSelectionState selection, bool temporary, bool connected, bool canUse,
-        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false,
-        ShortcutMap? keys = null, AreaForm area = AreaForm.Box)
-    {
-        var aim = airMetres is null ? null : new ShaperTarget(default, true, null, ShaperTargetKind.Air);
-        var hand = new HandReader(new PanelSessionTests.Session()).Read(tool, null, default, aim, airMetres ?? 0, selection.Selection is not null, null, area,
-            keys ?? ShortcutMap.Default);
-        return ShaperHud.ModeRow(hand, selection, temporary, connected, canUse, esc, picking, pickerHeld, confirm, area);
-    }
+    public static ShaperHintRow Row(ShaperSelectionState selection, bool connected, double? airMetres, IShaperTool? tool, EscapeStep esc,
+        bool picking = false, bool pickerHeld = false, bool cardOpen = false, ShortcutMap? keys = null, AreaForm area = AreaForm.Box,
+        HandTool? areaTool = null, HandPreview preview = default, ShaperFace? side = null, ShaperTarget? aim = null) =>
+        ShaperHud.ModeRow(Read(selection, airMetres, tool, keys, area, areaTool, preview, side, aim), selection, connected, esc, picking, pickerHeld, cardOpen, area);
+
+    /// <summary>What is in the hand for these parts.</summary>
+    public static HandState Read(ShaperSelectionState selection, double? airMetres, IShaperTool? tool, ShortcutMap? keys = null, AreaForm area = AreaForm.Box,
+        HandTool? areaTool = null, HandPreview preview = default, ShaperFace? side = null, ShaperTarget? aim = null) =>
+        new HandReader(new PanelSessionTests.Session()).Read(tool, areaTool, preview,
+            aim ?? (airMetres is null ? null : new ShaperTarget(default, true, null, ShaperTargetKind.Air)), airMetres ?? 0,
+            selection.Selection is not null, side, area, keys ?? ShortcutMap.Default);
 }

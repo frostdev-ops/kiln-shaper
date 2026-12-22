@@ -180,7 +180,7 @@ public sealed class OperationTests
         Assert.Equal(RefusalCode.Nothing, redo.Code);
         Assert.Empty(world.Undos);
         Assert.Empty(world.Redos);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]

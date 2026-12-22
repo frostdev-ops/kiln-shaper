@@ -228,6 +228,36 @@ public sealed class PropsOperationsTests
     }
 
     [Theory]
+    [InlineData("prop-place", 1, 0)]
+    [InlineData("prop-move", 1, 1)]
+    [InlineData("prop-rotate", 1, 1)]
+    [InlineData("prop-duplicate", 1, 0)]
+    [InlineData("prop-delete", 0, 1)]
+    public async Task An_admin_who_includes_protected_objects_changes_the_objects_of_a_zone_too(string id, int placed, int removed)
+    {
+        var f = new PropsFixture();
+        if (id != "prop-place") f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3));
+        f.Props.DenyChanges = true;
+        PropEditOperation op = id switch {
+            "prop-place" => new PlacePropOperation(f.Props), "prop-move" => new MovePropsOperation(f.Props),
+            "prop-rotate" => new RotatePropsOperation(f.Props), "prop-duplicate" => new DuplicatePropsOperation(f.Props),
+            _ => new DeletePropsOperation(f.Props) };
+        var args = PropsFixture.Position(1, 2, 3).Set("template", "Prop_Chair").Set("dx", 1).Set("yaw", 15);
+        var area = id == "prop-place" ? null : new CuboidSelection(new(0, 0, 0, 8, 8, 8));
+
+        op.Footprint(f.Context(id, args, selection: area), out var without);
+        Assert.Contains("zone", without!.Text);
+
+        var ctx = f.Context(id, args, RequestFlags.IncludeProtected, area);
+        op.Footprint(ctx, out var refusal);
+        Assert.Null(refusal);
+        var result = await op.RunAsync(ctx);
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal((placed, removed), (f.Props.Placements.Count, f.Props.Removed.Count));
+        Assert.Equal(1, f.World.Groups);
+    }
+
+    [Theory]
     [InlineData("prop-move")]
     [InlineData("prop-rotate")]
     [InlineData("prop-duplicate")]
@@ -350,8 +380,8 @@ internal sealed class PropsFixture
     {
         var player = new EntityId(7);
         return new OperationContext(new(player, "Builder"), new(1, op, null, args, flags), new(player), World,
-            ShaperGrant.None with { CanUse = true, Props = true, MaxCells = 4L << 20 }, selection, null, null, default)
-        { Edit = new("player:7", player, false, true, false, op) };
+            ShaperGrant.None with { CanUse = true, Props = true, MaxCells = 4L << 20, HistoryEntries = 64 }, selection, null, null, default)
+        { Edit = new("player:7", player, false, true, (flags & RequestFlags.IncludeProtected) != 0, op) };
     }
     public static ShaperArgs Position(double x, double y, double z) => new ShaperArgs().Set("x", x).Set("y", y).Set("z", z);
     public static PlacedProp Chair(EntityId id, WorldPosition p) => new(id, PropsCatalogueTests.ChairId, "Prop_Chair", p, Quaternion.Identity, Vector3.One, 0, TemplateKind.Prop, PropFlags.Placed);
@@ -384,7 +414,10 @@ internal sealed class PropsBackendFake : IPropWorld
     public readonly List<float?> Scales = [];
     public PropIdentityState IdentityState(EntityId entity) => (PropIdentityState)IdentityStates.GetValueOrDefault(entity);
     public BuildOptions? LastOptions;
-    public bool RefusePlace, DenyChanges;
+    public bool RefusePlace;
+    /// <summary>A protected zone covers everything: like <see cref="KilnPropWorld"/>, a write that respects zones is refused.</summary>
+    public bool DenyChanges;
+    private bool Denies(BuildOptions o) => DenyChanges && o.Flags.HasFlag(BuildFlags.RespectZones);
     /// <summary>SEC-4: each move the edit reported (the object before, its new copy).</summary>
     public readonly List<(PlacedProp Before, PlacedProp Copy)> Moves = [];
     public void Moved(PlacedProp before, PlacedProp copy) => Moves.Add((before, copy));
@@ -396,7 +429,9 @@ internal sealed class PropsBackendFake : IPropWorld
     /// <summary>World loot chests nobody opened yet.</summary>
     public readonly HashSet<EntityId> Unopened = [];
     public bool LootWaiting(PlacedProp prop) => Unopened.Contains(prop.Entity);
-    public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => DenyChanges ? PropActionResult.Refused("A zone doesn't allow changing props here.") : PropActionResult.Done();
+    /// <summary>Where a protected zone is, for one that doesn't cover everything.</summary>
+    public Func<WorldPosition, bool>? ZoneAt;
+    public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => DenyChanges || ZoneAt?.Invoke(position) == true ? PropActionResult.Refused("A zone doesn't allow changing props here.") : PropActionResult.Done();
     private uint next = 100;
     public PlacedProp? Get(EntityId e) => Live.GetValueOrDefault(e);
     /// <summary>PERF-5: the boxes the objects were asked for in.</summary>
@@ -413,7 +448,7 @@ internal sealed class PropsBackendFake : IPropWorld
     {
         LastOptions = o;
         if (ThrowPlacing) throw new KilnUnavailableException("kiln.build", "gone");
-        if (RefusePlace) return EntityId.None;
+        if (RefusePlace || Denies(o)) return EntityId.None;
         Changing?.Invoke();
         Placements.Add((p, item, q));
         Scales.Add(scale);
@@ -428,7 +463,7 @@ internal sealed class PropsBackendFake : IPropWorld
     {
         LastOptions = o;
         if (!ThrowRemoving.IsNone && e == ThrowRemoving) throw new KilnUnavailableException("kiln.build", "gone");
-        if (RefuseRemove.Contains(e)) return false;
+        if (RefuseRemove.Contains(e) || Denies(o)) return false;
         Changing?.Invoke();
         Removed.Add(e);
         return Live.Remove(e);
@@ -471,7 +506,6 @@ internal sealed class PropsWorldFake : IShaperWorld
     public WorldPosition CornerOf(CellPos c) => new(c.X * .5, c.Y * .5, c.Z * .5);
     public IShaperEditGroup BeginGroup(EditSettings e) { Groups++; return new Group(e); }
     public BuildOptions OptionsFor(EditSettings e) => new() { Actor = e.Actor };
-    public IShaperJob StartJob(CellBox b, Func<CellPos, Voxel, Voxel> edit, EditSettings s) => throw new NotSupportedException();
     public Task<HistoryStep?> Undo(string owner) => Task.FromResult<HistoryStep?>(null);
     public Task<HistoryStep?> Redo(string owner) => Task.FromResult<HistoryStep?>(null);
     public IReadOnlyList<HistoryEntry> History(string owner) => [];
@@ -481,7 +515,7 @@ internal sealed class PropsWorldFake : IShaperWorld
     public long Release(CellBox box) => 0;
     private sealed class Group(EditSettings e) : IShaperEditGroup
     {
-        public BuildOptions Options => new() { Actor = e.Actor };
+        public BuildOptions Options => new() { Actor = e.Actor, Flags = KilnBuildWorld.Flags(e) };
         public PasteOptions PasteOptions(PasteOptions? from = null) => new();
         public long Commit() => 42;
         public void Dispose() { }

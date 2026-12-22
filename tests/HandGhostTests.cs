@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using Kiln;
 using Kiln.TestKit;
 using KilnShaper.Client;
@@ -212,5 +213,45 @@ public sealed class HandGhostTests
         Assert.Equal((false, true), (Now().Building, Now().OnPreview));
         r.Client.SetTarget(new(new(60, 6, 20), false, null));
         Assert.Equal((false, false, true), (Now().Building, Now().OnPreview, Now().Down is not null));
+    });
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void The_strip_says_how_big_the_copy_or_the_Blueprint_in_hand_is_as_it_is_turned_now(bool blueprint) => ModeToolPickingTests.Run(r =>
+    {
+        void Hear(string size) => r.Client.OnResult(new(900, "rotate", true, 0, 0, "", new ShaperArgs().Set(ShaperProtocol.CopySizeKey, size)));
+        string Line() { r.Tick(); return r.Panel.StripNow().Line; }
+        if (blueprint) typeof(ShaperPanel).GetMethod("ArmPlace", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(r.Panel, ["Cottage"]);
+        else Assert.True(r.Panel.Choose("copy", "copy.paste"));
+        r.Panel.Close();
+        Assert.Equal("", Line()); // a server that doesn't say
+        Hear("8,5,6");
+        Assert.Equal("8 × 5 × 6 cells", Line());
+        Assert.Equal(new CellBox(0, 0, 0, 8, 5, 6), r.Client.Hand!.Tool.Extent);
+        Hear("6,5,8");
+        Assert.Equal("6 × 5 × 8 cells", Line());
+        var kept = r.Client.Hand;
+        r.Tick(); r.Tick();
+        Assert.Same(kept, r.Client.Hand);
+        Hear("none");
+        Assert.Equal("", Line());
+        Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
+        Hear("8,5,6");
+        r.Tick();
+        Assert.Null(r.Client.Hand!.Tool.Extent); // a ball has its own size
+    });
+
+    [Fact]
+    public void The_strip_and_the_row_say_a_Thick_line_s_thickness_and_its_two_clicks() => ModeToolPickingTests.Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Assert.True(r.Panel.Choose("shapes", "shapes.line"));
+        r.Panel.Close();
+        r.Tick();
+        Assert.StartsWith("thickness ", r.Panel.StripNow().Line);
+        Assert.DoesNotContain("across", r.Panel.StripNow().Line);
+        Assert.Equal(("Start here", true), (r.Hints.Top!.Hints[0].Label, r.Hints.Top.Hints[0].Main));
+        r.Click();
+        r.Tick();
+        Assert.Equal(["End here", "Start again", "Thickness"], r.Hints.Top!.Hints.Take(3).Select(h => h.Label));
     });
 }

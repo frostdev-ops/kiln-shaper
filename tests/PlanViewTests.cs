@@ -321,7 +321,7 @@ public sealed partial class PlanViewTests
 
     private sealed class PlanTestRig : IDisposable
     {
-        public FakeWorld World { get; } = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+        public FakeWorld World { get; } = new() { PatchCells = true, OccupancyFromVoxel = true };
         public FakeGuard Guard { get; } = new();
         public FakeLocator Locator { get; } = new();
         public FakePermissions Permissions { get; } = new();
@@ -994,6 +994,30 @@ public sealed partial class PlanViewTests
         Assert.Empty(rig.World.Loads);
     }
 
+    // The pointer names what an edit there would be refused for: zones too, and nothing farther away than the refusal names.
+    [Fact]
+    public void The_pointer_knows_zones_and_names_nothing_far_away()
+    {
+        using var rig = new PlanTestRig(admin: false);
+        rig.ServerSettings.Builder.BrushReachMetres = rig.ServerSettings.Limited.BrushReachMetres = 0;
+        rig.FillFloor(-20, 420, -20, 20, y: 0, mat: Dirt);
+        rig.Guard.Zones.Add(("The zone \"Spawn\"", new CellBox(8, 0, 0, 1, 1, 1)));
+        rig.Guard.Zones.Add(("The zone \"Vault\"", new CellBox(400, 0, 0, 1, 1, 1)));
+        Assert.True(rig.Feature.Enter());
+
+        string? At(int x, ulong frame)
+        {
+            var top = new WorldPosition(x * 0.5 + 0.25, 0.5, 0.25);
+            rig.Camera.SetVisualFromPose(CameraPose.LookAt(new WorldPosition(top.X, 22, -10), top, Vector3.UnitY), 60f, 16f / 9f, 0.1f, 500f, frame: frame, sessionGen: 1);
+            rig.StepPick(rig.Camera.Visual.Snapshot!.Project(top, Vector2.Zero, new Vector2(1920, 1080)).Pixel!.Value, snapToFace: false);
+            Assert.Equal(PlanBlockReason.Protected, rig.Feature.CurrentPlanTarget.Block);
+            return rig.Feature.CurrentPlanTarget.Reason;
+        }
+
+        Assert.Contains("Spawn", At(8, 60));
+        Assert.Equal("Something protected is in that area.", At(400, 61));
+    }
+
     // ---- 10. Server authority & rejected edits (reach, protection, own-bases-only) ----
 
     [Fact]
@@ -1510,10 +1534,8 @@ public sealed partial class PlanViewTests
         public CellPos CellOf(WorldPosition p) => site.CellOf(p);
         public WorldPosition CornerOf(CellPos c) => site.CornerOf(c);
         public ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to) => site.Inner.CastRay(from, to);
-        public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) => site.StartJob(box, edit, settings);
         public IShaperEditGroup BeginGroup(EditSettings settings) => site.BeginGroup(settings);
         public BuildOptions OptionsFor(EditSettings settings) => site.OptionsFor(settings);
-        public Task<Voxel[]> ReadAsync(CellBox box) => site.ReadAsync(box);
         public Task<bool> LoadAsync(CellBox box) => site.LoadAsync(box);
         public Voxel[] Read(CellBox box) => site.Read(box);
         public CellWrite WriteIfUnchanged(CellBox box, ReadOnlySpan<Voxel> cells, ReadOnlySpan<Voxel> expected, BuildOptions options, ReadOnlySpan<bool> mask) =>

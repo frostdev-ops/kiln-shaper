@@ -211,20 +211,21 @@ public sealed partial class ShaperPanel : IPreviewHost
         public string Summary => Said().Summary;
         public string ClickHint => ShaperLocale.Get("panel.strip.click_hint", ShaperLocale.Key("confirm"));
         public HandTool? InHand => Said();
-        // What the tool says of itself (the Wedge with its slope readout), made when the draft, the lift, the player's keys or the
-        // language change (never per tick). One reference, so no thread sees one draft with another's words.
-        private sealed record Line(PanelDraft Of, int Lift, ShortcutMap Keys, string Language, HandTool Is);
+        // What the tool says of itself (the Wedge with its slope readout), made when the draft, the lift, the player's copy, their keys or
+        // the language change (never per tick). One reference, so no thread sees one draft with another's words.
+        private sealed record Line(PanelDraft Of, int Lift, CellBox? Copy, ShortcutMap Keys, string Language, HandTool Is);
         private Line? line;
         private HandTool Said()
         {
             var now = draft;
             int lift = offsetY;
+            var copy = now.Operation == "paste" ? panel.session.Copy : null;
             var keys = ShaperShortcuts.Display;
             string language = HandWords.Language;
-            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && ReferenceEquals(kept.Keys, keys) && kept.Language == language)
+            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && kept.Copy == copy && ReferenceEquals(kept.Keys, keys) && kept.Language == language)
                 return kept.Is;
-            var made = Describe(now) with { Click = ClickHint, Lift = lift };
-            Volatile.Write(ref line, new(now, lift, keys, language, made));
+            var made = Describe(now) with { Click = ClickHint, Lift = lift, Extent = copy };
+            Volatile.Write(ref line, new(now, lift, copy, keys, language, made));
             return made;
         }
         private HandTool Describe(PanelDraft shown)
@@ -346,7 +347,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 string language = HandWords.Language;
                 if (lineHints is not { } kept || kept.Language != language)
                 {
-                    var thickness = ShaperHint.Wheel(ShaperLocale.Get("hints.line.thickness"), "Shift");
+                    var thickness = ShaperHint.Wheel(ShaperLocale.Get("hints.line.thickness"), "Shift") with { Spare = ShaperHud.SpareSize };
                     lineHints = kept = (language, [ShaperHint.Left(ShaperLocale.Get("hints.line.start")), thickness],
                         [ShaperHint.Left(ShaperLocale.Get("hints.line.end")), ShaperHint.Right(ShaperLocale.Get("hints.line.start_again")), thickness]);
                 }

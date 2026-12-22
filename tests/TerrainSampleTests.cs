@@ -81,7 +81,6 @@ public sealed class TerrainSampleTests
         public WorldPosition Origin => inner.Origin;
         public CellPos CellOf(WorldPosition p) => inner.CellOf(p);
         public WorldPosition CornerOf(CellPos c) => inner.CornerOf(c);
-        public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) => inner.StartJob(box, edit, settings);
         public IShaperEditGroup BeginGroup(EditSettings settings) => inner.BeginGroup(settings);
         public BuildOptions OptionsFor(EditSettings settings) => inner.OptionsFor(settings);
         public Task<HistoryStep?> Undo(string owner) => inner.Undo(owner);
@@ -92,10 +91,8 @@ public sealed class TerrainSampleTests
         public void ConfigureHistory(string owner, int entries, long cells) => inner.ConfigureHistory(owner, entries, cells);
         public void ForgetHistory(string owner) => inner.ForgetHistory(owner);
         public long Release(CellBox box) => inner.Release(box);
-        public Task<Voxel[]> ReadAsync(CellBox box) => inner.ReadAsync(box);
         public bool? BlockOccupied(CellPos cell) => inner.BlockOccupied(cell);
         public bool OccupancyFromVoxel => inner.OccupancyFromVoxel;
-        public bool DirectCells => inner.DirectCells;
         public Task<bool> LoadAsync(CellBox box) => inner.LoadAsync(box);
         public Voxel[] Read(CellBox box) => inner.Read(box);
         public CellWrite WriteIfUnchanged(CellBox box, ReadOnlySpan<Voxel> cells, ReadOnlySpan<Voxel> expected, BuildOptions options, ReadOnlySpan<bool> mask) =>
@@ -113,7 +110,7 @@ public sealed class TerrainSampleTests
 
     private sealed class ServerRig
     {
-        public FakeWorld World { get; } = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+        public FakeWorld World { get; } = new() { PatchCells = true, OccupancyFromVoxel = true };
         public RayOverrideWorld WrappedWorld { get; }
         public ShaperServerSettings Settings { get; } = new();
         public FakeGuard Guard { get; } = new();
@@ -1164,15 +1161,6 @@ public sealed class TerrainSampleTests
         Assert.True((await rig.Run("brush", RequestFlags.Temporary, "kind=paint", "at=7,0,0", "size=0", "material=12", "stroke=77")).Ok);
         Assert.True((await rig.Run("brush", RequestFlags.None, "stroke.end=1", "stroke=77")).Ok);
         Assert.Equal(4, rig.World.History(owner).Count);
-
-        // Exception 3: worlds without Kiln transactions (!DirectCells) fall back to one sliced StartJob per dab.
-        var nonDirect = new ServerRig();
-        nonDirect.World.DirectCells = false;
-        nonDirect.World.Cells[new(1, 0, 0)] = Voxel.Of(5, 255);
-        nonDirect.World.Cells[new(3, 0, 0)] = Voxel.Of(5, 255);
-        Assert.True((await nonDirect.Run("brush", RequestFlags.None, "kind=paint", "at=1,0,0", "size=0", "material=12", "stroke=88")).Ok);
-        Assert.True((await nonDirect.Run("brush", RequestFlags.None, "kind=paint", "at=3,0,0", "size=0", "material=12", "stroke=88")).Ok);
-        Assert.Equal(2, nonDirect.World.Jobs.Count);
     }
 
     // ---- 11. Localized UI, swatch colors, banner layout & Korean placeholder parity ----
@@ -2030,8 +2018,8 @@ public sealed class TerrainSampleTests
         Assert.Equal("Now on Paint with Limestone.", first.Notice!.FeedbackText);
         Assert.Equal("paint", controller.Preset.Kind);
 
-        // Already Paint: only the material changed.
-        Assert.Equal("Sampled Limestone for Paint.", controller.ApplySampledMaterial(limestone).Notice!.FeedbackText);
+        // Already Paint: the same words, and they name the tool.
+        Assert.Equal("Now on Paint with Limestone.", controller.ApplySampledMaterial(limestone).Notice!.FeedbackText);
     }
 
     [Fact]

@@ -84,7 +84,7 @@ public sealed class AimedShapeTests
     /// <summary>The cells the real server operation builds for <paramref name="requests"/>, one after the other.</summary>
     private static async Task<List<CellPos>> Build(params ShaperRequest[] requests)
     {
-        var world = new FakeWorld { ApplyEdits = true };
+        var world = new FakeWorld();
         var perms = new FakePermissions();
         var settings = new ShaperServerSettings();
         var registry = new OperationRegistry();

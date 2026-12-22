@@ -156,7 +156,7 @@ public sealed class WaterTests
         Assert.Equal(24, r.CellsChanged);
         Assert.Contains("about 24 cells of water in 12 columns", r.Text);
         Assert.Contains("//undo", r.Text);
-        Assert.Empty(world.Jobs); // never a voxel job
+        world.AssertUntouched(); // never a voxel job
     }
 
     [Fact]
@@ -512,7 +512,7 @@ public sealed class WaterTests
         Assert.Equal(
             [new CellBox(2, -3, 0, 1, 3, 1), new CellBox(3, -3, 0, 1, 3, 1), new CellBox(2, -3, 1, 1, 3, 1), new CellBox(3, -3, 1, 1, 3, 1)],
             water.Calls.Select(c => c.Box));
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]
@@ -586,6 +586,20 @@ public sealed class WaterTests
         Assert.Contains("/sh drain 3 -k confirm", (await Run(Root, "drain", "3")).Text);
         settings.HistoryEntries = 64;
         Assert.True((await Run(Root, "drain")).Ok); // undo on: no confirm
+    }
+
+    // Undo and redo are refused while materials have to be paid for, so the reply doesn't offer them.
+    [Fact]
+    public async Task Water_offers_no_undo_while_materials_are_paid_for()
+    {
+        settings.RequireMaterials = true;
+        settings.AdminsBuildFree = false;
+        await Select(Root, "0,0,0", "1,0,1");
+        var done = await Run(Root, "set", "water");
+        Assert.True(done.Ok, done.Text);
+        Assert.Contains("Undo is off", done.Text);
+        Assert.DoesNotContain("//undo", done.Text);
+        Assert.Equal(RefusalCode.InsufficientMaterials, (await Run(Root, "undo")).Code);
     }
 
     [Fact]
@@ -871,7 +885,6 @@ public sealed class WaterTests
     [Fact]
     public async Task A_cheap_solid_slab_read_skips_the_pour_but_keeps_the_full_area_count()
     {
-        world.DirectCells = true;
         for (int x = 0; x < 4; x++)
         for (int z = 0; z < 3; z++)
         for (int y = 0; y < 8; y++) world.Cells[new(x, y, z)] = Voxel.Of(5, 255);

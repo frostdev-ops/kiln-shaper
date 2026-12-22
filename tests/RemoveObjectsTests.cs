@@ -18,7 +18,6 @@ public sealed class RemoveObjectsTests
 
     public RemoveObjectsTests()
     {
-        f.World.DirectCells = true; // the fakes from audit-upkeep on are always so: this line goes with them
         f.Services.Registry.Register(new DeletePropsOperation(props));
     }
 

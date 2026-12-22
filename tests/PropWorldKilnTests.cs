@@ -25,7 +25,10 @@ public sealed class PropWorldKilnTests
         kiln.Live[Chair] = PropsFixture.Chair(Chair, new(1, 2, 3));
     }
 
-    private static BuildOptions Options(bool journal = true) => new() { Actor = Player, Flags = BuildFlags.InBases, Journal = journal, Label = "Move props" };
+    private static BuildOptions Options(bool journal = true, bool zones = true) => new()
+    {
+        Actor = Player, Flags = BuildFlags.InBases | (zones ? BuildFlags.RespectZones : BuildFlags.None), Journal = journal, Label = "Move props",
+    };
 
     [Fact]
     public void Every_write_keeps_the_zones_rules_the_player_and_the_undo_step()
@@ -54,6 +57,17 @@ public sealed class PropWorldKilnTests
         Assert.Equal(PropRemoval.Failed, world.TryRemove(Chair, Options(), keepFilled: false));
         Assert.False(world.Remove(Chair, Options()));
         Assert.Empty(kiln.Writes);
+    }
+
+    [Fact]
+    public void An_edit_that_leaves_the_zones_out_changes_objects_in_a_protected_area()
+    {
+        kiln.Denied = GameplayActions.Build | GameplayActions.Break;
+        Assert.False(world.Place(PropsCatalogueTests.Chair, new(1, 2, 3), Quaternion.Identity, 0, Options(zones: false)).IsNone);
+        Assert.Equal(PropRemoval.Removed, world.TryRemove(Chair, Options(zones: false), keepFilled: true));
+        Assert.Equal(2, kiln.Writes.Count);
+        Assert.All(kiln.Writes, o => Assert.Equal((BuildFlags.InBases, Player, true), (o.Flags, o.Actor, o.Journal)));
+        Assert.True(kiln.Writes[1].KeepFilledContainers); // full containers stay all the same
     }
 
     [Fact]
