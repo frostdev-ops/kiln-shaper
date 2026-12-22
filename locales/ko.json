@@ -1,7 +1,7 @@
 // Kiln Shaper in Korean: machine-drafted from en.json, review welcome. Keys and placeholders follow en.json.
 {
   "aim": {
-    "brush_size": "크기 {0} · 세기 {1}%",
+    "brush_size": "지름 {0}칸 · 세기 {1}%",
     "sphere_radius": "반지름 {0:0.#}m"
   },
   "badge": {
@@ -26,6 +26,7 @@
       "thickness": "두께"
     },
     "or": "또는",
+    "middle_button": "가운데 버튼",
     "preview_here": "여기에 미리보기",
     "move_preview": "미리보기 옮기기",
     "pick_up": "다시 들기",
@@ -629,7 +630,7 @@
         "no_ground": "땅이 없습니다. 땅을 가리키세요.",
         "outline": "영역의 모서리를 하나씩 표시하세요.",
         "curve": "곡선의 점을 하나씩 표시하세요.",
-        "objects": "가리키는 오브젝트에 작용합니다."
+        "hammer": "조준한 곳에 망치로 건축합니다."
       },
       "brush_settings": "{0} · 도구 설정",
       "brush_help": "{0} 또는 {1}으로 세계로 돌아갑니다. {2}로 크기, {3}로 세기를 바꿉니다.",
@@ -706,7 +707,6 @@
       "ready": "준비됨",
       "group_tools": "도구 {0}개",
       "back": "뒤로",
-      "in_group": "{0} · {1}",
       "area_shape": "영역 모양",
       "mark_area": "클릭 두 번으로 표시할 모양을 고르세요.",
       "does": {
@@ -974,9 +974,6 @@
     "cant_mirror": "뒤집을 수 없는 도구입니다: {0}",
     "undo_stays": "변경 내용은 기록에 남아 있습니다.",
     "select_first_corners": "먼저 영역을 선택하세요. 왼쪽 클릭과 오른쪽 클릭으로 모서리를 정합니다.",
-    "brush_ready": "{0} 브러시 준비됨",
-    "tool_ready": "{0} 준비됨",
-    "area_tool_selected": "{0} 선택됨 · 표시한 영역 사용",
     "area_shape_ready": "{0} 준비됨 · {1}"
   },
   "tools": {
@@ -984,12 +981,12 @@
       "name": "채우기·바꾸기",
       "summary": "채우기, 바꾸기, 비우기.",
       "groups": {
-        "clear": "채우기·지우기",
+        "clear": "채우기·비우기",
         "walls": "벽·바닥"
       },
       "group_summaries": {
-        "clear": "영역 전체용 개별 도구",
-        "walls": "영역 일부용 개별 도구"
+        "clear": "영역을 채우거나 비우거나 칠합니다.",
+        "walls": "옆면, 바닥, 모서리만 채웁니다."
       },
       "variants": {
         "set": "채우기",
@@ -1010,14 +1007,14 @@
     },
     "shapes": {
       "name": "도형",
-      "summary": "조준한 곳에 공, 원기둥, 아치, 방을 배치합니다.",
+      "summary": "조준한 곳에 구, 원기둥, 아치, 방을 놓습니다.",
       "groups": {
         "solids": "입체",
         "rooms": "방"
       },
       "group_summaries": {
-        "solids": "조준한 곳에 입체 도형을 배치합니다.",
-        "rooms": "조준한 곳에 방을 배치합니다."
+        "solids": "구, 경사면, 아치를 놓습니다.",
+        "rooms": "벽, 바닥, 블록을 놓습니다."
       },
       "variants": {
         "sphere": "구",
@@ -1045,8 +1042,8 @@
         "area": "영역"
       },
       "group_summaries": {
-        "brushes": "조준한 곳의 땅 모양을 바꿉니다.",
-        "area": "표시한 전체 영역의 땅 모양을 바꿉니다."
+        "brushes": "조준한 곳을 바꾸거나 칠합니다.",
+        "area": "표시한 영역 전체를 바꿉니다."
       },
       "in_group": {
         "area_smooth": "다듬기",

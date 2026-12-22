@@ -3,6 +3,7 @@ using Kiln;
 using Kiln.TestKit;
 using KilnShaper.Client;
 using KilnShaper.Panel;
+using KilnShaper.Preview;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using Xunit;
@@ -37,6 +38,15 @@ public sealed class VoiceTests : IDisposable
     private static string[] Labels(Rig r) => Row(r).Select(h => h.Label).ToArray();
     private static void AimAt(Rig r, CellPos? cell, bool air = false) =>
         r.Client.SetTarget(cell is { } c ? new(c, air, null, air ? ShaperTargetKind.Air : ShaperTargetKind.Terrain) : null);
+    // Where the client's messages go: plain ones, and the red ones.
+    private static (List<string> Told, List<string> Refused) Listen(Rig r)
+    {
+        var (told, refused) = (new List<string>(), new List<string>());
+        typeof(ShaperClient).GetProperty("Say", Any)!.SetValue(r.Client, (Action<string?>)(t => { if (t is { Length: > 0 }) told.Add(t); }));
+        typeof(ShaperClient).GetProperty("Alert", Any)!.SetValue(r.Client, (Action<string>)refused.Add);
+        return (told, refused);
+    }
+    private static void Bind(string action, string chord) => Assert.True(KeyBindings.Rebind("kiln-shaper.tool." + action, chord));
     private static IDisposable Language(string id) => ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), id));
 
     // ---- the hint row ----
@@ -105,6 +115,84 @@ public sealed class VoiceTests : IDisposable
         Assert.True(r.Panel.OpenJob("ground"));
         Assert.Empty(Row(r)); // the card names its own keys
     });
+
+    [Fact]
+    public void There_is_no_row_while_the_side_panel_or_Kiln_s_menu_has_the_pointer() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Assert.True(r.Panel.Choose("ground", "ground.add"));
+        r.Panel.Close();
+        Assert.Contains("Hold to raise", Labels(r));
+        r.Panel.ToggleSideFocus();
+        Assert.True(r.Panel.SideFocus);
+        Assert.Empty(Row(r)); // a click goes to the panel, not to the ground
+        r.Panel.ToggleSideFocus();
+        Assert.Contains("Hold to raise", Labels(r));
+
+        bool menu = true;
+        typeof(ShaperClient).GetProperty("OverlayOpen", Any)!.SetValue(r.Client, (Func<bool>)(() => menu));
+        Assert.Empty(Row(r));
+        menu = false;
+        Assert.Contains("Hold to raise", Labels(r));
+    });
+
+    [Fact]
+    public void The_row_names_the_player_s_own_keys_and_controller_buttons() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Assert.True(r.Panel.Choose("ground", "ground.add"));
+        r.Panel.Close();
+        ShaperHint Hint(string label) => Assert.Single(Row(r), h => h.Label == label);
+        Assert.Equal((ShaperHintInput.Wheel, "Shift", ""), (Hint("Size").Input, Hint("Size").Key, Hint("Size").Or ?? ""));
+
+        // A controller button beside the wheel: both work.
+        Bind("grow", "Pad:LB+Up"); Bind("shrink", "Pad:LB+Down");
+        var size = Hint("Size");
+        if (size.Input == ShaperHintInput.Wheel) Assert.Equal("Pad:LB+Up / Pad:LB+Down", size.Or);
+        else Assert.Contains("Pad:LB+Up", size.Key);
+        Assert.Equal(ShaperHud.SpareSize, size.Spare); // it still leaves a long row last
+
+        // The left click on a key, with the button beside it.
+        Bind("primary", "F"); Bind("primary", "Pad:RT");
+        var click = Hint("Hold to raise");
+        Assert.Equal(ShaperHintInput.Key, click.Input);
+        Assert.StartsWith("F", click.Key);
+        Assert.Contains("Pad:RT", click.Key);
+        Assert.True(click.Main);
+
+        // The wheel moved to keys.
+        Bind("stronger", "PageUp"); Bind("weaker", "PageDown");
+        Assert.Equal(ShaperHintInput.Key, Hint("Strength").Input);
+        Assert.Contains("PageUp", Hint("Strength").Key);
+    });
+
+    [Fact]
+    public void A_middle_button_beside_another_way_is_words_and_not_MOUSEMIDDLE()
+    {
+        Assert.Equal("MIDDLE BUTTON / PAD:X", ShaperHintBoard.CapText("MouseMiddle / Pad:X"));
+        Assert.Equal("SHIFT+K", ShaperHintBoard.CapText("Shift+K"));
+        Assert.Equal("//wand", ShaperHintBoard.CapText("//wand"));
+        using var texts = Language("ko-kr");
+        Assert.Equal("가운데 버튼", ShaperHintBoard.CapText("MouseMiddle"));
+    }
+
+    [Fact]
+    public void The_free_hammer_and_a_Curve_without_a_point_promise_nothing_that_does_nothing()
+    {
+        var hammer = Hands.Row(new PanelSessionTests.Session().Selection, true, 12, new FreeHammer(), EscapeStep.Disarm);
+        Assert.DoesNotContain(hammer.Hints, h => h.Input == ShaperHintInput.LeftClick);
+        Assert.Contains(hammer.Hints, h => h.Label == "Nearer / farther");
+        var curve = new CurveTool(new PanelSessionTests.Session());
+        Assert.Equal("Add point", Assert.Single(curve.Hints).Label);
+        Assert.Same(curve.Hints, curve.Hints);
+    }
+    private sealed class FreeHammer : IShaperTool
+    {
+        public string Name => "Free hammer placement";
+        public string ClickHint => Name;
+        public HandTool? InHand => new(HandKind.Prop, "", Name) { Keys = HandKeys.Distance | HandKeys.Lift };
+        public void Primary(ShaperToolClick click) { }
+    }
 
     [Theory, InlineData("en-us"), InlineData("ko-kr")]
     public void Every_row_fits_whole_with_seven_hints_at_most_at_140_percent_on_a_small_screen(string language)
@@ -280,6 +368,104 @@ public sealed class VoiceTests : IDisposable
         Assert.NotNull(slot.At(6000 + ShaperToastSlot.RefusalMs - 200));
     }
 
+    [Fact]
+    public void A_long_refusal_keeps_its_whole_reading_time_and_old_news_does_not_follow_it()
+    {
+        string why = new('a', 100); // about 7 s to read
+        long read = ShaperToastSlot.ShowMsFor(why);
+        Assert.True(read > ShaperToastSlot.RefusalMs + 2000);
+        var slot = new ShaperToastSlot();
+        slot.Show(why, 1000, refused: true);
+        slot.Show("Marked.", 1000 + read - 1000);
+        Assert.Equal(why, slot.At(1000 + read - 1)!.Value.Text);
+        Assert.Equal("Marked.", slot.At(1000 + read)!.Value.Text);
+        Assert.Equal(1f, slot.At(1000 + read + ShaperToastSlot.ShowMs / 2)!.Value.Alpha);
+        // Said right at the start of a very long one: by its end nobody knows what "Marked." is about.
+        slot = new();
+        string longest = new('a', 1000);
+        slot.Show(longest, 1000, refused: true);
+        slot.Show("Marked.", 1100);
+        Assert.Equal(longest, slot.At(1000 + ShaperToastSlot.MostMs - 1)!.Value.Text);
+        Assert.Null(slot.At(1001 + ShaperToastSlot.MostMs));
+    }
+
+    [Fact]
+    public void Korean_gets_the_time_its_syllables_take()
+    {
+        string korean = new('가', 50), english = new('a', 100);
+        Assert.Equal(ShaperToastSlot.ShowMsFor(english), ShaperToastSlot.ShowMsFor(korean));
+        // The longest refusals of both languages read whole before they fade.
+        foreach (string language in new[] { "en-us", "ko-kr" })
+        {
+            using var texts = Language(language);
+            string text = ShaperToasts.Words(new(1, "undo", RefusalCode.Protected, ShaperLocale.Get("errors.bases.keep_inside")));
+            Assert.InRange(ShaperToastSlot.ShowMsFor(text), ShaperToastSlot.RefusalMs, ShaperToastSlot.MostMs - 1);
+        }
+    }
+
+    [Fact]
+    public void Good_news_is_not_red_and_a_refusal_is() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        var (told, refused) = Listen(r);
+        // No ground under a brush: why the press did nothing.
+        r.Client.OnRefusal(new(900, "brush", RefusalCode.Nothing, "No ground there."));
+        Assert.Equal((0, "No ground there."), (told.Count, Assert.Single(refused)));
+        refused.Clear();
+
+        // The panel's own: a brush the server set up, and one it turned down.
+        var plain = new List<string>(); var red = new List<string>();
+        typeof(ShaperPanel).GetProperty("EscapeToast", Any | BindingFlags.Public)!.SetValue(r.Panel, (Action<string>)plain.Add);
+        r.Panel.Say = red.Add;
+        void Answer(bool ok, string text)
+        {
+            typeof(ShaperPanel).GetField("brushSetUpId", Any)!.SetValue(r.Panel, 777u);
+            if (ok) r.Client.OnResult(new(777, "brush", true, 0, 0, text, new())); else r.Client.OnRefusal(new(777, "brush", RefusalCode.Base, text));
+            r.Panel.Tick();
+        }
+        r.Panel.Close();
+        Answer(true, "Brush ready.");
+        Assert.Equal((0, "Brush ready."), (red.Count, Assert.Single(plain)));
+        Answer(false, "Not allowed.");
+        Assert.Equal("Not allowed.", Assert.Single(red));
+        Assert.Single(plain);
+    });
+
+    [Fact]
+    public void A_held_brush_tells_an_undo_plainly_and_a_refused_one_in_red()
+    {
+        var session = new PanelSessionTests.Session();
+        List<string> red = [], told = [];
+        Tools.HeldBrush.Reset();
+        using var brush = new Tools.BrushController(() => true, () => true, session, () => null, new("dig", 6, .5, "smooth"), red.Add, _ => { }, _ => { },
+            hints: new ShaperHintBoard(), post: a => a(), clock: () => 1000, tell: told.Add);
+        var asked = (HashSet<uint>)typeof(Tools.BrushController).GetField("historyRequests", Any)!.GetValue(brush)!;
+        uint undo = session.Send("undo"); asked.Add(undo);
+        session.Answer(undo);
+        Assert.Single(told);
+        Assert.Empty(red);
+        uint again = session.Send("undo"); asked.Add(again);
+        typeof(Tools.BrushController).GetMethod("SyncRefused", Any)!.Invoke(brush, [new ShaperRefusal(again, "undo", RefusalCode.Base, "Someone else's base.")]);
+        Assert.Equal("Someone else's base. The change stays in your history.", Assert.Single(red));
+        Assert.Single(told);
+        Tools.HeldBrush.Reset();
+    }
+
+    [Fact]
+    public void Losing_the_right_says_why_the_mode_ended() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        var (told, refused) = Listen(r);
+        ShaperWelcome With(string text) => new(ShaperProtocol.Version, new(false, false, "", ShaperTabs.None, 0, 0, 0, false, false, false, false, false, false, 0, text), .5);
+        Assert.True(r.Client.ModeOn);
+        r.Client.OnWelcome(With("An admin turned Shaper off for you."));
+        Assert.False(r.Client.ModeOn);
+        Assert.Equal("An admin turned Shaper off for you.", Assert.Single(refused));
+        r.Client.OnWelcome(With("An admin turned Shaper off for you.")); // said once
+        Assert.Single(refused);
+        Assert.Empty(told);
+    });
+
     [Theory, InlineData("en-us"), InlineData("ko-kr")]
     public void A_toast_wraps_and_is_never_cut(string language)
     {
@@ -384,6 +570,34 @@ public sealed class VoiceTests : IDisposable
         Assert.Equal("[]", disk);
         progress.Complete(); // "Got it"
         Assert.False(progress.Visible);
+    }
+
+    // ---- the world ----
+
+    [Fact]
+    public void The_dot_on_the_crosshair_is_gone_while_the_ring_has_words_there() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        r.Tick();
+        Assert.True(r.Client.AimDotShown);
+        r.Panel.TabDown(); r.Panel.TabUp();
+        Assert.True(r.Panel.PickerOpen);
+        Assert.False(r.Client.AimDotShown);
+        r.Panel.Back();
+        Assert.False(r.Panel.PickerOpen);
+        Assert.True(r.Client.AimDotShown);
+    });
+
+    [Fact]
+    public void A_shape_s_ghost_leaves_its_size_to_the_strip_and_the_brush_says_the_same_width()
+    {
+        AimShape Of(string op) => AimShape.Of(op, new Dictionary<string, string> { ["radius"] = "4", ["height"] = "8" }, 0);
+        foreach (string op in new[] { "sphere", "cyl", "wedge", "arch", "clearcube" }) Assert.True(Of(op).SizeOnStrip, op);
+        Assert.True(AimShape.OfCopy(new CellBox(0, 0, 0, 3, 3, 3), null, 0).SizeOnStrip);
+        Assert.False(Of("line").SizeOnStrip); // the strip says how thick it is, not how long
+        using var texts = Language("en-us");
+        Assert.StartsWith(BrushFootprint.Across(4) + " across", BrushFootprint.Label(new BrushLook("add", 4, .6, "none", 0, 0)));
+        Assert.Equal(9, BrushFootprint.Across(4));
     }
 
     // ---- the ring ----

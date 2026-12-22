@@ -233,12 +233,6 @@ public sealed partial class ShaperPanel
                 if (switched && j.Id == "history") RefreshHistoryQuietly();
                 RunAction(v, keepArea); break;
         }
-        if (runAction)
-        {
-            if (kind is JobKind.Aimed or JobKind.Brush && armedTool is not null)
-                EscapeToast(kind == JobKind.Brush ? ShaperLocale.Get("toasts.brush_ready", v.Label) : ShaperLocale.Get("toasts.tool_ready", v.Label));
-            else if (kind == JobKind.Area) EscapeToast(ShaperLocale.Get("toasts.area_tool_selected", AreaToolLabel(v)));
-        }
         return true;
     }
 
