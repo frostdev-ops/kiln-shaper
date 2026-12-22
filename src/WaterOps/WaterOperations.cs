@@ -176,7 +176,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         int limit = Limits(ctx).WaterColumnsPerEdit;
         if (limit > 0 && columns > limit)
             return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.too_many_columns", columns, limit));
-        bool undoOff = ctx.Grant.HistoryEntries <= 0;
+        bool undoOff = ctx.Grant.HistoryEntries <= 0, noUndo = !KernelOperation.UndoWorks(ctx);
         string would = Would(ctx.Language, columns, work.Cells);
         if (ctx.PreviewOnly)
         {
@@ -184,17 +184,17 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             ctx.State.Extra[PreviewKey] = new WaterPreview(token, Id, Fingerprint(ctx), target.Start, Environment.TickCount64 + PreviewLifetimeMs);
             var data = PreviewMarkers.Box(WaterSpans.Bounds(work.Spans), ctx.World, OperationText.Name(this, ctx.Language)).Set(Keys.Token, token).Set("columns", columns);
             if (work.Cells >= 0) data.Set("cells", work.Cells);
-            return OperationOutcome.Done(would + " " + (undoOff ? ShaperLocale.In(ctx.Language, "water.preview_cant_undo")
+            return OperationOutcome.Done(would + " " + (noUndo ? ShaperLocale.In(ctx.Language, "water.preview_cant_undo")
                 : ShaperLocale.In(ctx.Language, "water.preview_nothing_yet")), data: data);
         }
         if (undoOff && ctx.Caller.FromCommand && !Confirmed(ctx))
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "water.confirm_undo_off", would, ConfirmationLine(ctx)));
         if (ctx.Args.Has(Keys.Token)) ctx.State.Extra.Remove(PreviewKey);
         HistoryAreas.Note(ctx, area, OperationTraits.Edits | OperationTraits.Water);
-        return await Apply(ctx, work.Spans, columns, undoOff);
+        return await Apply(ctx, work.Spans, columns, noUndo);
     }
 
-    private async Task<OperationOutcome> Apply(OperationContext ctx, IReadOnlyList<CellBox> spans, int columns, bool undoOff)
+    private async Task<OperationOutcome> Apply(OperationContext ctx, IReadOnlyList<CellBox> spans, int columns, bool noUndo)
     {
         string label = Label(ctx.Language, columns);
         bool admin = ctx.Grant.Admin;
@@ -246,7 +246,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         double volume = Drains ? removed : added;
         long cells = (long)Math.Ceiling(volume);
         string lang = ctx.Language;
-        string back = undoOff ? ShaperLocale.In(lang, "water.back.undo_off") : Drains ? ShaperLocale.In(lang, "water.back.drain")
+        string back = noUndo ? ShaperLocale.In(lang, "water.back.undo_off") : Drains ? ShaperLocale.In(lang, "water.back.drain")
             : ShaperLocale.In(lang, "water.back.pour");
         string what = Drains ? ShaperLocale.In(lang, "water.what.drained", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done))
             : ShaperLocale.In(lang, "water.what.poured", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done));

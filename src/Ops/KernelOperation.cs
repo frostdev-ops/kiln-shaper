@@ -404,7 +404,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 if (!ctx.Edit.IncludeProtected && world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
                 {
                     string deniedRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
-                    return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text + deniedRefund);
+                    return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.TextIn(ctx.Language) + deniedRefund);
                 }
                 still.Add(p);
             }

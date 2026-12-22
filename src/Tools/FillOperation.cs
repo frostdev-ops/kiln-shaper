@@ -211,7 +211,7 @@ public sealed class FillHoleOperation : ShaperOperation
         string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, job.RollbackComplete, job.CellsChanged, tracker?.Written);
         string filled = job.CellsChanged == 1 ? ShaperLocale.In(ctx.Language, "ops.fill.filled_one", job.CellsChanged)
             : ShaperLocale.In(ctx.Language, "ops.fill.filled_other", job.CellsChanged);
-        if (job.Succeeded && !job.NotUndoable)
+        if (job.Succeeded && !job.NotUndoable && KernelOperation.UndoWorks(ctx))
             return OperationOutcome.Done(filled + " " + ShaperLocale.In(ctx.Language, "ops.fill.undo_takes_back") + refundNote, job.CellsChanged, job.JournalId, data);
         var outcome = OperationOutcome.FromJob(job, filled, ctx.Language);
         if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };

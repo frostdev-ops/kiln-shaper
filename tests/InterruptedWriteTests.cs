@@ -335,6 +335,19 @@ public class InterruptedWriteTests
     }
 
     [Fact]
+    public async Task A_move_that_breaks_off_before_its_first_write_leaves_undo_off()
+    {
+        settings.HistoryEntries = 0;
+        House();
+        await Select(0, 0, 0, 31, 31, 31);
+        ThrowFrom(1, Fault());
+        var r = await Run("move", "80", "east");
+        Assert.False(r.Ok);
+        Assert.True(HouseStands());
+        Assert.Equal(0, world.Depths[^1].Entries);
+    }
+
+    [Fact]
     public async Task A_move_that_cannot_be_put_back_never_offers_undo_where_undo_is_off()
     {
         settings.HistoryEntries = 0;

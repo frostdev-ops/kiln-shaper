@@ -2479,6 +2479,8 @@
       "reach_left_out_other": "{0:N0} large game pieces were left out: they reach into the area, but the points they stand on are outside it (often far below). Select down to those points to copy them.",
       "emptied_one": "Removing {0:N0} container takes the items in it too; Undo brings the items back.",
       "emptied_other": "Removing {0:N0} containers takes the items in them too; Undo brings the items back.",
+      "emptied_no_undo_one": "Removing {0:N0} container takes the items in it too, and Undo is off here: they don't come back.",
+      "emptied_no_undo_other": "Removing {0:N0} containers takes the items in them too, and Undo is off here: they don't come back.",
       "copied_empty": "Containers are copied empty; their items stay in the originals.",
       "undo_unstretched_one": "{0:N0} object stretched unevenly comes back unstretched if you undo.",
       "undo_unstretched_other": "{0:N0} objects stretched unevenly come back unstretched if you undo.",
@@ -3200,6 +3202,7 @@
       "cant_check_items": "Shaper can't check this object for items right now, so it stays where it is. To move it anyway (anything inside may be lost), type: {0}",
       // {0} the object's name, {1} the command to type (keep it as it is)
       "has_items": "This {0} has items in it, and Kiln can't move things in place yet, so picking it up would lose them. Empty it first, or move it by typing this (it is put down empty; Undo brings the items back): {1}",
+      "has_items_no_undo": "This {0} has items in it, and Kiln can't move things in place yet, so picking it up would lose them. Empty it first.",
       // {0} the command (keep it as it is)
       "typed_move_how": "{0} (set dx, dy and dz to how far to move it, in metres)",
       // short reasons in the hint row, after "Can't pick up <object>:"
@@ -3815,8 +3818,10 @@
       "apply_failed": "The site placement could not be applied.",
       // {0} reason, {1} applied cells, {2} placed props
       "apply_partial": "{0} Partial changes remain ({1:N0} cells, {2:N0} objects); use Undo to revert.",
+      "apply_partial_no_undo": "{0} Partial changes remain ({1:N0} cells, {2:N0} objects), and Undo is off here.",
       // {0} reason, {1} unverified cell count
       "apply_unverified": "{0} {1:N0} cells could not be read back; inspect the area or use Undo before retrying.",
+      "apply_unverified_no_undo": "{0} {1:N0} cells could not be read back; inspect the area before retrying.",
       "bad_action": "Say what to do: status, auto, clear, support, drop, material, replacebuildings, reset, export or import.",
       "bad_clear_preset": "Choose a clearance mode: auto, enclosed or none.",
       // {0} min drop, {1} max drop

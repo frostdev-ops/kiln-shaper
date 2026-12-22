@@ -286,7 +286,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             long journal = group.Commit();
             PropSelection.Follow(context.State, became);
             return new OperationOutcome(false, RefusalCode.WorldRefused,
-                (changed == 0 ? text : text + " " + ShaperLocale.In(language, "props.failed.partly")) + plan.Note + OutsideBases.Note(context, stand) + HoldWarning(language), JournalId: journal);
+                (changed == 0 ? text : text + " " + (KernelOperation.UndoWorks(context) ? ShaperLocale.In(language, "props.failed.partly")
+                    : ShaperLocale.In(language, "ops.kernel.changes_remain_no_undo"))) + plan.Note + OutsideBases.Note(context, stand) + HoldWarning(language), JournalId: journal);
         }
 
         bool Standing(EntityId entity)

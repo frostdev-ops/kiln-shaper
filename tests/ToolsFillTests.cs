@@ -190,6 +190,17 @@ public sealed class ToolsFillTests
     }
 
     [Fact]
+    public async Task Fill_offers_no_undo_where_undo_is_off()
+    {
+        settings.HistoryEntries = 0;
+        PitWorld(Root);
+        var r = await Fill(Root, RequestFlags.None, "5", "6");
+        Assert.True(r.Ok, r.Text);
+        Assert.StartsWith("Filled 12 cells.", r.Text);
+        Assert.DoesNotContain("undo", r.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Fill_takes_building_materials_and_leaves_cells_that_changed_since_the_read()
     {
         PitWorld(Root);

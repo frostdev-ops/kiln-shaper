@@ -387,7 +387,7 @@ public sealed class RequestPipeline
         {
             if (looked) return sight;
             looked = true;
-            return sight = SightOf(player, grant);
+            return sight = SightOf(Services, player, grant);
         }
 
         string? ZoneIn(CellBox area) => Services.Guard.ZoneDenying(player, area, reach is null ? null : FootprintReach.For(footprint), language);
@@ -400,7 +400,7 @@ public sealed class RequestPipeline
     /// <summary>The refusal for something protected, by its name. protect-scope: an admin reads how to change it anyway, a typed
     /// command (<paramref name="typed"/>) about -p, the panel about its switch.</summary>
     internal static OperationOutcome InTheWay(ShaperGrant grant, bool typed, string language, string what) => OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
-        ? ShaperLocale.In(language, typed ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
+        ? ShaperLocale.In(language, typed ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way*
         : ShaperLocale.In(language, "errors.protected.in_the_way", what));
 
     /// <summary>How far from the player a refusal still names what is in the way, when the tier's brush has no reach of its own.</summary>
@@ -409,11 +409,16 @@ public sealed class RequestPipeline
     /// <summary>Where the player stands and how far a refusal may tell them what is there: their brush's reach. Farther away it
     /// only says that something protected is in the area, so nobody finds bases, altars and full chests by asking about a huge
     /// box. Null: names everything (an admin; a player who can't be found).</summary>
-    private (WorldPosition Player, double Metres)? SightOf(EntityId player, ShaperGrant grant)
+    private static (WorldPosition Player, double Metres)? SightOf(ShaperServices services, EntityId player, ShaperGrant grant)
     {
-        if (grant.Admin || !Services.Players.TryGetPosition(player, out var at)) return null;
-        return (at, Services.Settings.Find(grant.Group) is { BrushReachMetres: > 0 and var reach } ? reach : NamedWithinMetres);
+        if (grant.Admin || !services.Players.TryGetPosition(player, out var at)) return null;
+        return (at, services.Settings.Find(grant.Group) is { BrushReachMetres: > 0 and var reach } ? reach : NamedWithinMetres);
     }
+
+    /// <summary>Whether an operation's own refusal may tell this player what stands at <paramref name="at"/>: the same limit
+    /// (<see cref="NamedWithinMetres"/>) as the pipeline's words.</summary>
+    internal static bool MayName(OperationContext ctx, WorldPosition at) =>
+        ctx.Services is not { } services || SightOf(services, ctx.Caller.Player, ctx.Grant) is not { } sight || Distance(at, sight.Player) <= sight.Metres;
 
     // The part of a box within the player's sight (a cube around them).
     private CellBox InSight(CellBox box, (WorldPosition Player, double Metres) sight)

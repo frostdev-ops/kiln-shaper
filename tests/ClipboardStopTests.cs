@@ -87,6 +87,19 @@ public sealed class ClipboardStopTests
         Assert.DoesNotContain("Stopped partway", r.Text);
     }
 
+    [Theory]
+    [InlineData(64)]
+    [InlineData(0)]
+    public async Task A_free_paste_that_throws_before_its_first_block_says_nothing_was_changed(int undoSteps)
+    {
+        settings.HistoryEntries = undoSteps;
+        await Build(); Assert.True((await Run("copy")).Ok);
+        ThrowAtWrite(1);
+        var r = await Run("paste", "at=64,0,0");
+        Assert.False(r.Ok); Assert.Equal(0, StoneFrom(64));
+        Assert.EndsWith("Nothing was changed.", r.Text);
+    }
+
     internal sealed class Bank : IMaterialBank
     {
         public long Stock { get; set; }

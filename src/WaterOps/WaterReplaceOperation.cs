@@ -204,7 +204,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         }
         ctx.Progress(ShaperJobState.Done, cut.Count, cut.Count, label);
         string lang = ctx.Language;
-        string back = undoOff ? ShaperLocale.In(lang, "water.back.undo_off") : ShaperLocale.In(lang, "water.back.pour");
+        string back = !UndoWorks(ctx) ? ShaperLocale.In(lang, "water.back.undo_off") : ShaperLocale.In(lang, "water.back.pour");
         if (canceled || failure.Length > 0)
         {
             string ground = restored ? ShaperLocale.In(lang, "water.replace.terrain_back") : ShaperLocale.In(lang, "water.replace.terrain_not_back");
