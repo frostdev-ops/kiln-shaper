@@ -54,7 +54,7 @@ We went through every part of Shaper for this version. These are the things you 
 - On Linux and on servers that run under Wine or Proton, big edits, previews, copies, water and Blueprints no longer make the game or the server stand still while Shaper works on them.
 - A click more than 512 m from the rest of an area starts a new one there, and Shaper says so. A corner you left behind before travelling no longer makes an area across half the map. An outline or a curve of three or more points only goes at a second click. What you type still goes any distance.
 - When a paste, cut, move or fill has to stop partway, Shaper says how much stands, and that Undo takes it back where undo is on. Before, it could say that nothing was changed, and a piece could stay behind after an undo.
-- When you cancel a change, what is already made stays, as one step you can undo. A cut or move goes back whole, also when part of its area unloads or when you leave the server. If the server itself stops in the middle of a move, no block is lost any more; some may be there twice.
+- When you cancel a change, what is already made stays, as one step you can undo. A cut or move goes back whole, also when part of its area unloads or when you leave the server. If the server itself stops in the middle of a move, no block is lost any more; some may be there twice. Objects on their way then can still be missing.
 - Clearing, cutting, moving or pasting a furnished room outside a base no longer loses the small things that stand on its tables and shelves.
 - Clear and Fill work on a big area too when the server's free memory is in small pieces. Before, they could say there wasn't enough.
 - Survival building gives back exactly the materials that weren't used, also when you cancel, or leave before a build ends. What it still owes you comes the next time you use Shaper.
@@ -128,7 +128,7 @@ We went through every part of Shaper for this version. These are the things you 
 - Undo and redo no longer give an object's item, or a loot chest's loot, a second time, also after several moves in a row. When an object comes back without its item, Shaper tells you. You no longer lose an item either when equal objects stood on the same spot.
 - Shaper no longer promises that props outside a base stay: the game removes them at the next restart. Placing, moving or copying one there says so before and after.
 - Moving, turning or removing a loot chest of the world that nobody has opened yet now says that its loot is lost, so you can open it first.
-- Moving, turning, copying or removing many props no longer makes the server stutter. One that somebody else used in the meantime stays where it is.
+- Removing many props no longer makes the server stutter, and moving, turning or copying many makes it stutter less. One that somebody else used in the meantime stays where it is.
 - A large marked area no longer stops you from placing a prop, or from moving the one you aim at, hold or have chosen. The number of chosen props is right again after you remove some, undo, or mark another area.
 - The outlines of the game's invisible walls show only while you use the Props tool or its card. To see them with every tool, turn on "Always show wall outlines" on that card or in Settings.
 - Setting a zone with a name that already exists says that it replaces that zone and its rules. Jumping to a zone puts you on the ground at its middle, foot or top. If there is none, you go back to where you were, and the Zones card says so.

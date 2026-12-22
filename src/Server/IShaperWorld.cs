@@ -1,3 +1,4 @@
+using System.Numerics;
 using Kiln;
 
 namespace KilnShaper.Server;
@@ -351,4 +352,13 @@ public sealed record GuardedObject(EntityId Entity, string Name, WorldPosition P
     /// <summary>protect-scope: the object's body in world metres (Kiln's collider bounds), or null when unknown. The pipeline
     /// pads it, or uses a fixed reach around <see cref="Position"/> without it (<see cref="FootprintReach"/>).</summary>
     public WorldAabb? Extent { get; init; }
+
+    /// <summary>The object as Kiln told of it, or null when nobody said.</summary>
+    public PlacedProp? Prop { get; init; }
+
+    internal StandingObject Standing => new(Entity, Position, Prop?.Template, Prop?.Rotation, Prop?.Scale);
 }
+
+/// <summary>An object the way it stands: moved, turned or resized it's another one, and so is another object with the same id (the game
+/// uses the ids of objects that are gone again).</summary>
+internal readonly record struct StandingObject(EntityId Entity, WorldPosition At, Guid? Template, Quaternion? Rotation, Vector3? Scale);

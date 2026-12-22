@@ -225,7 +225,7 @@ public sealed class RequestPipeline
 
         // perf-mod: an automatic preview also stops when a newer one replaces it.
         var cts = superseded.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(superseded) : new CancellationTokenSource();
-        var stood = new HashSet<(EntityId, WorldPosition)>();
+        var stood = new HashSet<StandingObject>();
         var ctx = new OperationContext(caller, request, state, Services.World, grant, selection,
             p => replies.Progress(player, p), p => replies.Preview(player, p), cts.Token, Services, nextTick)
         {
@@ -360,7 +360,7 @@ public sealed class RequestPipeline
     /// its area later asks it through <see cref="OperationContext.AreaCheck"/> or <see cref="OperationContext.PlanCheck"/>. Tick
     /// thread. <paramref name="stood"/> gets the protected objects right on top of the area.</summary>
     private OperationOutcome? CheckArea(ShaperCaller caller, ShaperGrant grant, OperationFootprint footprint, OperationTraits traits,
-        RequestFlags flags, string language, List<CellBox> baseAreas, HashSet<(EntityId, WorldPosition)> stood,
+        RequestFlags flags, string language, List<CellBox> baseAreas, HashSet<StandingObject> stood,
         List<(GuardedObject Object, CellBox Under)>? onTop = null)
     {
         if (footprint.Box is not { IsEmpty: false } box) return null;
@@ -415,8 +415,8 @@ public sealed class RequestPipeline
                 if (footprint.ProtectedTargets is { } targets && !targets.Contains(p.Entity)) return false;
                 if (!cells || OnTop.Below(p, box, Services.World) is not { } under) return reach is null || reach.Reaches(p, Services.World);
                 if (under.IsEmpty) return false;
-                stood.Add((p.Entity, p.Position));
-                if (footprint.Takes == OnTop.Never || footprint.StoodThen?.Contains((p.Entity, p.Position)) == true) return false;
+                stood.Add(p.Standing);
+                if (footprint.Takes == OnTop.Never || footprint.StoodThen?.Contains(p.Standing) == true) return false;
                 if (footprint.Takes != OnTop.OncePlanned || onTop is null) return footprint.Takes?.Invoke(under) != false;
                 onTop.Add((p, under));
                 return false;

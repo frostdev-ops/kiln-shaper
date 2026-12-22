@@ -393,6 +393,9 @@ public static class CellIo
             keptForPutBack = false;
             world.ConfigureHistory(ctx.Edit.Owner, ctx.Services!.Settings.HistoryEntries, ctx.Services.Settings.HistoryCells);
         }
+        // Whether a loot chest's copy that couldn't be kept empty is taken away by itself: not when the put-back takes it with the rest.
+        // With undo off, an entry closed by a cancel is only still there for an edit that goes back whole.
+        bool ByItself() => !closed || journal == 0 || !keptForPutBack && ctx.Services is { Settings.HistoryEntries: <= 0 };
         Task<HistoryStep?> Undo() => journal != 0 ? world.UndoEntry(journal) : Task.FromResult<HistoryStep?>(null);
         // Part of the area went away: a cut or move goes back whole, anything else keeps what it wrote.
         void Unloaded()
@@ -445,7 +448,7 @@ public static class CellIo
                             if (!await check)
                             {
                                 failedConfirmed = true;
-                                if (r.UndoUnconfirmed is { } undoUnconfirmed && (!closed || journal == 0))
+                                if (r.UndoUnconfirmed is { } undoUnconfirmed && ByItself())
                                 {
                                     var undoOpts = closed
                                         ? new BuildOptions { Actor = group.Options.Actor, Flags = group.Options.Flags, Journal = false }
@@ -458,7 +461,7 @@ public static class CellIo
                     }
                     catch (Exception e) when (e is not OutOfMemoryException)
                     {
-                        if (!failedConfirmed && r.UndoUnconfirmed is { } undoUnconfirmed && (!closed || journal == 0))
+                        if (!failedConfirmed && r.UndoUnconfirmed is { } undoUnconfirmed && ByItself())
                         {
                             var undoOpts = closed
                                 ? new BuildOptions { Actor = group.Options.Actor, Flags = group.Options.Flags, Journal = false }
@@ -615,7 +618,8 @@ public static class CellIo
             }
             if (objects is { After.Count: > 0, Failure: null } && !notLoaded && !Stopped())
             {
-                if (chunks.Count > 0 || set is not null) await ctx.NextTick();
+                // On a tick of their own, too.
+                if (objects.Calls.Count > 0 || chunks.Count > 0 || set is not null) await ctx.NextTick();
                 await Objects(objects.After, null);
             }
         }

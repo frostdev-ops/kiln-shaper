@@ -501,7 +501,21 @@ public sealed class GroundTakenTests
         objects.All.Clear();
         Stand(Chest, x: 2.75, foot: foot, z: 2.75, half: .2);
         Assert.Equal(RefusalCode.Protected, Run("undo").Code);
+
+        // So does one with its id that is turned, bigger or something else.
+        objects.All.Clear();
+        Stand(Chest, x: 2.25, foot: foot, z: 2.25, half: .2);
+        var (stood, body) = objects.All[0];
+        foreach (var other in new[] { stood with { Rotation = Quaternion.CreateFromYawPitchRoll(1, 0, 0) }, stood with { Scale = new(1.5f) },
+            stood with { Template = Guid.Parse("5ca77e20-0000-4000-8000-0000000000aa") } })
+        {
+            objects.All[0] = (other, body);
+            Assert.Equal(RefusalCode.Protected, Run("undo").Code);
+        }
         Assert.Equal(after, Now());
+        objects.All[0] = (stood, body);
+        Went(Run("undo"));
+        Assert.Equal(before, Now());
     }
 
     [Theory]

@@ -465,7 +465,7 @@ free.
 | `historyEntries` / `historyCells` | Undo steps and cells kept per player. The newest change always stays undoable; 0 entries turns undo off | 64 / 25,165,824 |
 | `editMsPerTick` | Server time one big change may use each tick, in milliseconds (0.25 to 50); all big changes running at once share at most four times this | 2 |
 | `editChunksPerTick` | The most pieces of the world one change writes each tick (0: only the time counts) | 0 |
-| `editObjectsPerTick` | The most objects one change places or removes each tick (1 to 4,096) | 64 |
+| `editObjectsPerTick` | The most objects one change places or removes each tick (1 to 4,096). Moving, turning or copying chosen props is done in one tick | 64 |
 | `editPartCells` | How many cells a very big change reads at a time (32,768 to 67,108,864) | 4,194,304 |
 | `previewFaces` | The most faces one preview sends (at most 50,000) | 50,000 |
 | `schematicMemoryMiB` | Memory for Blueprints players send, all together | 256 |
@@ -548,8 +548,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **Temporary water** inside bases and kept areas stays anyway, because the game saves it.
 - **Kept changes outside bases** show as extra Flame Altars in the game's world list. That's how the save keeps them; they
   aren't real altars. Settings lists what the save keeps, and **Release** lets one of yours go back to how the game made
-  it. Areas of other mods show for admins only. With more than 64 kept areas in a world, Kiln saves them in fewer, larger
-  boxes, and ground you released between them can still be there after a restart.
+  it. Areas of other mods show for admins only. When a world's kept areas take more than 64 boxes, Kiln saves them in
+  fewer, larger ones, and ground you released between them can still be there after a restart.
 
 **Size**
 

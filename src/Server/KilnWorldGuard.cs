@@ -106,9 +106,9 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
         // A body that only touches the box's far faces isn't in it.
         var meets = new WorldAabb(area.Min, new(area.Max.X - KilnGuardSource.Hair, area.Max.Y - KilnGuardSource.Hair, area.Max.Z - KilnGuardSource.Hair));
         var result = new List<GuardedObject>(inside.Count);
-        foreach (var (p, name) in inside) result.Add(new(p.Entity, name, p.Position) { Extent = bodies?.GetValueOrDefault(p.Entity.Value) });
+        foreach (var (p, name) in inside) result.Add(new(p.Entity, name, p.Position) { Extent = bodies?.GetValueOrDefault(p.Entity.Value), Prop = p });
         foreach (var (p, name) in beside)
-            if (bodies?.GetValueOrDefault(p.Entity.Value) is { } body && body.Intersects(meets)) result.Add(new(p.Entity, name, p.Position) { Extent = body });
+            if (bodies?.GetValueOrDefault(p.Entity.Value) is { } body && body.Intersects(meets)) result.Add(new(p.Entity, name, p.Position) { Extent = body, Prop = p });
         return result;
     }
 

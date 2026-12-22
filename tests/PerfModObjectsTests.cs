@@ -259,7 +259,47 @@ public sealed class PerfModObjectsTests
         Assert.Empty(world.UndoneEntries);
     }
 
-    /// <summary>The props fake, recording the tick of every removal and every contents read.</summary>
+    [Fact]
+    public async Task A_move_of_objects_alone_removes_and_places_no_more_in_a_tick_than_the_server_allows()
+    {
+        settings.EditObjectsPerTick = 4;
+        await Select(0, 0, 0, 3, 0, 0);
+        Trees(6);
+        var result = await Run("move", "4", "up");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(6, props.Removals.Count);
+        Assert.Equal(6, props.Placed.Count);
+        Assert.All(props.Removals.Select(r => r.Tick).Concat(props.Placed).GroupBy(t => t), g => Assert.True(g.Count() <= 4, $"{g.Count()} changes in tick {g.Key}"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(64)]
+    public async Task A_loot_chests_copy_that_could_not_be_kept_empty_never_stays_after_a_cancel(int steps)
+    {
+        settings.HistoryEntries = steps;
+        world.CellHistory = new FakeCellHistory(world);
+        await Select(0, 0, 0, 3, 0, 0);
+        world.Cells[new(1, 0, 0)] = Voxel.Of(5);
+        props.Inner.Live[new(1)] = PropsClearTests.Object(1, PropsClearTests.WorldChest, new(.25, .25, .25));
+        Assert.True((await Run("copy")).Ok);
+        var guard = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var told = new TaskCompletionSource<EntityId>(TaskCreationOptions.RunContinuationsAsynchronously);
+        props.Inner.PendingGuard = guard.Task;
+        props.OnGuard = told.SetResult;
+        var pasting = Run("paste", "at=0,4,0");
+        var copy = await told.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.True(pipe.Cancel(Player, 0));
+        guard.SetResult(false);
+        var result = await pasting;
+        Assert.False(result.Ok);
+        // With undo off nothing else can take it away; with undo the paste's own entry does (the fake only counts that).
+        if (steps == 0) Assert.False(Assert.Single(props.Removals, r => r.Entity == copy).Options.Journal);
+        else Assert.Single(world.UndoneEntries);
+        Assert.True(props.Inner.Live.ContainsKey(new(1)));
+    }
+
+    /// <summary>The props fake, recording the tick of every placement, removal and contents read.</summary>
     private sealed class Recording(PropsBackendFake inner, Func<long> tick) : IPropWorld
     {
         public PropsBackendFake Inner { get; } = inner;
@@ -267,13 +307,23 @@ public sealed class PerfModObjectsTests
         public List<(EntityId Entity, long Tick)> Reads { get; } = [];
         public EntityId? FailRemoving { get; set; }
         public Action<int>? OnRemove { get; set; }
+        public List<long> Placed { get; } = [];
+        public Action<EntityId>? OnGuard { get; set; }
         public PropCatalogue Catalogue => Inner.Catalogue;
         public PlacedProp? Get(EntityId entity) => Inner.Get(entity);
         public IReadOnlyList<PlacedProp> Query(CellBox box) => Inner.Query(box);
         public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => Inner.MayChange(player, position, removal);
         public PropIdentityState IdentityState(EntityId entity) => Inner.IdentityState(entity);
-        public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
-            Inner.Place(template, position, rotation, usedItem, options, scale);
+        public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null)
+        {
+            Placed.Add(tick());
+            return Inner.Place(template, position, rotation, usedItem, options, scale);
+        }
+        public Task<bool> SuppressRandomLoot(EntityId entity)
+        {
+            OnGuard?.Invoke(entity);
+            return Inner.SuppressRandomLoot(entity);
+        }
         public bool Remove(EntityId entity, BuildOptions options)
         {
             if (entity == FailRemoving) return false;

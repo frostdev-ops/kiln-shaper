@@ -490,7 +490,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var entity = was.Entity;
             removing.Add(options =>
             {
-                if ((Props.Get(entity) != was || !confirmed && Props.ItemsInside(entity) is not 0))
+                if (Props.Get(entity) != was || !confirmed && Props.ItemsInside(entity) is not 0)
                     return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.clipboard.object_changed"));
                 // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled object; a
                 // cut or move goes whole, so that stops it.

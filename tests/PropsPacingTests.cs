@@ -223,6 +223,17 @@ public sealed class PropsPacingTests
     }
 
     [Fact]
+    public async Task Loot_chest_copies_go_again_when_keeping_them_empty_breaks_off()
+    {
+        f.Props.Catalogue = new([PropsCatalogueTests.Chair with { Name = "LootChest_Test" }], () => []);
+        for (uint i = 1; i <= 3; i++) f.Props.Live[new(i)] = PropsFixture.Chair(new(i), new(i, 2, 3)) with { TemplateName = "LootChest_Test" };
+        f.Props.PendingGuard = Task.FromException<bool>(new InvalidOperationException("gone"));
+        var result = await Run(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
+        Assert.False(result.Ok);
+        Assert.Equal(new uint[] { 1, 2, 3 }, f.Props.Live.Keys.Select(e => e.Value).Order());
+    }
+
+    [Fact]
     public async Task Canceling_before_the_first_change_changes_nothing()
     {
         Hall(2000);

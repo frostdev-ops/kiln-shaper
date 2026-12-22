@@ -307,14 +307,14 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                     early[i] = (chest, Props.Get(chest));
                     told.Add(Props.SuppressRandomLoot(chest));
                 }
+                waited = told.Any(t => !t.IsCompleted);
+                return (await Task.WhenAll(told)).All(ok => ok) ? null : ShaperLocale.In(language, "props.failed.empty_copy");
             }
             catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
             {
                 context.Services?.Log($"Shaper {Id} stopped at a loot chest: {e.Message}");
                 return ShaperLocale.In(language, "props.failed.place");
             }
-            waited = told.Any(t => !t.IsCompleted);
-            return (await Task.WhenAll(told)).All(ok => ok) ? null : ShaperLocale.In(language, "props.failed.empty_copy");
         }
 
         // Takes the copy made early for a change away again (none: fine); false when it's still there.
