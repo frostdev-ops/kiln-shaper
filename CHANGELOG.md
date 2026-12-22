@@ -131,6 +131,7 @@ We went through every part of Shaper for this version. These are the things you 
 - Shaper no longer promises that props outside a base stay: the game removes them at the next restart. Placing, moving or copying one there says so before and after.
 - Moving, turning or removing a loot chest of the world that nobody has opened yet now says that its loot is lost, so you can open it first.
 - Removing many props no longer makes the server stutter, and moving, turning or copying many makes it stutter less. One that somebody else used in the meantime stays where it is.
+- The first prop somebody places, moves, copies or removes after a server start no longer makes the server pause for a moment.
 - A large marked area no longer stops you from placing a prop, or from moving the one you aim at, hold or have chosen. The number of chosen props is right again after you remove some, undo, or mark another area.
 - The outlines of the game's invisible walls show only while you use the Props tool or its card. To see them with every tool, turn on "Always show wall outlines" on that card or in Settings.
 - Setting a zone with a name that already exists says that it replaces that zone and its rules. Jumping to a zone puts you on the ground at its middle, foot or top. If there is none, you go back to where you were, and the Zones card says so.

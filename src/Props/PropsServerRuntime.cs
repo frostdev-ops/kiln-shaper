@@ -12,6 +12,7 @@ public sealed class PropsServerRuntime : IShaperServerFeature
 {
     private static readonly ConditionalWeakTable<ShaperServices, PropHammerMaterials> materials = new();
     private readonly ModContext context;
+    private readonly ShaperServices services;
     private readonly PropHammerMaterials leases;
     private readonly IDisposable left, stopping, redone;
     private readonly PastedChestLoot chests;
@@ -22,6 +23,7 @@ public sealed class PropsServerRuntime : IShaperServerFeature
     public PropsServerRuntime(ModContext context, ShaperServices services)
     {
         this.context = context;
+        this.services = services;
         leases = MaterialsFor(services);
         context.Tick.Pre += OnTick;
         left = Events.On<PlayerLeftEvent>(e => leases.Leave(e.Player.Entity));
@@ -44,8 +46,9 @@ public sealed class PropsServerRuntime : IShaperServerFeature
         leases.Sweep();
         chests.RestoreMatches();
         if (++tick % WatchEveryTicks == 0) PropHistory.Shared.Watch();
+        if (tick % PrepareEveryTicks == 0 && services.World.Available) KilnPropWorld.For(services).Prepare();
     }
-    private const int WatchEveryTicks = 20;
+    private const int WatchEveryTicks = 20, PrepareEveryTicks = 100;
     private uint tick;
     public void Dispose()
     {

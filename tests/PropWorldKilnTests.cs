@@ -342,6 +342,27 @@ public sealed class PropWorldKilnTests
         public bool RemoveUnchangedEmptyProp(EntityId entity) => false;
     }
 
+    [Fact]
+    public void The_list_of_objects_is_there_before_the_first_player_needs_it()
+    {
+        var items = kiln.Items;
+        kiln.Items = [];
+        world.Prepare();
+        Assert.Equal(0, kiln.TemplateReads); // the game hasn't loaded its items yet
+        kiln.Items = items;
+        kiln.Loaded = false;
+        world.Prepare();
+        world.Prepare();
+        Assert.Equal(2, kiln.TemplateReads); // nor all of its objects
+        kiln.Loaded = true;
+        for (int i = 0; i < 3; i++) world.Prepare();
+        Assert.NotNull(world.Catalogue.ResolveObject(PropsCatalogueTests.ChairId));
+        Assert.Equal(3, kiln.TemplateReads);
+        world.Reset();
+        world.Prepare();
+        Assert.Equal(4, kiln.TemplateReads);
+    }
+
     private sealed class FakeKiln : IPropKiln
     {
         public readonly Dictionary<EntityId, PlacedProp> Live = [];

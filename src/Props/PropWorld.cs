@@ -236,6 +236,20 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
 
     private bool loaded;
 
+    /// <summary>Makes the list of the game's objects before anybody needs it: the first time takes about a quarter of a second, in
+    /// one tick. Costs nothing while the list is there and the items are the same.</summary>
+    internal void Prepare()
+    {
+        if (!kiln.TemplatesAvailable || !kiln.BuildAvailable || kiln.Items.Count == 0) return;
+        try
+        {
+            var list = Catalogue;
+            _ = list.Categories;
+            _ = list.ResolveObject(Guid.Empty); // sorts them by id
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { /* still loading: the next time */ }
+    }
+
     /// <summary>The server stops: the next one makes its own list of objects.</summary>
     internal void Reset()
     {
