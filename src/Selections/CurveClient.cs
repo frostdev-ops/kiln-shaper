@@ -346,7 +346,9 @@ public sealed class CurveDisplay
 
     /// <summary>The label's words.</summary>
     public static string LabelOf(int points, bool closed, long cells) =>
-        ShaperLocale.Get("tools.curve.label", points == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", points),
+        // 0: the server didn't count them.
+        ShaperLocale.Get(cells == 0 ? "tools.curve.label_uncounted" : "tools.curve.label", // text-keys: tools.curve.label, tools.curve.label_uncounted
+            points == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", points),
             closed ? ShaperLocale.Get("tools.curve.label_loop") : "", cells);
 
     /// <summary>The drawing for <paramref name="wire"/> on <paramref name="grid"/>; null when it isn't a curve or doesn't

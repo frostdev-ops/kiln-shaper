@@ -326,32 +326,48 @@ public sealed class OperationContext
     /// <summary>perf-mod: how many <see cref="OffTick"/> calls may run at once (Kiln runs two tasks per mod; 1 inline).</summary>
     public int Parallelism => Services?.Tasks is { OffTick: true } tasks ? Math.Max(1, tasks.Parallelism) : 1;
 
-    /// <summary>perf-mod: up to this many cell tests (<see cref="ISelection.ScanCells"/>, and cells in its box; about half a
-    /// millisecond) a count runs on the tick at once; more goes to a Kiln task.</summary>
+    /// <summary>perf-mod: an area of up to this many cell tests (<see cref="ISelection.ScanCells"/>) and cells in its box is counted on
+    /// the tick at once, in microseconds; a bigger one goes to a Kiln task.</summary>
     public const long InlineScanCells = 1 << 16;
 
-    /// <summary>perf-mod: counts a selection's cells when they aren't known yet (a curve, sphere, cylinder or outline visits
-    /// every cell): a small one here at once, a big one off the tick. Its <see cref="ISelection.CellCount"/> answers at once
-    /// afterwards. Returns it.</summary>
-    public Task<ISelection> Counted(ISelection selection)
+    /// <summary>perf-mod: counts a selection's cells when they aren't known yet: a small one here at once, a big one off the tick
+    /// (<see cref="Server.AreaCounts"/>: one at a time per player). Its <see cref="ISelection.CellCount"/> answers at once afterwards.
+    /// Returns it. An area past the edge of the world stays uncounted: nothing can be done with it, and it can be any size.</summary>
+    /// <param name="selection">The area.</param>
+    /// <param name="whileMarked">Only wanted as long as it is the area the player has marked.</param>
+    /// <exception cref="OperationCanceledException">The request was stopped, or the area replaced, before it was counted.</exception>
+    public Task<ISelection> Counted(ISelection selection, bool whileMarked = false)
     {
         ArgumentNullException.ThrowIfNull(selection);
         if (selection.CellCountKnown) return Task.FromResult(selection);
-        // The box bounds it too: a curve's ScanCells is its estimate, (length + 1) × its cross-section, which a short,
-        // thick one (one point: a ball) is far over.
-        if (selection.ScanCells <= InlineScanCells && selection.Bounds.Count <= InlineScanCells)
+        if (IsSmall(selection))
         {
             _ = selection.CellCount;
             return Task.FromResult(selection);
         }
-        return OffTickCount(selection);
+        return PastTheEdge(selection) ? Task.FromResult(selection) : OffTickCount();
+
+        async Task<ISelection> OffTickCount()
+        {
+            await State.Counts.Count(selection, Services?.Tasks ?? InlineShaperTasks.Instance,
+                whileMarked && ReferenceEquals(selection, State.Selection), Cancel);
+            return selection;
+        }
     }
 
-    private async Task<ISelection> OffTickCount(ISelection selection)
-    {
-        await OffTick("shaper.count", _ => selection.CellCount);
-        return selection;
-    }
+    /// <summary>The refusal for work that needs to know how many cells <paramref name="selection"/> has when <see cref="Counted"/> left it
+    /// uncounted: it goes past the edge of the world, or its count was stopped. Null: they are known.</summary>
+    public OperationOutcome? NotCounted(ISelection selection) =>
+        selection.CellCountKnown || IsSmall(selection) ? null
+        : PastTheEdge(selection) ? OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(Language, "errors.past_the_edge"))
+        : OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(Language, "errors.canceled_nothing_changed"));
+
+    // The box bounds it too: a curve's ScanCells is its estimate, (length + 1) × its cross-section, which a short, thick one (one
+    // point: a ball) is far over.
+    private static bool IsSmall(ISelection s) => s.ScanCells <= InlineScanCells && s.Bounds.Count <= InlineScanCells;
+
+    /// <summary>Whether an area goes past the edge of the world.</summary>
+    internal bool PastTheEdge(ISelection s) => World.Extent is { } world && SafeCells.PastTheEdge(s.Bounds, world);
 
     /// <summary>perf-mod (box-cap review): set by the request pipeline; takes from the player's budget for a shape about to
     /// be counted, and gives the refusal when it is spent.</summary>

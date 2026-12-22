@@ -45,14 +45,16 @@ public static class CurveSelections
     /// <summary>The curve a selection is, or null.</summary>
     public static CoreCurve? Of(ISelection? selection) => (selection as CoreSelection)?.Core.CurveShape;
 
-    /// <summary>"curve, 5 points, open, round 2 cells thick (1 m), 1,234 cells" style words for players.</summary>
-    public static string Describe(CoreCurve c, long cells, double cellSize = 0.5, string? language = null)
+    /// <summary>"curve, 5 points, open, round 2 cells thick (1 m), 1,234 cells" style words for players (<paramref name="cells"/> null:
+    /// "not counted yet").</summary>
+    public static string Describe(CoreCurve c, long? cells, double cellSize = 0.5, string? language = null)
     {
         var sb = new StringBuilder();
         sb.Append(c.Points.Count == 1 ? ShaperLocale.In(language, "tools.curve.describe.point") : ShaperLocale.In(language, "tools.curve.describe.points", c.Points.Count));
         if (c.Points.Count >= 3) sb.Append(c.Closed ? ShaperLocale.In(language, "tools.curve.describe.loop") : ShaperLocale.In(language, "tools.curve.describe.open"));
         sb.Append(ShaperLocale.In(language, "tools.curve.describe.part", Thickness(c, cellSize, language)));
-        sb.Append(cells == 1 ? ShaperLocale.In(language, "tools.curve.describe.cell") : ShaperLocale.In(language, "tools.curve.describe.cells", cells));
+        sb.Append(cells is null ? ShaperLocale.In(language, "tools.curve.describe.uncounted")
+            : cells == 1 ? ShaperLocale.In(language, "tools.curve.describe.cell") : ShaperLocale.In(language, "tools.curve.describe.cells", cells));
         return sb.ToString();
     }
 
@@ -193,7 +195,7 @@ public sealed class CurveOperation : ShaperOperation
             case null when !thicknessGiven && !ctx.Args.Has("size") && !ctx.Args.Has(CurveSelections.PointsKey):
                 return held is null
                     ? Done(ShaperLocale.In(ctx.Language, "tools.curve.none_yet", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language)))
-                    : SelOperation.Counted(ctx, state.Selection!, s => OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.status", CurveSelections.Describe(held, s.CellCount, ctx.World.CellSize, ctx.Language))));
+                    : SelOperation.Counted(ctx, state.Selection!, s => OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.status", CurveSelections.Describe(held, s.KnownCells(), ctx.World.CellSize, ctx.Language))));
             case null or "add" or "point" or "section":
                 break;
             case "undo" or "back" or "remove":
@@ -406,7 +408,7 @@ public sealed class CurveOperation : ShaperOperation
         ctx.State.Shape = SelectionShape.Curve;
         CurveSettings.Of(curve).Keep(ctx.State);
         return SelOperation.Counted(ctx, selection, s =>
-            OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.said_status", said, CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
+            OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.said_status", said, CurveSelections.Describe(curve, s.KnownCells(), ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
     }
 
     private static int Chebyshev(CellPos a, CellPos b) =>

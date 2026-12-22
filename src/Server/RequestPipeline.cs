@@ -277,6 +277,7 @@ public sealed class RequestPipeline
                 prepared = pending is { IsCompleted: false };
                 outcome = prepared && !await WarmedUp(pending!, player, state, job, changes)
                     ? OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"))
+                    : counts && (traits & OperationTraits.NeedsSelection) != 0 && ctx.NotCounted(selection!) is { } stopped ? stopped
                     : await Checked();
             }
             // Submit's own catch may be long gone here: a check that throws must still answer the player.
@@ -291,6 +292,7 @@ public sealed class RequestPipeline
                 if (ReferenceEquals(state.AreaRead, job)) state.AreaRead = null;
                 cts.Dispose();
             }
+            if (state.OwesCount) replies.Selection(player, state.Snapshot());
             if (ctx.Names.Count > 0) outcome = outcome with { Names = ctx.Names };
             if (!prepared && !outcome.Ok && BucketFor(state, traits, preview) == state.Ops && state.Refusals.TryTake(clockMs())) state.Ops.GiveBack();
             return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome; // text-keys: errors.preview.replaced, errors.preview.stopped
@@ -481,11 +483,11 @@ public sealed class RequestPipeline
     }
 
     /// <summary>perf-mod: the work before a request's checks: its selection's cells counted when it uses the selection and
-    /// they aren't known yet (a curve, sphere, cylinder or outline visits every cell: seconds for an admin's largest curve),
-    /// then the operation's own <see cref="IShaperWarmUp"/>. Null or completed: nothing to wait for.</summary>
+    /// they aren't known yet (for a preview only while the player has it marked), then the operation's own
+    /// <see cref="IShaperWarmUp"/>. Null or completed: nothing to wait for.</summary>
     private static Task? WarmUp(IShaperOperation op, OperationContext ctx, bool usesSelection)
     {
-        var counting = usesSelection && ctx.Selection is { } selection ? ctx.Counted(selection) : null;
+        var counting = usesSelection && ctx.Selection is { } selection ? ctx.Counted(selection, whileMarked: ctx.PreviewOnly) : null;
         if (counting is null || counting.IsCompletedSuccessfully) return (op as IShaperWarmUp)?.WarmUp(ctx);
         return CountThen(counting);
 
@@ -561,7 +563,7 @@ public sealed class RequestPipeline
         if (holdsJob && !job.WritesKnown && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && job.Footprint.Box is { } box)
             Services.Kept.Record(box, caller.SteamId, baseAreas, job.Reach);
         // perf-mod: a selection still being counted (a later request set it) is sent when that request ends.
-        if (state.Revision != revision && state.Selection is not { CellCountKnown: false }) replies.Selection(caller.Player, state.Snapshot());
+        if (state.Revision != revision && !state.Counts.Wants(state.Selection)) replies.Selection(caller.Player, state.Snapshot());
         return outcome;
     }
 
@@ -575,17 +577,18 @@ public sealed class RequestPipeline
         Services.Kept.Record(box, state.SteamId, reach: state.Job?.Reach);
     }
 
-    /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs: their edit, else a request
-    /// getting ready, else the newest copy, save or preview).</summary>
+    /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs: the count of their area, and their edit,
+    /// else a request getting ready, else the newest copy, save or preview).</summary>
     public bool Cancel(EntityId player, uint id)
     {
         if (!states.TryGetValue(player.Value, out var s)) return false;
+        bool counting = id == 0 && s.Counts.Stop();
         var job = s.Job is { } running && (id == 0 || running.RequestId == id) ? running
             : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming
             : s.Reading.LastOrDefault(r => id == 0 || r.RequestId == id);
         if (job is null)
         {
-            if (id != 0 || !BrushStrokeHistory.IsOpen(s)) return false;
+            if (id != 0 || !BrushStrokeHistory.IsOpen(s)) return counting;
             FinishBrushQuietly(s);
             return true;
         }
@@ -609,6 +612,7 @@ public sealed class RequestPipeline
         CancelQuietly(s.Job);
         CancelQuietly(s.WarmingUp);
         foreach (var reading in s.Reading.ToArray()) CancelQuietly(reading);
+        s.Counts.Stop();
         FinishBrushQuietly(s);
     }
 

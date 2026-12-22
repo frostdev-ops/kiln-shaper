@@ -668,7 +668,7 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
 /// selection, or with a radius in the round area around the player: that many cells across each way, from that many
 /// below the feet to as many above. drain-order: it empties the area from the top down, a slab across the whole area at
 /// a time (<see cref="DrainPlan"/>).</summary>
-public sealed class DrainOperation(ShaperServices services) : WaterOperation(services)
+public sealed class DrainOperation(ShaperServices services) : WaterOperation(services), IShaperWarmUp
 {
     /// <inheritdoc/>
     public override string Id => WaterIds.Drain;
@@ -687,6 +687,11 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
 
     /// <inheritdoc/>
     protected override string Label(string? language, int columns) => ShaperLocale.In(language, "water.label.drain", WaterWords.Columns(language, columns));
+
+    /// <inheritdoc/>
+    /// <remarks>It works around the player without a marked area, so the pipeline doesn't count one for it.</remarks>
+    public Task? WarmUp(OperationContext ctx) =>
+        ctx.Selection is { } s && !(Number(ctx, Ids.Radius, 0, 0, 1, int.MaxValue / 4, out _, out bool given) && given) ? ctx.Counted(s, ctx.PreviewOnly) : null;
 
     /// <inheritdoc/>
     protected override Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
@@ -710,6 +715,7 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
                     ? ShaperLocale.In(ctx.Language, "water.drain.no_selection_typed") : ShaperLocale.In(ctx.Language, "water.drain.no_selection"));
                 return null;
             }
+            if (ctx.NotCounted(s) is { } uncounted) { refusal = uncounted; return null; }
             if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
             if (OverLimit(ctx, s) is { } over) { refusal = over; return null; }
             return new Target(s.Bounds, CellsOf(s), null);

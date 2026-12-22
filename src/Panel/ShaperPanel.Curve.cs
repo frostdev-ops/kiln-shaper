@@ -94,10 +94,13 @@ public readonly record struct CurveLook(bool Flat, double Radius, double Width, 
         ? new(held.Section == (byte)Core.Selections.CurveSection.Flat, held.Radius, held.Width, held.Height)
         : new(picked == "flat", CoreCurve.DefaultRadius, CoreCurve.DefaultWidth, CoreCurve.DefaultHeight);
 
-    /// <summary>"5 points · open loop · 1,234 cells".</summary>
-    public static string Status(CurveWire held, long cells) => ShaperLocale.Get("panel.curve.status",
-        held.Points.Count == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", held.Points.Count),
-        held.Closed ? ShaperLocale.Get("panel.curve.state_loop") : ShaperLocale.Get("panel.curve.state_open"), cells);
+    /// <summary>"5 points · open loop · 1,234 cells" (0: the server didn't count them, so only the rest).</summary>
+    public static string Status(CurveWire held, long cells)
+    {
+        string points = held.Points.Count == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", held.Points.Count),
+            loop = held.Closed ? ShaperLocale.Get("panel.curve.state_loop") : ShaperLocale.Get("panel.curve.state_open");
+        return cells == 0 ? ShaperLocale.Get("panel.enter.with", points, loop) : ShaperLocale.Get("panel.curve.status", points, loop, cells);
+    }
 }
 
 /// <summary>The Curve part's sliders: they follow the held curve until the player drags one, then send the new value at

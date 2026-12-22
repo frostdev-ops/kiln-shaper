@@ -16,7 +16,7 @@ namespace KilnShaper.Props;
 /// props, stations, chests, trees, bushes, rocks and pickups. Flame Altars and blocked objects stay, objects with special
 /// settings stay where they are, a container with items is only moved or removed with <c>confirm</c>, and the reply says
 /// what stayed.</summary>
-public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
+public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IShaperWarmUp
 {
     protected IPropWorld Props { get; } = props;
     private readonly ConditionalWeakTable<OperationContext, Plan> plans = new();
@@ -37,6 +37,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     private ISelection? AreaOf(OperationContext context) =>
         Id == "prop-place" || context.Args.Has("entity") || context.Args.GetBool("picked") ? null : context.Selection;
 
+    /// <summary>The marked area's cells, for the size limit alone (<see cref="AreaLimit"/>).</summary>
+    public Task? WarmUp(OperationContext context) => AreaLimit.WarmUp(context, AreaOf(context));
+
     /// <summary>Remove objects over the marked area: Clear's sister on the Fill card, in its words ("objects", not "props").</summary>
     private bool ClearsObjects(OperationContext context) => Id == ShaperJobs.RemoveObjects && AreaOf(context) is not null;
 
@@ -48,9 +51,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         {
             if ((context.Request.Flags & RequestFlags.Temporary) != 0)
                 throw new ArgumentException(ShaperLocale.In(language, "props.refusals.temporary"));
-            if (AreaOf(context) is { } selection && context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
+            if (AreaLimit.Over(context, AreaOf(context)) is { } over)
             {
-                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(language, "props.refusals.smaller_area"));
+                refusal = over;
                 return OperationFootprint.None;
             }
             Plan plan;
@@ -456,7 +459,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             }
             note += Unopened(c, changes);
         }
-        return new(changes.ToArray(), FootprintOf(c, changes, AreaOf(c)?.CellCount ?? 1), note) { KeptItems = keptItems };
+        return new(changes.ToArray(), FootprintOf(c, changes, AreaLimit.Cells(c, AreaOf(c))), note) { KeptItems = keptItems };
     }
 
     /// <summary>The note for world loot chests nobody opened yet: a moved or turned one is a new, empty chest, and a removed
