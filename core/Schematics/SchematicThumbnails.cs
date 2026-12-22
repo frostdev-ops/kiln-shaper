@@ -12,10 +12,14 @@ public sealed record ThumbnailResult(byte[] Png, int DownsampleStep, int Sampled
 public static class SchematicThumbnails
 {
     /// <summary>Render material|fill&lt;&lt;8 cells, x fastest, to a transparent 128 or 256 pixel PNG. Occupancy-preserving
-    /// reduction scans at most 4 M cells and rasterizes at most 48³ / 96³ coarse cells. Props are gold diamond markers.</summary>
+    /// reduction scans at most 4 M cells and rasterizes at most 48³ / 96³ coarse cells. Props are gold diamond markers, thinned
+    /// evenly above <see cref="MaxMarkers"/>.</summary>
     public static ThumbnailResult Render(SchematicSize volume, ReadOnlySpan<ushort> cells,
         IReadOnlyDictionary<byte, ThumbnailColor> colors, IReadOnlyList<ThumbnailProp>? props = null, int size = 128)
         => RenderCore(volume, cells, colors, props, size);
+
+    /// <summary>The most markers one picture draws: more than it has room for.</summary>
+    public const int MaxMarkers = 50_000;
 
     private static ThumbnailResult RenderCore(SchematicSize volume, ReadOnlySpan<ushort> cells,
         IReadOnlyDictionary<byte, ThumbnailColor> colors, IReadOnlyList<ThumbnailProp>? props, int pixels)
@@ -24,7 +28,6 @@ public static class SchematicThumbnails
         ArgumentNullException.ThrowIfNull(colors);
         if (cells.Length != volume.Count) throw new ArgumentException("Cell count does not match dimensions.");
         if (pixels is not (128 or 256)) throw new ArgumentException("Thumbnail size must be 128 or 256.");
-        if (props?.Count > 50000) throw new ArgumentException("A thumbnail supports at most 50,000 prop markers.");
         if (props is not null && props.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z)
             || Math.Abs(p.X) > 1e9 || Math.Abs(p.Y) > 1e9 || Math.Abs(p.Z) > 1e9))
             throw new ArgumentException("Prop markers need finite cell positions within a billion cells of the origin.");
@@ -76,12 +79,12 @@ public static class SchematicThumbnails
                     if (!Solid(x, y, z + 1)) Quad(Screen(x0, y0, z1), Screen(x1, y0, z1), Screen(x1, y1, z1), Screen(x0, y1, z1), Shade(color, 150));
                     if (!Solid(x, y + 1, z)) Quad(Screen(x0, y1, z0), Screen(x1, y1, z0), Screen(x1, y1, z1), Screen(x0, y1, z1), color);
                 }
-        if (props is not null)
-            foreach (var prop in props)
-            {
-                Point p = Screen(prop.X, prop.Y, prop.Z);
-                Quad(new(p.X, p.Y - 3), new(p.X + 3, p.Y), new(p.X, p.Y + 3), new(p.X - 3, p.Y), new(255, 203, 85));
-            }
+        int every = Math.Max(1, (int)(((props?.Count ?? 0) + MaxMarkers - 1L) / MaxMarkers));
+        for (int i = 0; i < (props?.Count ?? 0); i += every)
+        {
+            Point p = Screen(props![i].X, props[i].Y, props[i].Z);
+            Quad(new(p.X, p.Y - 3), new(p.X + 3, p.Y), new(p.X, p.Y + 3), new(p.X - 3, p.Y), new(255, 203, 85));
+        }
         return new(PngEncoder.Encode(rgba, pixels), step, reduced.Length);
 
         void Quad(Point a, Point b, Point c, Point d, ThumbnailColor color) { Triangle(a, b, c, color); Triangle(a, c, d, color); }
