@@ -104,7 +104,7 @@ public sealed partial class ShaperPanel
             {
                 foreach (var list in new[] { "undo", "redo" })
                     for (int i = 0; i < Math.Clamp(result.Data.GetInt(list), 0, 12); i++)
-                        historyRows.Add(new(result.Data.GetLong($"{list}.{i}.id"), result.Data.GetString($"{list}.{i}.label", ShaperLocale.Get("panel.history.edit")), result.Data.GetLong($"{list}.{i}.cells"), list == "redo"));
+                        historyRows.Add(new(result.Data.GetLong($"{list}.{i}.id"), result.Data.GetString($"{list}.{i}.label", ShaperLocale.Get("panel.history.edit")), result.Data.GetLong($"{list}.{i}.cells"), list == "redo", result.Data.GetLong($"{list}.{i}.at")));
                 History.Replace(historyRows.DistinctBy(x => (x.Id, x.Undone)).Take(Math.Clamp(session.Grant.HistoryEntries, 0, 1024)));
                 int next = result.Data.GetInt("next", -1);
                 if (result.Data.GetBool("more") && next > historyOffset && next <= 2048)
@@ -113,7 +113,9 @@ public sealed partial class ShaperPanel
                     historyId = session.Send("history", new ShaperArgs().Set("offset", next).Set("limit", 12));
                 }
             }
-            Message = result.Text; return true;
+            // The list itself says how many there are, and the card says once that a restart empties it.
+            if (!result.Ok) Message = result.Text;
+            return true;
         }
         if (result.Id == keptId && keptId != 0)
         {

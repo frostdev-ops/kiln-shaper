@@ -64,7 +64,11 @@ public sealed partial class ShaperPanel
                 Disarm(); Drop(); debounce.Cancel();
                 job = r.Job;
                 if (r.Job is { } k && r.JobVariant is { } kv) variantOf[k.Id] = kv;
-                if (VariantOf(job) is { } v && KindOf(v) == JobKind.Area) Changed();
+                if (VariantOf(job) is { } v)
+                {
+                    TakeNumbers(v);
+                    if (KindOf(v) == JobKind.Area) Changed();
+                }
             }
             lastTerrainSample = null; // the Ground card's "Paint · Clay" line no longer says what is in hand
             Message = ShaperEscape.BackTo(r.Name);
@@ -195,8 +199,7 @@ public sealed partial class ShaperPanel
         // ux-hand: the tool in hand takes the material; a sample goes to Paint only from a tool that has none.
         object? taker = SampleTaker();
         bool swap = taker is not null && Swaps(taker);
-        bool change = swap && !replaceMix && !(changeSampled is { } filled && ReferenceEquals(filled.Of, SwapTool(taker!))
-            && filled.Picked == Signals.At(UiSignal.ToolPicked) && filled.Applied == Signals.At(UiSignal.Applied));
+        bool change = swap && !replaceMix && !ChangeFilled(SwapTool(taker!));
 
         // Never silently overwrite an active material mix (panel mix or external //brush mix pattern). "Change" has none.
         bool externalMix = job is null && armedTool is BrushDabTool extCheck
@@ -331,6 +334,10 @@ public sealed partial class ShaperPanel
     // A slider on its card arms the same tool anew: it is still the one whose "Change" was filled.
     private object SwapTool(object taker) => VariantOf(job) ?? taker;
 
+    /// <summary>The last sample filled <paramref name="tool"/>'s "Change": the next one is what it becomes.</summary>
+    private bool ChangeFilled(object tool) => changeSampled is { } filled && ReferenceEquals(filled.Of, tool)
+        && filled.Picked == Signals.At(UiSignal.ToolPicked) && filled.Applied == Signals.At(UiSignal.Applied);
+
     /// <summary>The kinds of brush that have a material of their own (Dig, Smooth and Level have none).</summary>
     internal static bool TakesMaterial(string brushKind) => brushKind is "add" or "paint" or "replace";
     private static string BrushKind(BrushDabTool brush) => brush.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add").ToLowerInvariant();
@@ -345,6 +352,7 @@ public sealed partial class ShaperPanel
         else
         {
             material = id; water = air = false; PatternColour = choice.Swatch;
+            MaterialWanted();
             if (replaceMix) mix.Clear();
             pendingMixSample = null;
         }
@@ -385,35 +393,6 @@ public sealed partial class ShaperPanel
         return TerrainSampleOutcome.Ok(notice);
 
         string NameOf(int? from) => from is not { } m ? "" : Materials.Of((byte)m)?.Name is { Length: > 0 } known ? known : KernelArgs.MaterialName((byte)m);
-    }
-
-    /// <summary>Draws the localized eyedropper hint, last sampled swatch/name and optional "Replace mix" button in the
-    /// Ground brush card (wired via coordinator INTEGRATION.patch in ShaperPanel.Drawing.cs).</summary>
-    internal void DrawTerrainSampleNotice(UiDraw ui, UiKit k, JobVariant v)
-    {
-        if (v.Group == "area") return;
-        if (!Shortcuts["sample"].IsNone)
-            PanelLayout.Note(ui, v.NeedsMaterial ? TerrainSampleText.PanelHintTool(ShaperHintBoard.KeyName(Shortcuts.Label("sample"))) : TerrainSampleText.PanelHint(ShaperHintBoard.KeyName(Shortcuts.Label("sample"))));
-        if (lastTerrainSample is not { } notice) return;
-        var c = ui.Cursor;
-        float side = k.U(22), gap = k.U(8), x = c.ScreenX, y = c.ScreenY;
-        var itemIcon = notice.Icon.IsNone ? null : Ui.ItemImage(notice.Icon);
-        if (itemIcon is not null) k.ItemSlot(x, y, x + side, y + side, itemIcon, false, default);
-        else
-        {
-            ui.DrawRect(x, y, x + side, y + side, notice.Swatch, k.U(3), filled: true);
-            ui.DrawRect(x, y, x + side, y + side, k.TokenColor(UiToken.Gold), k.U(3), filled: false);
-        }
-        blueprintTexts.Begin(k);
-        var banner = blueprintTexts.Fit(notice.BannerText, GameTextStyle.UiControl, Sz(k, 14), Math.Min(Sz(k, 14), 11), c.AvailWidth - side - gap, float.MaxValue, 3);
-        float words = banner.Lines.Count * k.LineHeight(GameTextStyle.UiControl, banner.Size);
-        BlueprintTexts.Draw(k, banner, x + side + gap, y + Math.Max(0, (side - words) / 2), GameTextStyle.UiControl);
-        PanelLayout.Block(ui, k, x, y, x + c.AvailWidth, y + Math.Max(side, words) + k.U(4));
-        if (pendingMixSample is { } pending && HasActiveMix &&
-            Chip(ui, "sample.replace_mix", TerrainSampleText.ReplaceMix(pending.Name)))
-        {
-            ApplyPendingSampleReplacingMix();
-        }
     }
 
     private static string ResolveSampleName(TerrainSampleMatch sample, MaterialChoice? existing)

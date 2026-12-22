@@ -103,6 +103,8 @@ public sealed partial class ShaperPanel
         }
         ReceiveSitePreview(r);
         BindPreview(r.Data);
+        NoteReady(r);
+        if (!same && SitePreview is null && !historyPreview) Message = ReadyLine(); // the count is another one now
         if (!enter) return true;
         if (same) Apply();
         else { Message = ShaperLocale.Get("toasts.preview_changed", ShaperLocale.Key("confirm")); SayUnseen(Message); }
@@ -115,7 +117,7 @@ public sealed partial class ShaperPanel
 
     /// <summary>A server that is busy, or an area out of reach for now, is asked again; the picture stays. Any other no is the answer
     /// Enter would get, so the preview goes and the player hears why.</summary>
-    private bool ReadRenewed(ShaperRefusal r) => Renewing(r.Id) && NotRenewed(r.Code, r.Text);
+    private bool ReadRenewed(ShaperRefusal r) => Renewing(r.Id) && NotRenewed(r.Code, ChestWords(r.Text, r.Data));
     private bool NotRenewed(RefusalCode code, string text)
     {
         bool enter = enterFor == State.PreviewId;

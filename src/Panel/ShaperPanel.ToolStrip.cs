@@ -296,7 +296,7 @@ public sealed partial class ShaperPanel
     // The material MakeDraft would send for it.
     private HandMaterial AreaMaterial(JobVariant v)
     {
-        if (KeepsGroundMaterial(v)) return new(HandMaterialKind.Own);
+        if (UsesGroundsOwn(v)) return new(HandMaterialKind.Own);
         if (!v.NeedsMaterial) return default;
         if (WaterFor(v)) return new(HandMaterialKind.Water);
         if (mix.Count > 0)

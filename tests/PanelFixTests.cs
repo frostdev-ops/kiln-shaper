@@ -159,25 +159,25 @@ public sealed class PanelFixTests
         using var p = Panel(session, said);
         Assert.True(p.OpenJob("shapes"));
         Assert.NotNull(p.ArmedTool);                                       // opening the card arms its highlighted Ball
-        Assert.Equal("Esc · Put tool away", p.EscapeLabel());
+        Assert.Equal("Put tool away · Esc", p.EscapeLabel());
         Assert.True(p.Choose("shapes", "shapes.sphere"));                   // an explicit tile pick stays armed
         Assert.NotNull(p.ArmedTool);
-        Assert.Equal("Esc · Put tool away", p.EscapeLabel());
+        Assert.Equal("Put tool away · Esc", p.EscapeLabel());
         p.Back();
         Assert.Equal("Tool put away", said[^1]);
         Assert.Null(p.ArmedTool);
         Assert.True(p.OpenJob("fill"));
         Assert.True(p.Stage(new("set", false, 1)));
-        Assert.Equal("Esc · Drop preview", p.EscapeLabel());
+        Assert.Equal("Drop preview · Esc", p.EscapeLabel());
         p.Back();
         Assert.Equal("Preview dropped", said[^1]);
         p.TabDown();                                                         // the card's Tab goes back to the world
         Assert.True(p.OpenJob("fill"));
         p.Palette.Browse();
-        Assert.Equal("Esc · Close tools", p.EscapeLabel());
+        Assert.Equal("Close tools · Esc", p.EscapeLabel());
         p.Back();
         Assert.Equal("Tool ring closed", said[^1]);
-        Assert.Equal("Esc · Close", p.EscapeLabel());
+        Assert.Equal("Close · Esc", p.EscapeLabel());
         p.Back();
         Assert.Equal("Panel closed", said[^1]);
         Assert.False(p.IsOpen);
@@ -191,7 +191,7 @@ public sealed class PanelFixTests
         using var p = Panel(session, said);
         Assert.True(p.OpenJob("fill"));
         p.OpenMaterialPicker();
-        Assert.Equal("Esc · Close picker", p.EscapeLabel());
+        Assert.Equal("Close picker · Esc", p.EscapeLabel());
         p.Back();
         Assert.Equal(["Material picker closed"], said);
         Assert.True(p.IsOpen);

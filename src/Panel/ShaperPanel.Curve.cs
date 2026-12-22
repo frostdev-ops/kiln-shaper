@@ -21,57 +21,67 @@ public sealed partial class ShaperPanel
         if (session.Connected && curveSliders.Due(Environment.TickCount64) is { } send) RequestFromUi("curve", send);
     }
 
+    private (CurveWire? Held, long Cells, int Words, string Text) curveStatus = (null, 0, -1, "");
+
     private void DrawCurveArea(UiDraw ui, UiKit k)
     {
         var s = session.Selection;
         var held = s.Selection is { Shape: SelectionShape.Curve, Curve: { } c } ? c : null;
         var look = CurveLook.Of(held, curveSliders.Section);
-        if (held is null)
-            PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.how_first"));
-        else
+        int points = held?.Points.Count ?? 0;
+        bool closed = held?.Closed == true;
+        if (held is not null)
         {
-            PanelLayout.Note(ui, CurveLook.Status(held, s.Cells));
-            PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.how"));
+            if (!ReferenceEquals(curveStatus.Held, held) || curveStatus.Cells != s.Cells || curveStatus.Words != footerWords)
+                curveStatus = (held, s.Cells, footerWords, CurveLook.Status(held, s.Cells));
+            Sentence(ui, k, curveStatus.Text, UiToken.Ink);
         }
-        ui.SectionDivider(ShaperLocale.Get("panel.curve.shape_heading"));
-        if (Chip(ui, "curve.round", ShaperLocale.Get("panel.curve.round"), !look.Flat)) { curveSliders.Section = "round"; RequestFromUi("curve", new ShaperArgs().Set("#0", "round")); }
-        if (Chip(ui, "curve.flat", ShaperLocale.Get("panel.curve.flat"), look.Flat, beside: true)) { curveSliders.Section = "flat"; RequestFromUi("curve", new ShaperArgs().Set("#0", "flat")); }
+        // how to draw it, until there is something drawn
+        if (points < 2) Sentence(ui, k, points == 0 ? ShaperLocale.Get("panel.curve.how_first") : ShaperLocale.Get("panel.curve.how"));
+        int shape = ButtonRow(ui, k, "curve.shape",
+        [
+            new(ChipLabel(ShaperLocale.Get("panel.curve.round"), "curve.round"), !look.Flat),
+            new(ChipLabel(ShaperLocale.Get("panel.curve.flat"), "curve.flat"), look.Flat),
+        ], ShaperLocale.Get("panel.curve.shape_heading"));
+        if (shape >= 0) { curveSliders.Section = shape == 0 ? "round" : "flat"; RequestFromUi("curve", new ShaperArgs().Set("#0", curveSliders.Section)); }
         long now = Environment.TickCount64;
         curveSliders.Adopt(look, now);
         if (look.Flat)
         {
-            float w = (float)curveSliders.Width, h = (float)curveSliders.Height;
-            if (TabCardControls.Number(ui, k, "curve.width", ShaperLocale.Get("panel.curve.width"), ref w, (float)CoreCurve.MinWidth, (float)CoreCurve.MaxWidth, 1, "%.0f"))
-                curveSliders.Change("width", MathF.Round(w), now);
-            if (TabCardControls.Number(ui, k, "curve.height", ShaperLocale.Get("panel.curve.height"), ref h, (float)CoreCurve.MinHeight, (float)CoreCurve.MaxHeight, 1, "%.0f"))
-                curveSliders.Change("height", MathF.Round(h), now);
+            int w = (int)Math.Round(curveSliders.Width), h = (int)Math.Round(curveSliders.Height);
+            if (CellsRow(ui, k, "curve.width", ShaperLocale.Get("panel.row.width"), ref w, (int)CoreCurve.MinWidth, (int)CoreCurve.MaxWidth)) curveSliders.Change("width", w, now);
+            if (CellsRow(ui, k, "curve.height", ShaperLocale.Get("panel.row.height"), ref h, (int)CoreCurve.MinHeight, (int)CoreCurve.MaxHeight)) curveSliders.Change("height", h, now);
         }
         else
         {
-            float r = (float)curveSliders.Radius;
-            if (TabCardControls.Number(ui, k, "curve.radius", ShaperLocale.Get("panel.curve.radius"), ref r, (float)CoreCurve.MinRadius, (float)CoreCurve.MaxRadius, 0.5f, "%.1f"))
-                curveSliders.Change("radius", MathF.Round(r * 2) / 2, now);
+            // the tube's size across; the server keeps it from the middle
+            int across = (int)Math.Round(curveSliders.Radius * 2);
+            if (CellsRow(ui, k, "curve.radius", ShaperLocale.Get("panel.row.size"), ref across, (int)(CoreCurve.MinRadius * 2), (int)(CoreCurve.MaxRadius * 2)))
+                curveSliders.Change("radius", across / 2d, now);
         }
-        if (cellSize > 0) PanelLayout.Note(ui, CurveLook.Metres(look.Flat, curveSliders.Radius, curveSliders.Width, curveSliders.Height, cellSize));
-        ui.SectionDivider(ShaperLocale.Get("panel.curve.points_heading"));
-        int points = held?.Points.Count ?? 0;
-        bool closed = held?.Closed == true;
-        if (points < 3) PanelLayout.Note(ui, points == 0 ? ShaperLocale.Get("panel.curve.no_points", ShaperLocale.Key("settings")) : points == 2 ? ShaperLocale.Get("panel.curve.one_more") : ShaperLocale.Get("panel.curve.more", 3 - points));
-        if (Chip(ui, "curve.loop", closed ? ShaperLocale.Get("panel.curve.open_loop") : ShaperLocale.Get("panel.curve.close_loop"), closed, disabled: points < 3))
-            RequestFromUi("curve", new ShaperArgs().Set("#0", closed ? "open" : "close"));
-        if (Chip(ui, "curve.undo", ShaperLocale.Get("panel.curve.undo"), disabled: points == 0, beside: true)) RequestFromUi("curve", new ShaperArgs().Set("#0", "undo"));
-        if (Chip(ui, "curve.clear", ShaperLocale.Get("panel.curve.clear"), disabled: points == 0, beside: true)) { Drop(); RequestFromUi("curve", new ShaperArgs().Set("#0", "clear")); }
-        ui.SectionDivider(ShaperLocale.Get("panel.curve.path_heading"));
-        PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.path_note"));
-        if (Chip(ui, "curve.make_path", ShaperLocale.Get("panel.curve.make_path"), disabled: points == 0))
-            Choose("fill", "fill.path");
-        // protect-scope (Wulfhram, 12-21): the curve only marks where; say how to build the road or wall, with a button for it,
-        // and (admins) where the switch for Flame Altars and full chests is: on the card of the tool used, not here.
-        ui.SectionDivider(ShaperLocale.Get("panel.curve.build_heading"));
-        PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.build_note"));
-        if (Chip(ui, "curve.fill", ShaperLocale.Get("panel.curve.fill_it"), disabled: points == 0))
-            Choose("fill", "fill.set");
-        if (session.Grant.Admin) PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.protected_note"));
+        int edit = ButtonRow(ui, k, "curve.points",
+        [
+            new(ChipLabel(closed ? ShaperLocale.Get("panel.curve.open_loop") : ShaperLocale.Get("panel.curve.close_loop"), "curve.loop"), closed, Disabled: points < 3,
+                Hint: points >= 3 ? null : points == 2 ? ShaperLocale.Get("panel.curve.one_more") : Numbered("curve.more", new(3 - points), static n => ShaperLocale.Get("panel.curve.more", n.A))),
+            new(ChipLabel(ShaperLocale.Get("panel.curve.undo"), "curve.undo"), Disabled: points == 0),
+            new(ChipLabel(ShaperLocale.Get("panel.curve.clear"), "curve.clear"), Disabled: points == 0),
+        ], version: closed ? 1 : 0);
+        switch (edit)
+        {
+            case 0: RequestFromUi("curve", new ShaperArgs().Set("#0", closed ? "open" : "close")); break;
+            case 1: RequestFromUi("curve", new ShaperArgs().Set("#0", "undo")); break;
+            case 2: Drop(); RequestFromUi("curve", new ShaperArgs().Set("#0", "clear")); break;
+        }
+        // protect-scope (Wulfhram, 12-21): the curve only marks where; its two buttons say what builds it, and (admins) where the
+        // switch for Flame Altars and full chests is: on the card of the tool used, not here.
+        Section(ui, k, ShaperLocale.Get("panel.curve.build_heading"));
+        int build = ButtonRow(ui, k, "curve.build",
+        [
+            new(ChipLabel(ShaperLocale.Get("panel.curve.fill_it"), "curve.fill"), Disabled: points == 0, Hint: ShaperLocale.Get("panel.curve.build_note")),
+            new(ChipLabel(ShaperLocale.Get("panel.curve.make_path"), "curve.make_path"), Disabled: points == 0, Hint: ShaperLocale.Get("panel.curve.path_note")),
+        ]);
+        if (build >= 0) Choose("fill", build == 0 ? "fill.set" : "fill.path");
+        if (session.Grant.Admin) Sentence(ui, k, ShaperLocale.Get("panel.curve.protected_note"));
     }
 }
 
@@ -89,11 +99,6 @@ public readonly record struct CurveLook(bool Flat, double Radius, double Width, 
     public static string Status(CurveWire held, long cells) => ShaperLocale.Get("panel.curve.status",
         held.Points.Count == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", held.Points.Count),
         held.Closed ? ShaperLocale.Get("panel.curve.state_loop") : ShaperLocale.Get("panel.curve.state_open"), cells);
-
-    /// <summary>"1.5 m across" for a round curve, "3 m wide and 0.5 m tall" for a flat one.</summary>
-    public static string Metres(bool flat, double radius, double width, double height, double cellSize) => flat
-        ? ShaperLocale.Get("panel.curve.metres_flat", width * cellSize, height * cellSize)
-        : ShaperLocale.Get("panel.curve.metres_round", radius * 2 * cellSize);
 }
 
 /// <summary>The Curve part's sliders: they follow the held curve until the player drags one, then send the new value at

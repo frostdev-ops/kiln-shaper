@@ -38,8 +38,11 @@ public sealed class PanelChromeLayoutTests
         {
             var left = PanelChromeLayout.Options(width, height, scale, cardWidth, 576, true, SideDock.Right);
             var right = PanelChromeLayout.Options(width, height, scale, cardWidth, 576, true, SideDock.Left);
-            Assert.Equal(left.Card.X, width - right.Card.Right, 2);                 // the other side's mirror image
-            Assert.Equal(left.Flyout.X, width - right.Flyout.Right, 2);
+            // the other side's mirror image, moved in where there is room beside Kiln's status box
+            float moved = width - right.Card.Right - left.Card.X, box = PanelChromeLayout.StatusBox * new ShaperUiLayout(width, height, scale).HudUnit;
+            Assert.True(moved is > -.01f and < .01f || Math.Abs(width - right.Card.Right - box) < .01f, $"{width}x{height}@{scale}, {cardWidth}: moved {moved}");
+            Assert.Equal(left.Flyout.X + moved, width - right.Flyout.Right, 2);
+            Assert.True(right.Flyout.X >= PanelChromeLayout.Gap - .01f);
             Assert.Equal(left.Card.Y, left.Flyout.Y);                              // tops lined up, the picker on the inner side
             Assert.True(left.Flyout.X > left.Card.Right && right.Flyout.Right < right.Card.X);
         }
@@ -48,6 +51,27 @@ public sealed class PanelChromeLayoutTests
         if (488 * scale + 48 <= width / 2f) Assert.True(card.Right <= width / 2f - 24, $"{width}x{height}@{scale}: {card}");
         // and keeps its top whatever its height is
         Assert.Equal(card.Y, PanelChromeLayout.Options(width, height, scale, 488, 200, false).Card.Y);
+    }
+
+    /// <summary>Side panel on the left, card on the right: Kiln's status box is there too (its last 456 HUD units from the top, 12 to
+    /// 272 from the edge). The card stands beside it wherever that still leaves the crosshair clear.</summary>
+    [Theory]
+    [InlineData(1920, 1080, 1f, true)]
+    [InlineData(2560, 1440, 1.33f, true)]
+    [InlineData(3440, 1440, 1.33f, true)]
+    [InlineData(3840, 2160, 2f, true)]
+    [InlineData(1280, 720, .667f, true)]
+    [InlineData(1920, 1080, 1.5f, false)] // the biggest interface size: beside the box it would lie over the crosshair
+    public void A_card_on_the_right_stays_clear_of_the_status_box_where_the_crosshair_leaves_room(int width, int height, float scale, bool room)
+    {
+        var card = PanelChromeLayout.Options(width, height, scale, 488, 576, false, SideDock.Left).Card;
+        float hu = new ShaperUiLayout(width, height, scale).HudUnit;
+        Assert.True(card.X >= width / 2f + PanelChromeLayout.Gap - .01f, $"the crosshair: {card}");
+        Assert.True(card.Y < ShaperPanel.TopRightHudBottom * hu);                    // beside each other, not one under the other
+        Assert.Equal(room, card.Right <= width - 272 * hu);
+        // the mirrored case has nothing to stay clear of
+        Assert.Equal(Math.Min(PanelChromeLayout.SideMargin * scale, width / 2f - PanelChromeLayout.Gap - 488 * scale),
+            PanelChromeLayout.Options(width, height, scale, 488, 576, false).Card.X, 1);
     }
 
     [Fact]

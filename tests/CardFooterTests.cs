@@ -44,7 +44,7 @@ public sealed class CardFooterTests : IDisposable
     }
 
     internal static FooterInput Input(float widthUnits, float scale, float textScale, string? message, string apply = "Build the outline · Enter##footer.apply",
-        string esc = "Esc · Fewer options##footer.esc", bool active = false, float room = 0) =>
+        string esc = "Fewer options · Esc##footer.esc", bool active = false, float room = 0) =>
         new(widthUnits * scale, scale, active, apply, "Build the outline##footer.apply", active ? null : esc, active ? null : "Fewer · Esc##footer.esc",
             active ? null : "Undo##footer.undo", message, 1, textScale, room);
 
@@ -154,7 +154,7 @@ public sealed class CardFooterTests : IDisposable
     public void A_row_that_is_too_wide_takes_Esc_s_short_form_then_the_first_button_s_then_smaller_text()
     {
         var font = new Font();
-        const string esc = "Esc · Fewer options##footer.esc", escShort = "Fewer · Esc##footer.esc";
+        const string esc = "Fewer options · Esc##footer.esc", escShort = "Fewer · Esc##footer.esc";
         var wide = CardFooterLayout.Build(Input(900 - 48, 1, 1, null), font);
         Assert.Equal("Build the outline · Enter##footer.apply", wide.Buttons[0].Label);
         Assert.Equal(esc, wide.Buttons[1].Label);
@@ -343,9 +343,9 @@ public sealed class CardFooterTests : IDisposable
         Assert.True(p.OpenJob("fill"));
         Assert.True(p.Choose("fill", "fill.path"));
         p.ToggleMoreOptions();
-        Assert.Equal("Esc · Fewer options", p.EscapeLabel());
+        Assert.Equal("Fewer options · Esc", p.EscapeLabel());
         Assert.True(p.Choose("area", "area.curve"));
-        Assert.NotEqual("Esc · Fewer options", p.EscapeLabel());
+        Assert.NotEqual("Fewer options · Esc", p.EscapeLabel());
 
         foreach (var j in ShaperJobs.Ring.Concat(ShaperJobs.Pills))
         {
@@ -355,15 +355,15 @@ public sealed class CardFooterTests : IDisposable
             string label = p.EscapeLabel();
             if (ShaperPanel.DrawsMoreOptions(j))
             {
-                Assert.Equal("Esc · Fewer options", label);
+                Assert.Equal("Fewer options · Esc", label);
                 p.Back();
                 Assert.Equal("More options closed", said[^1]);
                 continue;
             }
-            Assert.NotEqual("Esc · Fewer options", label);
+            Assert.NotEqual("Fewer options · Esc", label);
             p.Back();
             Assert.NotEqual("More options closed", said[^1]);               // the label said what Esc did
-            Assert.Equal(label.Replace("Esc · ", ""), StepNamed(said[^1]));
+            Assert.Equal(label.Replace(" · Esc", ""), StepNamed(said[^1]));
         }
         Assert.Contains(ShaperJobs.Ring.Concat(ShaperJobs.Pills), j => !ShaperPanel.DrawsMoreOptions(j) && j.Id == "area");
     }
@@ -389,7 +389,7 @@ public sealed class CardFooterTests : IDisposable
         Assert.True(p.OpenJob("shapes"));
         p.ToggleMoreOptions();
         Assert.True(p.ArmTool(new("set", false, 1), "Brush"));            // //brush and friends: the card has no job
-        Assert.Equal("Esc · Put tool away", p.EscapeLabel());
+        Assert.Equal("Put tool away · Esc", p.EscapeLabel());
     }
 
     // ---------------------------------------------------------------- 4. a stale message from another tool
@@ -483,7 +483,7 @@ public sealed class CardFooterTests : IDisposable
 
     /// <summary>What the shortest card (Area, History) leaves its body and footer, in units. Measured on pictures of the real panel:
     /// an admin's card has a second row of buttons above the body, and the rows above grow with the Text size.</summary>
-    private static float CardAreaUnits(bool admin, float textScale) => (admin ? 356 : 404) - 27.5f * (textScale - 1);
+    internal static float CardAreaUnits(bool admin, float textScale) => (admin ? 356 : 404) - 27.5f * (textScale - 1);
     private const float FillCardAreaUnits = 404; // an ordinary player's at 100 %
 
     /// <summary>A protection refusal as the server composes it (RequestPipeline: the nearest object with how far and which way,
@@ -509,12 +509,12 @@ public sealed class CardFooterTests : IDisposable
             string text = Protected(lang, false, several);
             Assert.DoesNotContain("{", text);
             var font = new Font();
-            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1, text, esc: "Esc · Close##footer.esc"), font);
+            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1, text, esc: "Close · Esc##footer.esc"), font);
             var rooms = PanelLayout.CardRooms(CardAreaUnits(false, 1), l, 8, 1, false);
             Assert.True(l.FitsIn(rooms.Footer), $"{lang} several={several}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
         }
         // at 140 % the usual refusal (one object) still fits
-        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, Protected(lang, false, false), esc: "Esc · Close##footer.esc"), new Font());
+        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, Protected(lang, false, false), esc: "Close · Esc##footer.esc"), new Font());
         Assert.True(one.FitsIn(PanelLayout.CardRooms(CardAreaUnits(false, 1.4f), one, 8, 1, false).Footer), $"{lang}: {one.Lines} lines at 140 %");
     }
 
@@ -536,7 +536,7 @@ public sealed class CardFooterTests : IDisposable
                         float area = compact ? 600 - (40 + 36 + 34 + 8) * scale : CardAreaUnits(admin, ts);
                         float room = PanelLayout.FooterRoom(area, 8 * scale, scale);
                         var font = new Font();
-                        CardFooterLayout Foot(string message) => CardFooterLayout.Build(Input(NarrowCardUnits, scale, ts, message, esc: "Esc · Close##footer.esc", room: room), font);
+                        CardFooterLayout Foot(string message) => CardFooterLayout.Build(Input(NarrowCardUnits, scale, ts, message, esc: "Close · Esc##footer.esc", room: room), font);
                         var l = Foot(text);
                         var rooms = PanelLayout.CardRooms(area, l, 8 * scale, scale, compact);
                         string what = $"{lang} {ts} compact={compact} admin={admin} several={several}: {l.Lines} lines at {l.TextSize}";
@@ -552,7 +552,7 @@ public sealed class CardFooterTests : IDisposable
                             Assert.True(usual.FitsIn(PanelLayout.CardRooms(area, usual, 8 * scale, scale, compact).Footer), $"{what}: {usual.Input.Message}");
                         }
                         Usual(Foot("Make path would change nothing here."));
-                        Usual(CardFooterLayout.Build(l.Input with { Message = "Ready", Esc = "Esc · Fewer options##footer.esc" }, font));
+                        Usual(CardFooterLayout.Build(l.Input with { Message = "Ready", Esc = "Fewer options · Esc##footer.esc" }, font));
                     }
     }
 
@@ -569,7 +569,7 @@ public sealed class CardFooterTests : IDisposable
         foreach (float ts in new[] { 1f, 1.2f, 1.4f })
         {
             float area = CardAreaUnits(true, ts), room = PanelLayout.FooterRoom(area, 8, 1);
-            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, ts, text, esc: "Esc · Close##footer.esc", room: room), new Font());
+            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, ts, text, esc: "Close · Esc##footer.esc", room: room), new Font());
             var rooms = PanelLayout.CardRooms(area, l, 8, 1, false);
             Assert.True(l.FitsIn(rooms.Footer), $"{lang} {ts}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
         }
@@ -658,10 +658,10 @@ public sealed class CardFooterTests : IDisposable
         Assert.True(p.MoreOptionsSet);
         Assert.True(p.Choose("area", "area.curve"));                        // Edit curve
         Assert.True(p.MoreOptionsOpen);
-        Assert.NotEqual("Esc · Fewer options", p.EscapeLabel());           // the Curve card doesn't draw the fold: Esc skips it
+        Assert.NotEqual("Fewer options · Esc", p.EscapeLabel());           // the Curve card doesn't draw the fold: Esc skips it
         Assert.True(p.Choose("fill", "fill.path"));                         // Make path: the switch that applies is still in view
         Assert.True(p.MoreOptionsOpen);
-        Assert.Equal("Esc · Fewer options", p.EscapeLabel());
+        Assert.Equal("Fewer options · Esc", p.EscapeLabel());
         Assert.True(p.OpenJob("shapes"));
         Assert.True(p.MoreOptionsOpen);
         // nothing chosen in it: another card folds it, as before
