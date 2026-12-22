@@ -190,7 +190,7 @@ public sealed class ChestOperation : ChestOperationBase
         {
             context.State.Extra[PreviewKey] = new PreviewStamp(context.Request.Seed, p.At, p.Target?.Chest ?? EntityId.None, context.Args.Items.Where(a => a.Key != "expected").ToArray());
             var target = p.Target ?? new ChestTarget(EntityId.None, p.Look!.DisplayName, p.At);
-            return OperationOutcome.Done(p.Action == "place" ? ShaperLocale.In(context.Language, "chests.ready_place")
+            return OperationOutcome.Done(p.Action == "place" ? ShaperLocale.In(context.Language, "chests.ready_place") + Props.OutsideBases.Note(context, [p.At])
                 : ShaperLocale.In(context.Language, "chests.ready_change"), data: PointData(target));
         }
         // The panel freezes a nonzero seed with each preview. A chest replaced at the same aim between preview and
@@ -239,7 +239,7 @@ public sealed class ChestOperation : ChestOperationBase
             }
             if (!result.Ok) return ChestFeedback.Outcome(result, "", context.Language);
             configured = true;
-            return OperationOutcome.Done(ShaperLocale.In(context.Language, "chests.placed"), journal: group.Commit(), data: PointData(new(chest, p.Look!.DisplayName, p.At)));
+            return OperationOutcome.Done(ShaperLocale.In(context.Language, "chests.placed") + Props.OutsideBases.Note(context, [p.At]), journal: group.Commit(), data: PointData(new(chest, p.Look!.DisplayName, p.At)));
         }
         finally
         {

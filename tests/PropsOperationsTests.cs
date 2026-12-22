@@ -281,8 +281,8 @@ public sealed class PropsOperationsTests
     }
 
     [Theory]
-    [InlineData("prop-move", 1, "This is a set-up loot chest. Move it from the Chests tab, or clear it first.")]
-    [InlineData("prop-rotate", 1, "This is a set-up loot chest. Move it from the Chests tab, or clear it first.")]
+    [InlineData("prop-move", 1, "This is a set-up loot chest. Clear its loot settings first (World tools > Loot chests > Saved chests), move it, then set it up again.")]
+    [InlineData("prop-rotate", 1, "This is a set-up loot chest. Clear its loot settings first (World tools > Loot chests > Saved chests), move it, then set it up again.")]
     [InlineData("prop-move", 2, "This altar has special settings")]
     [InlineData("prop-rotate", 2, "This altar has special settings")]
     [InlineData("prop-move", 4, "This prop is hidden from some players")]
