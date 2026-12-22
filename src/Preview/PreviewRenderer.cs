@@ -47,7 +47,7 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
     private const double NativeReach = 65536;
 
     // One colour's faces and their batch. The render thread alone uses what isn't readonly.
-    private sealed class Layer(PreviewKind kind, WorldFace[] faces, WorldPosition origin, WorldPosition grid, double cellSize,
+    private sealed class Layer(PreviewKind kind, WorldFace[] faces, ulong mark, WorldPosition origin, WorldPosition grid, double cellSize,
         IPreviewFaceBatch? batch, bool hidden)
     {
         private bool hidden = hidden, ended = batch is null;
@@ -56,6 +56,8 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
 
         public PreviewKind Kind => kind;
         public WorldFace[] Faces => faces;
+        /// <summary>What it shows, as one number (<see cref="Shows"/>).</summary>
+        public ulong Mark => mark;
         public WorldPosition Origin => origin;
         public WorldPosition Grid => grid;
         public double CellSize => cellSize;
@@ -149,11 +151,42 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
             batch = backend.Create(faces, options with { Origin = origin, Hidden = hide, Priority = options.Priority + (int)preview.Kind });
             if (!batch.Live) { batch.Dispose(); batch = null; }
         }
-        Layer[] next = [.. now.Where(l => l.Kind != preview.Kind), new Layer(preview.Kind, faces, origin, grid, size, batch, hide)];
+        Layer[] next = [.. now.Where(l => l.Kind != preview.Kind), new Layer(preview.Kind, faces, MarkOf(given), origin, grid, size, batch, hide)];
         layers = [.. next.OrderBy(l => l.Kind)];
         foreach (var layer in now)
             if (layer.Kind == preview.Kind) layer.Release();
         return true;
+    }
+    /// <summary>Whether <paramref name="colours"/> would draw the picture that is there already.</summary>
+    internal bool Shows(IReadOnlyList<ShaperPreview> colours)
+    {
+        var now = layers;
+        int left = 0;
+        foreach (var layer in now) if (layer.Faces.Length > 0) left++;
+        foreach (var colour in colours)
+        {
+            if (colour.Faces.Count == 0) continue;
+            bool found = false;
+            foreach (var layer in now)
+                found |= layer.Kind == colour.Kind && layer.Grid == colour.Origin && layer.CellSize == colour.CellSize &&
+                    layer.Faces.Length == colour.Faces.Count && layer.Mark == MarkOf(colour.Faces);
+            if (!found) return false;
+            left--;
+        }
+        return left == 0;
+    }
+    private static ulong MarkOf(IReadOnlyList<BuildSurfaceFace> faces)
+    {
+        ulong mark = 14695981039346656037;
+        for (int i = 0; i < faces.Count; i++)
+        {
+            var f = faces[i];
+            mark = (mark ^ (uint)f.Cell.X) * 1099511628211;
+            mark = (mark ^ (uint)f.Cell.Y) * 1099511628211;
+            mark = (mark ^ (uint)f.Cell.Z) * 1099511628211;
+            mark = (mark ^ (uint)f.Direction) * 1099511628211;
+        }
+        return mark;
     }
     private static bool Valid(double v) => double.IsFinite(v) && Math.Abs(v) <= 1e9;
 

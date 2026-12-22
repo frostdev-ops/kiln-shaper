@@ -1009,6 +1009,7 @@
     "select_first": "Select an area first.",
     "getting_preview": "Getting a preview... {0} makes the change, {1} drops it.",
     "preview_not_ready": "The preview isn't ready yet.",
+    "preview_changed": "Something changed here, so this is a new preview. Press {0} or click it again to make it.",
     // a click while a change is being made; {0} the key that stops it (Esc)
     "still_making": "Still making the last change. {0} stops it.",
     // R or M with something in the hand that has no sides to turn; {0} its name (Ball)
