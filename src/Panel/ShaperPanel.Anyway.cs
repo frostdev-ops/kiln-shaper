@@ -2,6 +2,7 @@ using System.Globalization;
 using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
+using KilnShaper.Site;
 
 namespace KilnShaper.Panel;
 
@@ -105,21 +106,22 @@ public sealed partial class ShaperPanel : IAnywaySwitch
     // ---- where the switch is, for a change the open card's "More options" doesn't belong to ----
 
     private uint turnedDown;         // the last preview the server turned down, or whose change it did
+    private uint blueprintPreview;   // the last preview of a blueprint: its change can be refused after the blueprint was put away
     private bool blueprintStopped;   // something protected stopped a blueprint, and no change was made since
+    private bool blueprintProtected; // the card's switch. Not More options' own: on for a blueprint, it never goes with a brush or another tool
 
     /// <summary>Whether the Blueprints card has "Include protected objects and zones": to an admin, from the first blueprint that was
-    /// stopped until a change is made, and while it is on. It stays when the blueprint in the hand is put away, as opening the card
-    /// from the ring does: the next one placed goes with it. A blueprint fitted to the ground has its own way out, which its refusal
-    /// says.</summary>
-    internal bool BlueprintOffersProtected { get { lock (gate) return session.Grant.Admin && !siteFit && (blueprintStopped || includeProtected); } }
-    internal bool BlueprintIncludesProtected { get { lock (gate) return includeProtected; } }
+    /// stopped until a change is made. It stays when the blueprint in the hand is put away, as opening the card from the ring does: the
+    /// next one placed goes with it. A blueprint fitted to the ground has its own way out, which its refusal says.</summary>
+    internal bool BlueprintOffersProtected { get { lock (gate) return session.Grant.Admin && !siteFit && blueprintStopped; } }
+    internal bool BlueprintIncludesProtected { get { lock (gate) return blueprintProtected; } }
 
     internal void SetBlueprintProtected(bool on)
     {
         lock (gate)
         {
-            if (includeProtected == on || !BlueprintOffersProtected) return;
-            includeProtected = on;
+            if (blueprintProtected == on || !BlueprintOffersProtected) return;
+            blueprintProtected = on;
             BlueprintInHand?.IncludeProtected(on);
         }
     }
@@ -133,7 +135,9 @@ public sealed partial class ShaperPanel : IAnywaySwitch
     {
         if (r.Code != RefusalCode.Protected || asked is null || !session.Grant.Admin ||
             AnywayWords.Between(r.Text, ShaperLocale.Get("errors.protected.in_the_way_admin", AnywayWords.Gap)) is not { } what) return r;
-        if (asked.Operation == "paste" && BlueprintInHand is not null)
+        // fitted to the ground it has no switch, on neither card (a zone made since its preview: the server says that in its general words)
+        if (asked.Parameters?.GetValueOrDefault(SiteArgs.Site) == "1") return r with { Text = ShaperLocale.Get("site.errors.protected_admin", what) };
+        if (asked.Operation == "paste" && State.PreviewId == blueprintPreview)
         {
             blueprintStopped = true;
             return r with { Text = ShaperLocale.Get("errors.protected.in_the_way_admin_blueprint", what) };

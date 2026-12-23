@@ -384,6 +384,8 @@ public sealed class AnywayTests
         Click(r, 9);
         Assert.False(r.WithProtected);                       // an admin no more
         Assert.False(r.Panel.BlueprintOffersProtected);
+        r.Session.Grant = r.Session.Grant with { Admin = true }; r.Session.GrantChange(); r.Panel.Tick();
+        Assert.False(r.Panel.BlueprintOffersProtected || r.Panel.BlueprintIncludesProtected); // and it isn't still there later
     }
 
     [Fact]
@@ -403,6 +405,62 @@ public sealed class AnywayTests
         fitted.Refuse(fitted.Last.Id, "paste", RefusalCode.Protected, elsewhere, null);
         Assert.Equal(elsewhere, fitted.Panel.Message);
         Assert.False(fitted.Panel.BlueprintOffersProtected);
+    }
+
+    /// <summary>On for a blueprint, the switch goes with no other tool (a brush would keep it for every stroke), and what More options of
+    /// another tool left on doesn't go with a blueprint: neither card shows the other's.</summary>
+    [Fact]
+    public void The_blueprints_switch_and_more_options_are_two()
+    {
+        using var r = new Rig(card: "blueprints");
+        HoldBlueprint(r); Click(r);
+        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick();
+        Assert.True(r.WithProtected);
+        foreach (string id in new[] { "ground.dig", "fill.clearcube", "copy.paste" })
+        {
+            Assert.True(r.Panel.Choose(id[..id.IndexOf('.')], id));
+            Assert.False(r.Panel.DraftFor(r.Panel.CurrentVariant!).IncludeProtected, id);
+        }
+
+        using var other = new Rig(card: "fill");
+        other.Panel.SetIncludeProtected(true);
+        HoldBlueprint(other); Click(other);
+        Assert.False(other.WithProtected);
+        Assert.False(other.Panel.BlueprintOffersProtected);
+        other.Refuse(other.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        Assert.True(other.Panel.BlueprintOffersProtected);
+        Assert.False(other.Panel.BlueprintIncludesProtected);
+    }
+
+    [Fact]
+    public void A_blueprint_fitted_to_the_ground_goes_without_a_switch_that_was_on()
+    {
+        using var r = new Rig(card: "blueprints");
+        HoldBlueprint(r); Click(r);
+        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick();
+        r.Panel.SetBlueprintFit(true);
+        Assert.False(r.Panel.BlueprintOffersProtected);
+        Click(r);
+        Assert.False(r.WithProtected);
+        // the server's general words, for a zone that came after the preview: they name a switch no card has now
+        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        Assert.Equal(ShaperLocale.Get("site.errors.protected_admin", "The Flame Altar"), r.Panel.Message);
+    }
+
+    /// <summary>Its change can be refused after the blueprint was put away: it was a blueprint all the same.</summary>
+    [Fact]
+    public void A_blueprint_s_change_that_is_refused_after_it_was_put_away_names_its_card()
+    {
+        using var r = new Rig(card: "blueprints");
+        HoldBlueprint(r); Click(r); r.Ready();
+        Assert.True(r.Panel.Apply());
+        Assert.True(r.Panel.OpenJob("blueprints"));
+        Assert.Null(r.Panel.ArmedTool);
+        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        Assert.Equal(AltarOf("_blueprint"), r.Panel.Message);
+        Assert.True(r.Panel.BlueprintOffersProtected);
     }
 
     [Theory]

@@ -79,6 +79,8 @@ internal static class TargetLook
     public const float AimCellLine = 1.6f;
     /// <summary>The ghost box from a corner to the aim: thickness, and how fast its far side follows the aim.</summary>
     public const float GhostLine = 1.6f;
+    /// <summary>The lines that only help to read a ghost: a shape's faint box and sides, its radius, the outline's closing side.</summary>
+    public const float ThinLine = 1f;
     public const double GhostFollowTauMs = 45;
     /// <summary>A shape's ghost (sphere, ellipsoid, cylinder): its faint box and its upright rings or sides, as shares of the
     /// ghost's alpha.</summary>

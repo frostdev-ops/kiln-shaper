@@ -415,7 +415,8 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (!g.CanUse || armedTab != ShaperTabs.None && (g.Tabs & armedTab) == 0) Disarm();
         if (!g.CanUse) { Close(); return; }
         // Only admins have the switch, and the server turns down every change that carries it from anyone else.
-        if (!g.Admin && (includeProtected || alsoChests)) { includeProtected = false; ForgetChests(); OptionsChanged(); BlueprintInHand?.EndOneTime(temporary || temporaryOnce); }
+        if (!g.Admin && (includeProtected || alsoChests)) { includeProtected = false; ForgetChests(); OptionsChanged(); }
+        if (!g.Admin) { blueprintStopped = blueprintProtected = false; BlueprintInHand?.NotProtected(); }
         if (started) RequestCatalog();
         if (!g.Admin) ForgetStep();
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
@@ -428,7 +429,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = answered = 0; uncounted = null;
-        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = blueprintStopped = false; ForgetChests(); stoppedStep = null; askedByTool = null;
+        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = blueprintStopped = blueprintProtected = false; turnedDown = blueprintPreview = 0; ForgetChests(); stoppedStep = null; askedByTool = null;
         message = ShaperLocale.Get("panel.messages.start"); messageFor = null; messagesOld = messagesSaid; // nothing this server said is told on the next
         curveSliders.Forget();
         copySize = null; CopiedAt = null; copyUnknown = false; firstCorner = null; cornerArea = null; heightEdit = null; resizedAt = null;

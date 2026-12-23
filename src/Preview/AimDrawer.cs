@@ -290,7 +290,7 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         for (int i = 0; i < 8; i++)
         {
             double x = (i & 1) != 0 ? half : -half, y = (i & 2) != 0 ? half : -half, z = (i & 4) != 0 ? half : -half;
-            w.Line(new(a.X + x, a.Y + y, a.Z + z), new(b.X + x, b.Y + y, b.Z + z), faint, TargetLook.AimCellLine);
+            w.Line(new(a.X + x, a.Y + y, a.Z + z), new(b.X + x, b.Y + y, b.Z + z), faint, TargetLook.ThinLine);
         }
         void Block(WorldPosition c) => w.Box(new(c.X - half, c.Y - half, c.Z - half), new(c.X + half, c.Y + half, c.Z + half), colour, TargetLook.AimedLine);
     }
@@ -358,7 +358,7 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         else
         {
             // The shape itself, inside a faint box of the cells it spans.
-            w.Box(eased.Min, eased.Max, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeBoxShare), TargetLook.AimCellLine);
+            w.Box(eased.Min, eased.Max, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeBoxShare), TargetLook.ThinLine);
             Shape(w, ghost.Shape == GhostShape.Cylinder, eased.Min, eased.Max, TargetLook.CornerGhost, TargetLook.GhostLine);
         }
         w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Cream);
@@ -374,11 +374,11 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         double r = sphereRadius.Update((ghost.Radius + .5) * g.CellSize, f.Now, TargetLook.GhostFollowTauMs);
         int segments = BrushFootprint.Segments(r);
         Ring(w, c, r, 0, r, TargetLook.CornerGhost, TargetLook.GhostLine, segments);
-        Ring(w, c, r, r, 0, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeSideShare), TargetLook.AimCellLine, segments);
-        Ring(w, c, 0, r, r, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeSideShare), TargetLook.AimCellLine, segments);
+        Ring(w, c, r, r, 0, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeSideShare), TargetLook.ThinLine, segments);
+        Ring(w, c, 0, r, r, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeSideShare), TargetLook.ThinLine, segments);
         // Corner 2 set first: the aim is the centre and corner 2 the edge.
         var edge = g.CenterOf(f.Selection.Pos1 is null && f.Selection.Pos2 is { } p2 ? p2 : t.Cell);
-        w.Line(c, edge, TargetLook.Gold, TargetLook.AimCellLine);
+        w.Line(c, edge, TargetLook.Gold, TargetLook.ThinLine);
         w.Marker(c, TargetLook.Success, TargetLook.AimDot, MarkerShape.Diamond);
         w.Label(new WorldPosition(c.X, c.Y + r, c.Z), RadiusLabel(ghost.Radius, g.CellSize), TargetLook.Cream);
         AimDot(w, g, t.Cell, f.Now, outline: false);
@@ -500,7 +500,7 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         bool joins = !Selections.AreaShapes.TooFar(t.Cell, points, g.CellSize);
         if (joins) w.Line(prev, aim, TargetLook.CornerGhost, TargetLook.GhostLine);
         if (joins && AreaGhost.OutlineCloses(points.Length))
-            w.Line(aim, first, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ClosingShare), TargetLook.AimCellLine);
+            w.Line(aim, first, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ClosingShare), TargetLook.ThinLine);
         for (int i = 0; i < points.Length; i++)
             w.Marker(g.CenterOf(points[i]), i == 0 ? TargetLook.Success : TargetLook.Cream, TargetLook.OutlinePoint,
                 i == 0 ? MarkerShape.Diamond : MarkerShape.Circle);

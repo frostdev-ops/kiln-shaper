@@ -969,7 +969,9 @@ public sealed partial class ShaperPanel
         session.PutOtherToolsAway();
         debounce.Cancel();
         if (job?.Id != "blueprints") { job = ShaperJobs.ById("blueprints"); moreOpen = false; }
-        if (!Arm(MakeDraft(paste), ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close)) { PlaceFailed(Message); return; }
+        // its own card's switch, not the one another tool's More options left on: this card doesn't show that one
+        var draft = MakeDraft(paste) with { IncludeProtected = blueprintProtected && OffersProtected(paste) };
+        if (!Arm(draft, ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close)) { PlaceFailed(Message); return; }
         placedName = name;
         armedTab = paste.Tab; // put away if the player's group loses it
         // what is in hand now: its name and how big it is

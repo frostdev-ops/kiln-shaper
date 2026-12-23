@@ -519,7 +519,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
   it off. Even then, a chest or station with items stays [unless you say so too](#filling-and-clearing),
   and Flame Altars always stay. Copies and Blueprints leave altars out.
 - **Admins:** when something protected stops a prop, its card offers **Include protected objects and zones** for that one
-  change, and **History** offers **Undo it anyway** or **Redo it anyway** for that one step.
+  change, and **History** offers **Undo it anyway** or **Redo it anyway** for that one step. When it stops a blueprint, the
+  **Blueprints** card has the switch until your next change.
 - **A change says what it leaves behind:** objects with special settings, objects Shaper can't place again at their size,
   and what is protected.
 - **Water** goes only where you may build. After that it flows like the game's own water.

@@ -83,8 +83,8 @@ public sealed partial class ShaperPanel
     /// <summary>A change was sent: what was switched on for it alone goes with no other, nor with the tool still in hand.</summary>
     private void EndOneTime()
     {
-        if (includeProtected || temporaryOnce) (armedTool as PanelTool)?.EndOneTime(temporary);
-        includeProtected = temporaryOnce = blueprintStopped = false;
+        if (includeProtected || blueprintProtected || temporaryOnce) (armedTool as PanelTool)?.EndOneTime(temporary);
+        includeProtected = temporaryOnce = blueprintStopped = blueprintProtected = false;
         ForgetChests(); ForgetAnyway();
     }
 

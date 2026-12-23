@@ -326,6 +326,8 @@ public sealed partial class ShaperPanel : IPreviewHost
         /// <summary>The change was sent: what the card switched on for it alone (protected objects, a temporary change) goes with no other.
         /// Panel lock held.</summary>
         internal void EndOneTime(bool temporary) => draft = draft with { IncludeProtected = false, Temporary = temporary };
+        /// <summary>The player is no admin any more. Panel lock held.</summary>
+        internal void NotProtected() => draft = draft with { IncludeProtected = false };
         /// <summary>A saved build, placed from the Blueprints card or the side panel.</summary>
         internal bool IsBlueprint => blueprint;
         /// <summary>The Blueprints card's "Include protected objects and zones" for what is in the hand. Where it is set down, or was turned
@@ -501,6 +503,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             var asked = draft with { Parameters = parameters };
             if (!panel.StageAt(chests ? WithChests(asked) : asked, footprint)) return false;
             spot = at; aimed = click; front = side; previewId = panel.State.PreviewId;
+            if (blueprint) panel.blueprintPreview = previewId;
             shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing);
             shown = (at, draft, offsetY, rule.Shown(cell) ?? new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1)); rebuildPending = false;
             return true;
