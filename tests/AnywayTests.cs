@@ -456,9 +456,10 @@ public sealed class AnywayTests
         using var r = new Rig(card: "blueprints");
         HoldBlueprint(r); Click(r); r.Ready();
         Assert.True(r.Panel.Apply());
+        uint change = r.Last.Id;                             // the card asks for its lists after it
         Assert.True(r.Panel.OpenJob("blueprints"));
         Assert.Null(r.Panel.ArmedTool);
-        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        r.Refuse(change, "paste", RefusalCode.Protected, AltarNo, null);
         Assert.Equal(AltarOf("_blueprint"), r.Panel.Message);
         Assert.True(r.Panel.BlueprintOffersProtected);
     }
