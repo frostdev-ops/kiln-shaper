@@ -1202,6 +1202,10 @@ public sealed partial class ShaperPanel
 
         DrawBlueprintSearch(ui, k);
         if (rows == BlueprintRows.Code) DrawBlueprintCode(ui, k, actions);
+        if (!BlueprintOffersProtected) return;
+        bool on = BlueprintIncludesProtected;
+        if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.options.include_protected"), "blueprints.protected"), ref on)) SetBlueprintProtected(on);
+        if (ui.LastItem.Hovered) Hint(ShaperLocale.Get("panel.options.include_protected_once"));
     }
 
     /// <summary>The widest the search box gets, in units, unless its hint needs more: "More by …" of the chosen blueprint then has

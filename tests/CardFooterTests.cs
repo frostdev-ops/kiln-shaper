@@ -500,12 +500,14 @@ public sealed class CardFooterTests : IDisposable
 
     /// <summary>A protection refusal as the server composes it (RequestPipeline: the nearest object with how far and which way,
     /// "and N more", then the player's or the admin's words).</summary>
-    private static string Protected(string lang, bool admin, bool several)
+    private static string Protected(string lang, bool admin, bool several, bool byKey = false)
     {
         string name = ShaperLocale.In(lang, several ? "errors.protected.chest_with_items" : "errors.protected.flame_altar", lang == "ko" ? "상자" : "Chest");
         string where = ShaperLocale.In(lang, "errors.protected.where", name, several ? 120 : 14,
             ShaperLocale.In(lang, several ? "errors.protected.dir.south_west" : "errors.protected.dir.north_east"));
         string what = several ? ShaperLocale.In(lang, "errors.protected.and_more", where, 12) : where;
+        // the Delete key's, which names the tool whose card has the switch
+        if (byKey) return ShaperLocale.In(lang, "errors.protected.in_the_way_admin_tool", what, $"{ShaperLocale.In(lang, "tools.fill.name")} > {ShaperLocale.In(lang, "tools.fill.variants.excavate")}");
         return ShaperLocale.In(lang, admin ? "errors.protected.in_the_way_admin" : "errors.protected.in_the_way", what);
     }
 
@@ -540,9 +542,9 @@ public sealed class CardFooterTests : IDisposable
         foreach (float ts in new[] { 1f, 1.2f, 1.4f })
             foreach (bool compact in new[] { false, true })
                 foreach (bool admin in new[] { false, true })
-                    foreach (bool several in new[] { false, true })
+                    foreach (var (several, byKey) in new[] { (false, false), (true, false), (false, admin), (true, admin) })
                     {
-                        string text = Protected(lang, admin, several);
+                        string text = Protected(lang, admin, several, byKey);
                         // the shortest card; a compact card on a 720p screen at Kiln's largest Size (UiMergeTests' numbers)
                         float scale = compact ? 1.5f : 1;
                         float area = compact ? 600 - (40 + 36 + 34 + 8) * scale : CardAreaUnits(admin, ts);
@@ -551,7 +553,7 @@ public sealed class CardFooterTests : IDisposable
                         CardFooterLayout Foot(string message) => CardFooterLayout.Build(Input(NarrowCardUnits, scale, ts, message, esc: "Close · Esc##footer.esc", room: room), font);
                         var l = Foot(text);
                         var rooms = PanelLayout.CardRooms(area, l, 8 * scale, scale, compact);
-                        string what = $"{lang} {ts} compact={compact} admin={admin} several={several}: {l.Lines} lines at {l.TextSize}";
+                        string what = $"{lang} {ts} compact={compact} admin={admin} several={several} byKey={byKey}: {l.Lines} lines at {l.TextSize}";
                         Assert.True(l.FitsIn(rooms.Footer), $"{what}, the footer gets {rooms.Footer} of {l.Height}");
                         Assert.True(rooms.Body >= PanelLayout.MessageBodyFloorUnits * scale - .01f, what);
                         // measured at the size it is drawn at, and never much smaller than the text at 100 %

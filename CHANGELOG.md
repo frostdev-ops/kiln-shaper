@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Admins: when something protected stops a blueprint, the Blueprints card now has the switch "Include protected objects and zones". The message named "More options", which that card doesn't have.
+- The same message after Delete or Ctrl+X names the tool whose card has the switch.
+- The outline of the block you aim at before you set the first corner is brighter and thicker.
+
 ## 1.9.0 — Several Shaper Brushes
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

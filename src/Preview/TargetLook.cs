@@ -74,9 +74,9 @@ internal static class TargetLook
 
     /// <summary>The aim dot before any corner (pixels) and its gentle breath (share of alpha).</summary>
     public const float AimDot = 5f, AimDotBreath = .25f;
-    /// <summary>The faint outline of the aimed cell in corner mode (alpha 0 hides it) and its thickness.</summary>
-    public const byte AimCellAlpha = 70;
-    public const float AimCellLine = 1f;
+    /// <summary>The outline of the aimed cell in corner mode (alpha 0 hides it) and its thickness.</summary>
+    public const byte AimCellAlpha = 170;
+    public const float AimCellLine = 1.6f;
     /// <summary>The ghost box from a corner to the aim: thickness, and how fast its far side follows the aim.</summary>
     public const float GhostLine = 1.6f;
     public const double GhostFollowTauMs = 45;

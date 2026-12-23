@@ -84,6 +84,8 @@ public sealed class ScreenPicturesTests
             ("13d-copy-fit-options", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); s.Do(p => { p.SetSiteFit(true); p.SetSiteSupportMaterial(139); p.ToggleMoreOptions(); }); }),
             ("14-blueprints-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("15-blueprints-six", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
+            ("15b-blueprint-stopped", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); }),
+            ("15c-blueprint-stopped-korean", true, s => { s.Korean(); s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); }),
             ("16-props", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); }),
             ("16b-props-position", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
             ("16c-props-move", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
@@ -535,6 +537,21 @@ internal sealed unsafe class ScreenStage : IDisposable
     {
         ZoneOver(op);
         Do(p => p.Stage(new(op, Parameters: new Dictionary<string, string> { ["x"] = "1", ["y"] = "20", ["z"] = "12" })));
+    }
+
+    /// <summary>A blueprint in the hand, set down where a flame altar stands.</summary>
+    public void BlueprintStopped()
+    {
+        string language = korean is null ? "en-us" : "ko-kr";
+        Refuse("paste", RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.in_the_way_admin", ShaperLocale.In(language, "errors.protected.where",
+            korean is null ? "Flame Altar" : "불꽃 제단", 12, ShaperLocale.In(language, "errors.protected.dir.north"))));
+        Run(300);
+        Do(p =>
+        {
+            typeof(ShaperPanel).GetMethod("HoldPlace", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(p, ["My hill house", false]);
+            p.ArmedTool!.Primary(new(new(4, 40, 24), false, default, false));
+        });
+        Run(600);
     }
 
     /// <summary>The last change was made where a flame altar stands now.</summary>

@@ -1698,6 +1698,10 @@
       "in_the_way_admin_typed": "{0} is protected. To change it, add -p to the command.",
       // the same for the object tools, whose cards have no "More options": the switch comes to their card with this refusal
       "in_the_way_admin_card": "{0} is protected. To change it, tick \"Include protected objects and zones\" on this tool's card (turns off after each change).",
+      // the same for a blueprint: the switch comes to the Blueprints card (tools.blueprints.name) with this refusal
+      "in_the_way_admin_blueprint": "{0} is protected. To change it, tick \"Include protected objects and zones\" on the Blueprints card (turns off after each change).",
+      // the same for a change made with a key (Delete, Ctrl+X) while another card is open: {1} the tool that does the same ("Fill & replace > Clear")
+      "in_the_way_admin_tool": "{0} is protected. To change it, use {1} and tick \"Include protected objects and zones\" in its \"More options\".",
       "in_the_way": "{0} is protected, so nothing was changed. Keep away from it, or ask an admin.",
       // where a protected object is from the player: {0} its name, {1} metres (whole), {2} a direction (errors.protected.dir.*)
       "where": "{0} (about {1:N0} m {2})",

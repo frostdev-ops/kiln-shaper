@@ -326,6 +326,22 @@ public sealed partial class ShaperPanel : IPreviewHost
         /// <summary>The change was sent: what the card switched on for it alone (protected objects, a temporary change) goes with no other.
         /// Panel lock held.</summary>
         internal void EndOneTime(bool temporary) => draft = draft with { IncludeProtected = false, Temporary = temporary };
+        /// <summary>A saved build, placed from the Blueprints card or the side panel.</summary>
+        internal bool IsBlueprint => blueprint;
+        /// <summary>The Blueprints card's "Include protected objects and zones" for what is in the hand. Where it is set down, or was turned
+        /// down, it is asked for once more; the preview on screen goes at once, so that Enter never makes the other one of the two.
+        /// Panel lock held.</summary>
+        internal void IncludeProtected(bool on)
+        {
+            draft = draft with { IncludeProtected = on };
+            if (panel.Job.Active || spot is null || !OwnPreviewShown && (previewId == 0 || previewId != panel.turnedDown)) return;
+            uint was = previewId;
+            panel.Drop();
+            panel.incoming.Enqueue(() =>
+            {
+                if (ReferenceEquals(panel.armedTool, this) && spot is { } at && previewId == was && panel.State.Phase == PreviewPhase.Empty) Stage(at, aimed, stays: true);
+            });
+        }
         /// <summary>That preview was this tool's, and it still stands where it was set down.</summary>
         internal bool Asked(uint preview) => spot is not null && previewId == preview;
         /// <summary>The same change in the same place again, with its chests or without them. The tool in hand keeps neither: where it is set
@@ -447,14 +463,14 @@ public sealed partial class ShaperPanel : IPreviewHost
             if (!Stage(spot!.Value, aimed)) PickUp();
         }
         /// <summary>Sets it down at <paramref name="at"/>, for a click at <paramref name="click"/>: asks for its preview there, the lift
-        /// added. Panel lock held.</summary>
-        private bool Stage(CellPos at, CellPos click, bool chests = false)
+        /// added. <paramref name="stays"/>: it stood there already, though its preview is gone. Panel lock held.</summary>
+        private bool Stage(CellPos at, CellPos click, bool chests = false, bool stays = false)
         {
             if (Lifted(at) is not { } cell) return false;
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
             // Built again where it stands (a new size, a lift, a turn) it keeps the side it had toward the player, wherever they look
             // from by now.
-            bool again = at == spot && (OwnPreviewShown || panel.askingChests);
+            bool again = at == spot && (OwnPreviewShown || panel.askingChests || stays);
             var side = again ? front : Looks ? panel.SafeWedgeLook() : null;
             if (draft.Operation is "wedge" or "arch")
             {

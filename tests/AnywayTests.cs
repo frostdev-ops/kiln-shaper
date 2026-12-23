@@ -322,6 +322,113 @@ public sealed class AnywayTests
         Assert.Equal("The Flame Altar is protected.", Foot(r)); // without the button's name
     }
 
+    // ---- a blueprint, and a change made with a key ----
+
+    private static string AltarNo => ShaperLocale.Get("errors.protected.in_the_way_admin", "The Flame Altar");
+    private static string AltarOf(string way, params object[] more) => ShaperLocale.Get("errors.protected.in_the_way_admin" + way, ["The Flame Altar", .. more]); // text-keys: errors.protected.in_the_way_admin_*
+    private static void HoldBlueprint(Rig r) => typeof(ShaperPanel).GetMethod("HoldPlace", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(r.Panel, ["Shed", false]);
+    private static void Click(Rig r, int x = 4)
+    {
+        r.Panel.ArmedTool!.Primary(new(new(x, 4, 4), false, default, false));
+        r.Panel.Tick();
+        Assert.Equal("paste", r.Last.Op);
+    }
+
+    [Fact]
+    public void A_stopped_blueprint_gets_the_switch_on_its_own_card_and_stays_where_it_was_set_down()
+    {
+        using var r = new Rig(card: "blueprints");
+        HoldBlueprint(r);
+        Assert.False(r.Panel.BlueprintOffersProtected);      // nothing was stopped
+        Click(r);
+        Assert.False(r.WithProtected);
+        var first = r.Last;
+        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        Assert.Equal(AltarOf("_blueprint"), r.Panel.Message); // not "More options": the card has none
+        Assert.True(r.Panel.BlueprintOffersProtected);
+        Assert.False(r.Panel.BlueprintIncludesProtected);
+
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick();
+        Assert.True(r.Preview && r.WithProtected && r.Last.Id != first.Id);
+        Assert.Equal(first.Args.Get("at"), r.Last.Args.Get("at"));
+        r.Panel.SetBlueprintProtected(false); r.Panel.Tick(); // the preview with it goes, and the one without it is asked for
+        Assert.True(r.Preview && !r.WithProtected);
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick(); r.Ready();
+
+        Assert.True(r.Panel.Apply());
+        Assert.True(!r.Preview && r.WithProtected);
+        Assert.False(r.Panel.BlueprintOffersProtected || r.Panel.BlueprintIncludesProtected); // for one change
+        r.Session.AnswerAs(r.Last.Id, "paste", 5, "Placed."); r.Panel.Tick();
+        Click(r, 9);
+        Assert.False(r.WithProtected);
+    }
+
+    /// <summary>Picking Blueprints on the ring puts away what is in the hand: the switch the refusal named must still be there.</summary>
+    [Fact]
+    public void The_switch_waits_on_the_blueprints_card_for_the_next_blueprint()
+    {
+        using var r = new Rig(card: "blueprints");
+        HoldBlueprint(r); Click(r);
+        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        r.Panel.Close();
+        Assert.True(r.Panel.OpenJob("blueprints"));
+        Assert.Null(r.Panel.ArmedTool);
+        Assert.True(r.Panel.BlueprintOffersProtected);
+        int sent = r.Session.Sent.Count;
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick();
+        Assert.Equal(sent, r.Session.Sent.Count);            // nothing in the hand: nothing to ask for
+        Assert.True(r.Panel.BlueprintIncludesProtected);
+        HoldBlueprint(r); Click(r);
+        Assert.True(r.Preview && r.WithProtected);
+        r.Session.Grant = r.Session.Grant with { Admin = false }; r.Session.GrantChange(); r.Panel.Tick();
+        Click(r, 9);
+        Assert.False(r.WithProtected);                       // an admin no more
+        Assert.False(r.Panel.BlueprintOffersProtected);
+    }
+
+    [Fact]
+    public void A_blueprint_has_no_switch_for_a_player_or_when_it_is_fitted_to_the_ground()
+    {
+        using var player = new Rig(admin: false, card: "blueprints");
+        HoldBlueprint(player); Click(player);
+        string no = ShaperLocale.Get("errors.protected.in_the_way", "The Flame Altar");
+        player.Refuse(player.Last.Id, "paste", RefusalCode.Protected, no, null);
+        Assert.Equal(no, player.Panel.Message);
+        Assert.False(player.Panel.BlueprintOffersProtected);
+
+        using var fitted = new Rig(card: "blueprints");
+        fitted.Panel.SetSiteFit(true);
+        HoldBlueprint(fitted); Click(fitted);
+        string elsewhere = ShaperLocale.Get("site.errors.protected_admin", "The Flame Altar");
+        fitted.Refuse(fitted.Last.Id, "paste", RefusalCode.Protected, elsewhere, null);
+        Assert.Equal(elsewhere, fitted.Panel.Message);
+        Assert.False(fitted.Panel.BlueprintOffersProtected);
+    }
+
+    [Theory]
+    [InlineData("set", "0", "area", "tools.fill.name", "tools.fill.variants.excavate")]   // the Delete key
+    [InlineData("set", "0", "fill", "tools.fill.name", "tools.fill.variants.excavate")]   // Fill's own options would fill
+    [InlineData("cut", null, "area", "tools.copy.name", "tools.copy.variants.cut")]       // Ctrl+X
+    public void A_change_made_with_a_key_names_the_tool_whose_card_has_the_switch(string op, string? material, string card, string job, string tool)
+    {
+        using var r = new Rig(card: card);
+        Assert.True(r.Panel.Stage(new PanelDraft(op, Parameters: material is null ? null : new Dictionary<string, string> { ["material"] = material })));
+        r.Refuse(r.Last.Id, op, RefusalCode.Protected, AltarNo, null);
+        Assert.Equal(AltarOf("_tool", $"{ShaperLocale.Get(job)} > {ShaperLocale.Get(tool)}"), r.Panel.Message); // text-keys: tools.*.name, tools.*.variants.*
+        Assert.False(r.Panel.BlueprintOffersProtected);
+    }
+
+    [Fact]
+    public void A_tool_s_own_card_says_more_options()
+    {
+        using var r = new Rig(card: "copy");
+        Assert.True(r.Panel.Choose("copy", "copy.cut"));
+        r.Panel.Tick(); r.Wait(300); r.Panel.Tick();
+        Assert.Equal("cut", r.Last.Op);
+        r.Refuse(r.Last.Id, "cut", RefusalCode.Protected, AltarNo, null);
+        Assert.Equal(AltarNo, r.Panel.Message);
+    }
+
     // ---- the words ----
 
     [Theory]
@@ -334,6 +441,11 @@ public sealed class AnywayTests
         Assert.Contains(name, ShaperLocale.In(language, "errors.protected.in_the_way_admin_card"));
         foreach (string key in new[] { "props.refusals.area_protected_admin_card", "errors.protected.in_the_way_admin_card" })
             Assert.DoesNotContain(ShaperLocale.In(language, "panel.options.more"), ShaperLocale.In(language, key)); // those cards have none
+        string blueprint = ShaperLocale.In(language, "errors.protected.in_the_way_admin_blueprint"), tool = ShaperLocale.In(language, "errors.protected.in_the_way_admin_tool");
+        Assert.Contains(name, blueprint); Assert.Contains(name, tool);
+        Assert.Contains(ShaperLocale.In(language, "tools.blueprints.name"), blueprint);
+        Assert.DoesNotContain(ShaperLocale.In(language, "panel.options.more"), blueprint);
+        Assert.Contains($"\"{ShaperLocale.In(language, "panel.options.more")}\"", tool);
     }
 
     [Fact]

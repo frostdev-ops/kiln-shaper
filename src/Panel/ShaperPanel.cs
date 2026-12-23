@@ -392,6 +392,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
         var (preview, asked, area) = (State.PreviewId, State.Draft, frozenSelection);
+        if (r.Id == preview || r.Id == applyId && applyId != 0) { r = WithItsPlace(r, asked); turnedDown = preview; }
         if (r.Id == preview) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); NoteAnyway(r, preview, asked, area, why); TurnedDown(why); }
         if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); NoteAnyway(r, preview, asked, area, ShaperToasts.Words(r)); TurnedDown(ShaperToasts.Words(r)); }
     });
@@ -414,7 +415,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (!g.CanUse || armedTab != ShaperTabs.None && (g.Tabs & armedTab) == 0) Disarm();
         if (!g.CanUse) { Close(); return; }
         // Only admins have the switch, and the server turns down every change that carries it from anyone else.
-        if (!g.Admin && (includeProtected || alsoChests)) { includeProtected = false; ForgetChests(); OptionsChanged(); }
+        if (!g.Admin && (includeProtected || alsoChests)) { includeProtected = false; ForgetChests(); OptionsChanged(); BlueprintInHand?.EndOneTime(temporary || temporaryOnce); }
         if (started) RequestCatalog();
         if (!g.Admin) ForgetStep();
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
@@ -427,7 +428,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = answered = 0; uncounted = null;
-        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false; ForgetChests(); stoppedStep = null; askedByTool = null;
+        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = blueprintStopped = false; ForgetChests(); stoppedStep = null; askedByTool = null;
         message = ShaperLocale.Get("panel.messages.start"); messageFor = null; messagesOld = messagesSaid; // nothing this server said is told on the next
         curveSliders.Forget();
         copySize = null; CopiedAt = null; copyUnknown = false; firstCorner = null; cornerArea = null; heightEdit = null; resizedAt = null;

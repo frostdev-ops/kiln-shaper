@@ -173,9 +173,10 @@ public sealed partial class ShaperPanel
     {
         if (!Renewing(r.Id)) return false;
         var (preview, asked, area) = (State.PreviewId, State.Draft, frozenSelection);
+        r = WithItsPlace(r, asked);
         string why = ChestWords(r.Text, r.Data);
         NotRenewed(r.Code, why);
-        if (State.Phase == PreviewPhase.Empty) NoteAnyway(r, preview, asked, area, why); // it went: a zone may stand there now
+        if (State.Phase == PreviewPhase.Empty) { turnedDown = preview; NoteAnyway(r, preview, asked, area, why); } // it went: a zone may stand there now
         return true;
     }
     private bool NotRenewed(RefusalCode code, string text)

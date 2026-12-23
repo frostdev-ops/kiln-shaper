@@ -102,6 +102,64 @@ public sealed partial class ShaperPanel : IAnywaySwitch
         if (ui.Toggle(ChipLabel(ShaperLocale.Get("panel.options.include_protected"), "anyway"), ref on, new() { Compact = true, Disabled = AnywayWaits })) AnywayOn = on;
     }
 
+    // ---- where the switch is, for a change the open card's "More options" doesn't belong to ----
+
+    private uint turnedDown;         // the last preview the server turned down, or whose change it did
+    private bool blueprintStopped;   // something protected stopped a blueprint, and no change was made since
+
+    /// <summary>Whether the Blueprints card has "Include protected objects and zones": to an admin, from the first blueprint that was
+    /// stopped until a change is made, and while it is on. It stays when the blueprint in the hand is put away, as opening the card
+    /// from the ring does: the next one placed goes with it. A blueprint fitted to the ground has its own way out, which its refusal
+    /// says.</summary>
+    internal bool BlueprintOffersProtected { get { lock (gate) return session.Grant.Admin && !siteFit && (blueprintStopped || includeProtected); } }
+    internal bool BlueprintIncludesProtected { get { lock (gate) return includeProtected; } }
+
+    internal void SetBlueprintProtected(bool on)
+    {
+        lock (gate)
+        {
+            if (includeProtected == on || !BlueprintOffersProtected) return;
+            includeProtected = on;
+            BlueprintInHand?.IncludeProtected(on);
+        }
+    }
+
+    private PanelTool? BlueprintInHand => armedTool is PanelTool { IsBlueprint: true } held ? held : null;
+
+    /// <summary>The refusal of a preview or its change, with the place where an admin finds the switch: the server names "More options",
+    /// and the open card's is another tool's, or it has none. A blueprint has it on its own card; a change made with a key (Delete, Ctrl+X)
+    /// on the card of the tool that does the same.</summary>
+    private ShaperRefusal WithItsPlace(ShaperRefusal r, PanelDraft? asked)
+    {
+        if (r.Code != RefusalCode.Protected || asked is null || !session.Grant.Admin ||
+            AnywayWords.Between(r.Text, ShaperLocale.Get("errors.protected.in_the_way_admin", AnywayWords.Gap)) is not { } what) return r;
+        if (asked.Operation == "paste" && BlueprintInHand is not null)
+        {
+            blueprintStopped = true;
+            return r with { Text = ShaperLocale.Get("errors.protected.in_the_way_admin_blueprint", what) };
+        }
+        string does = IdOf(asked);
+        if (VariantOf(job)?.Op == does || PlaceOf(does) is not { } place) return r;
+        return r with { Text = ShaperLocale.Get("errors.protected.in_the_way_admin_tool", what, place) };
+    }
+
+    /// <summary>"Fill &amp; replace &gt; Clear": the one tool with "More options" that does <paramref name="operation"/>, or null.</summary>
+    private static string? PlaceOf(string operation)
+    {
+        (ShaperJob Job, JobVariant Tool)? found = null;
+        foreach (var j in ShaperJobs.Ring)
+        {
+            if (!DrawsMoreOptions(j)) continue;
+            foreach (var v in j.Variants)
+            {
+                if (v.Op != operation || !HasMoreOptions(v)) continue;
+                if (found is not null) return null;
+                found = (j, v);
+            }
+        }
+        return found is { } it ? it.Job.Title + " > " + it.Tool.Label : null;
+    }
+
     // ---- one undo or redo ----
 
     /// <summary>The step that was stopped. <paramref name="Said"/>: the refusal as the footer says it, or null when it is part of an
