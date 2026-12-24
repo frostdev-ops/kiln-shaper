@@ -97,7 +97,13 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 await Count(whole);
             }
             ctx.Cancel.ThrowIfCancellationRequested();
-            if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.replace.nothing"));
+            if (matched == 0)
+            {
+                var nothing = OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.replace.nothing"));
+                var from = KernelArgs.Materials(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0), out _, ctx.Language);
+                var mask = KernelArgs.Mask(ctx, out _);
+                return from is null || mask is null ? nothing : await UnderArea.Explain(ctx, nothing, CoreOf(selection), from.And(mask));
+            }
             if (ColumnLimit(ctx, columns.Count) is { } limit) return limit;
             if (ctx.OnTop?.Refusal() is { } inTheWay) return inTheWay;
             string material = Named(ctx, ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0)) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");

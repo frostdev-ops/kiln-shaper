@@ -898,7 +898,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnRefusal(ShaperRefusal r)
     {
-        r = AnywayWords.Local(AnswerNames.Local(r, ItemName));
+        r = Ops.UnderArea.Local(AnywayWords.Local(AnswerNames.Local(r, ItemName)));
         if (terrainSample.HandleRefusal(r))
         {
             Refusal?.Invoke(r);

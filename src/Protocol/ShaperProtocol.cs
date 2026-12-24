@@ -84,6 +84,14 @@ public static class ShaperProtocol
     /// has a button for it says where that is instead (<see cref="AnywayWords"/>).</summary>
     public const string AnywayTypedKey = "anyway.typed";
 
+    /// <summary>In the answer of a change that found nothing in the area while what it looks for lies right under it: the sentence
+    /// of the answer that says how to lower the area with the game's default keys. A client puts the player's own in its place
+    /// (<see cref="Ops.UnderArea.Local"/>); one that doesn't know it shows the sentence as it is.</summary>
+    public const string UnderHowKey = "under.how";
+
+    /// <summary>With <see cref="UnderHowKey"/>: how many cells down it lies.</summary>
+    public const string UnderDepthKey = "under.depth";
+
     /// <summary>Opens the channel and registers every message in a fixed order, with the handlers the caller gives (null
     /// handlers register the message for sending only).</summary>
     public static NetChannel Open(ShaperHandlers handlers)

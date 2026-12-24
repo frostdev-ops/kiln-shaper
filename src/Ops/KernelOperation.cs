@@ -165,6 +165,13 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             };
     }
 
+    /// <summary>The refusal for a change that found nothing to change, with <paramref name="note"/> after its words.</summary>
+    protected virtual async Task<OperationOutcome> Nothing(OperationContext ctx, string note)
+    {
+        await Task.CompletedTask;
+        return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", NameIn(ctx)) + note);
+    }
+
     /// <summary>The name a player reads for this change (replies, progress, its undo entry).</summary>
     protected string NameIn(OperationContext ctx) => NameFor(ctx.Request, ctx.Language);
 
@@ -187,7 +194,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var data = plan.Data().Set("cells", shown);
         string name = NameIn(ctx);
         if (plan.Count == 0 && pick.Taken.Length == 0)
-            return AreaObjects.WithKept(ctx, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note), pick.KeptItems);
+            return AreaObjects.WithKept(ctx, await Nothing(ctx, pick.Note), pick.KeptItems);
         if ((ByPlan(ctx) ? await CheckPlanned(ctx, plan) : ctx.OnTop?.Refusal(plan)) is { } inTheWay) return inTheWay;
         string counts = Counts(ctx.Language, shown, plan.Added, plan.Removed, plan.Repainted);
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
@@ -304,7 +311,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.part_unreadable"));
         }
         if (stream.Count == 0 && pick.Taken.Length == 0 && (ctx.PreviewOnly || first is null))
-            return AreaObjects.WithKept(ctx, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note), pick.KeptItems);
+            return AreaObjects.WithKept(ctx, await Nothing(ctx, pick.Note), pick.KeptItems);
         var data = PartsData(ctx, stream);
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
@@ -338,8 +345,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                     return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, Plain(later, ctx.Language)));
                 if (stream.Stopped is not null)
                     return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.part_unreadable"));
-                if (stream.Count == 0 && pick.Taken.Length == 0)
-                    return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note);
+                if (stream.Count == 0 && pick.Taken.Length == 0) return await Nothing(ctx, pick.Note);
             }
             var (charged, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, materialCounts, selection.Bounds);
             if (costRefusal is not null) return costRefusal;
@@ -367,7 +373,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 if (secondOwned is null && pick.Taken.Length == 0)
                 {
                     string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: true, 0);
-                    return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note + refundNote);
+                    var nothing = await Nothing(ctx, pick.Note);
+                    return nothing with { Text = nothing.Text + refundNote };
                 }
                 if (secondOwned is not null && remainingBudget is not null && !TryConsumeMaterialBudget(secondOwned, remainingBudget))
                 {

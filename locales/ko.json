@@ -2079,7 +2079,11 @@
     },
     "replace": {
       "name": "바꾸기",
-      "usage": "replace <바꿀 재료> <재료 또는 혼합>"
+      "usage": "replace <바꿀 재료> <재료 또는 혼합>",
+      "under": "영역 바로 아래에 {0}이(가) 있습니다.",
+      "lower_keys": "{0} 키를 누른 채 휠을 아래로 돌려 영역을 내리세요.",
+      "lower_press": "{0} 키를 누른 채 {1} 키를 눌러 영역을 내리세요.",
+      "lower_typed": "//shift {0} down을 입력해 영역을 내리세요."
     },
     "rotate": {
       "name": "회전",

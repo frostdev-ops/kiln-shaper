@@ -2490,7 +2490,15 @@
     },
     "replace": {
       "name": "Replace",
-      "usage": "replace <from material> <material or mix>"
+      "usage": "replace <from material> <material or mix>",
+      // after "Replace would change nothing here.": {0} the material that lies under the marked area
+      "under": "There is {0} right under the area.",
+      // {0} the key held with the mouse wheel that moves the area up and down (Q)
+      "lower_keys": "Hold {0} and turn the wheel down to lower it.",
+      // the same when the player gave "down" another key: {0} the held key, {1} that key
+      "lower_press": "Hold {0} and press {1} to lower it.",
+      // {0} how many cells; //shift and down are typed as they are
+      "lower_typed": "Type //shift {0} down to lower it."
     },
     "rotate": {
       "name": "Turn",
