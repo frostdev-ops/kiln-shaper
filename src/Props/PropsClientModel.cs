@@ -13,6 +13,10 @@ public sealed record PropsToolSettings(PropTemplate? Template = null, double Dis
 {
     // prop-hands: Scale is the size the next placement asks for (Place more's eyedropper: the aimed object's own; 1: the usual
     // size). KeepCopying keeps a copied object in hand after each copy is placed (as Shift on the click does).
+
+    /// <summary>The turn the player had before Place more took an object's; null: the turn above is the player's own. The object's
+    /// turn goes with its kind, as its size does: another kind, or none, gets the player's own back.</summary>
+    internal PropAngles? Own { get; init; }
 }
 public sealed record PropsClientSnapshot(PropTemplate[] Choices, string[] Categories, PropHammerMaterial[] Materials,
     PropWallOutline[] Walls, WorldPosition? Target, Vector3 Normal, int Next = -1, int Offset = 0, int Total = 0,
@@ -57,7 +61,7 @@ public sealed class PropsClientModel : IDisposable
     public PropsToolSettings Tool
     {
         get { lock (gate) return tool; }
-        set { bool chosen; lock (gate) { chosen = Chosen(tool, value); tool = value; } if (chosen) ToolChosen?.Invoke(); }
+        set { bool chosen; lock (gate) { chosen = Chosen(tool, value); tool = Returned(tool, value); } if (chosen) ToolChosen?.Invoke(); }
     }
 
     /// <summary>prop-hands: changes the settings in one step from what they are now (the panel applies only what it changed
@@ -65,7 +69,7 @@ public sealed class PropsClientModel : IDisposable
     public void Edit(Func<PropsToolSettings, PropsToolSettings> change)
     {
         bool chosen;
-        lock (gate) { var was = tool; tool = change(tool); chosen = Chosen(was, tool); }
+        lock (gate) { var was = tool; var next = change(was); chosen = Chosen(was, next); tool = Returned(was, next); }
         if (chosen) ToolChosen?.Invoke();
     }
 
@@ -76,6 +80,9 @@ public sealed class PropsClientModel : IDisposable
 
     private static bool Chosen(PropsToolSettings was, PropsToolSettings now) =>
         now.Template is { } t && t.Id != was.Template?.Id || now.FreeHammer && !was.FreeHammer;
+
+    private static PropsToolSettings Returned(PropsToolSettings was, PropsToolSettings now) =>
+        now.Template?.Id == was.Template?.Id ? now : PropTurn.GiveBack(now);
 
     /// <summary>prop-hands: <paramref name="now"/> with the fields that <paramref name="edited"/> changed from <paramref name="was"/>.</summary>
     public static PropsToolSettings Merge(PropsToolSettings now, PropsToolSettings was, PropsToolSettings edited) => now with
@@ -161,14 +168,15 @@ public sealed class PropsClientModel : IDisposable
             if (look.Template is not { } template) return Say(copy ? ShaperLocale.Get("props.hands.cant_copy") : ShaperLocale.Get("props.hands.cant_pick_up"));
             before = tool;
             held = new(look.Entity, look.Name, template, look.Rotation, look.Size, copy, NewToken());
-            tool = tool with { Template = template, Yaw = 0, Pitch = 0, Roll = 0, Scale = look.Size, Refund = false, FreeHammer = false };
+            tool = tool with { Template = template, Yaw = 0, Pitch = 0, Roll = 0, Scale = look.Size, Refund = false, FreeHammer = false, Own = null };
             Say(copy ? ShaperLocale.Get("props.hands.copying", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")) : ShaperLocale.Get("props.hands.holding", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
         ToolChosen?.Invoke();
         return null;
     }
 
-    /// <summary>prop-hands: loads the aimed object's kind and size into the placement tool (an eyedropper). Returns why not, or null.</summary>
+    /// <summary>prop-hands: loads the aimed object's kind, size and turn into the placement tool (an eyedropper). Returns why not, or
+    /// null.</summary>
     public string? PlaceMore()
     {
         lock (gate)
@@ -178,7 +186,8 @@ public sealed class PropsClientModel : IDisposable
             if (state.Look is not { } look) return Say(ShaperLocale.Get("props.hands.aim_object"));
             if (look.Place is { } why) return Say(why);
             if (look.Template is not { } template) return Say(ShaperLocale.Get("props.hands.cant_place_kind"));
-            tool = tool with { Template = template, Scale = look.Size, Refund = false, FreeHammer = false };
+            var own = tool.Own ?? new(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
+            tool = PropTurn.Like(tool, look.Rotation) with { Template = template, Scale = look.Size, Refund = false, FreeHammer = false, Own = own };
             Say(PropScales.IsNormal(look.Size) ? ShaperLocale.Get("props.hands.placing_more", look.Name, ShaperLocale.Key("confirm"))
                 : ShaperLocale.Get("props.hands.placing_more_size", look.Name, look.Size, ShaperLocale.Key("confirm")));
         }
@@ -257,14 +266,14 @@ public sealed class PropsClientModel : IDisposable
     private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
     {
         Template = was.Template, Yaw = was.Yaw, Pitch = was.Pitch, Roll = was.Roll, FreeRotation = was.FreeRotation,
-        Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer,
+        Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer, Own = was.Own,
     };
     public void Target(WorldPosition? target, Vector3 normal) { lock (gate) state = state with { Target = target, Normal = normal }; }
     public void ClearWorld()
     {
         lock (gate)
         {
-            tool = tool with { Template = null, FreeHammer = false, Refund = false, Material = 0, Scale = 1 };
+            tool = Returned(tool, tool with { Template = null, FreeHammer = false, Refund = false, Material = 0, Scale = 1 });
             state = new([], ["All"], [], [], null, Vector3.UnitY);
             listRequest = wallRequest = selectionRequest = lookRequest = 0; materialRequests.Clear();
             held = null; before = null; // a new world: the old one's object can't be put down any more
@@ -399,7 +408,7 @@ public sealed class PropsClientModel : IDisposable
         else if (result.Op.StartsWith("prop-", StringComparison.Ordinal)) state = state with { Status = result.Text };
         else if (KilnShaper.Panel.ShaperToolIds.ShapeTools.Contains(result.Op) || result.Op is "brush" or "paste" or "move" or "stack")
         {
-            tool = tool with { Template = null, FreeHammer = false };
+            tool = Returned(tool, tool with { Template = null, FreeHammer = false });
             // prop-hands: another edit tool took over: the held object goes back (it never moved).
             if (held is { } h) { if (h.Staged) drop = h.Token; held = null; before = null; }
         }

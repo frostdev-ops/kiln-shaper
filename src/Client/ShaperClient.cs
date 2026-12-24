@@ -1215,6 +1215,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             }
             // The wheel is for what is in the hand, never for the area behind it. An Outline or a Curve is itself the area:
             // Q + wheel lifts it and Shift + wheel sizes it.
+            // Alt + wheel (a brush's strength, a prop's turn) does nothing with what has no use for it.
+            if (route != WheelRoute.OwnVertical && (w.Mods & KeyMods.Alt) != 0) return;
             if (route != WheelRoute.OwnVertical && !shift)
             {
                 WheelInAir(w.Delta, tool);

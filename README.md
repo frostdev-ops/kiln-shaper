@@ -142,7 +142,7 @@ Shaper mode; the hotbar doesn't scroll and your weapon isn't drawn.
 | Wheel | Push or pull the side of the area you look at. An area marked flat grows up first. With no area yet, or with something in your hand: move the aim point nearer or farther (2 to 64 m) |
 | <kbd>Shift</kbd> + wheel | Grow or shrink the area on every side. With a brush or a shape in your hand: its size |
 | <kbd>Q</kbd> + wheel | Move the area up or down. With something in your hand: its height |
-| <kbd>Alt</kbd> + wheel | A brush's strength |
+| <kbd>Alt</kbd> + wheel | A brush's strength. With a prop in your hand: [turn it](#turn-an-object) 5°, with <kbd>Shift</kbd> 1° |
 | <kbd>Ctrl</kbd> + wheel | The next or previous tool of the same kind |
 | Hold <kbd>Tab</kbd> | [The tool ring](#the-tool-ring-and-the-cards). A quick tap keeps it open for clicks |
 | <kbd>1</kbd> to <kbd>8</kbd> | Open a card while the ring or a card is open (each slice of the ring shows its number) |
@@ -259,7 +259,7 @@ sides are odd.
 |---|---|
 | <kbd>F</kbd> | Pick it up. It follows your aim like a new prop |
 | <kbd>C</kbd> | Copy it at the same size and turn |
-| <kbd>E</kbd> | Place more of the same kind and size |
+| <kbd>E</kbd> | Place more of the same kind, size and turn |
 | Left click | See it where you aim. With <kbd>Shift</kbd> on a copy, you keep copying after it is placed |
 | <kbd>Enter</kbd>, or a click on the preview | Put it down |
 | Right click | Take it off the spot and aim again |
@@ -269,11 +269,14 @@ The rest of the time, <kbd>F</kbd>, <kbd>C</kbd> and <kbd>E</kbd> are the game's
 
 ### Turn an object
 
-With a prop in your hand, <kbd>R</kbd> turns it a quarter turn. For other angles open **Props**, **Position**: choose
-**Yaw**, **Pitch** or **Roll**, set the angle, or pick 1°, 5°, 15°, 45° or 90° under **Degrees per click** and press
-**Clockwise** or **Counterclockwise**. Objects you chose in the world turn the same way under **Move & copy**, **Turn**.
-**Turn freely** allows angles between the 15° marks; turn it off to snap to them again. What you copied turns by quarter
-turns only.
+With a prop in your hand, <kbd>R</kbd> turns it a quarter turn. <kbd>Alt</kbd> + wheel turns it 5° a notch around the
+upright axis, with <kbd>Shift</kbd> 1°: wheel up is counterclockwise, and it works the same in [Plan View](#plan-view).
+**Place more** (<kbd>E</kbd>) takes over the turn of the object you aim at, so the next ones stand exactly like it; the
+turn you had set yourself comes back with another kind of prop. For exact angles and for tilting open **Props**,
+**Position**: choose **Yaw**, **Pitch** or **Roll**, set the angle, or pick 1°, 5°, 15°, 45° or 90° under
+**Degrees per click** and press **Clockwise** or **Counterclockwise**. Objects you chose in the world turn the same way
+under **Move & copy**, **Turn**. **Turn freely** allows angles between the 15° marks; turn it off to snap to them again.
+What you copied turns by quarter turns only.
 
 ## The tools in detail
 

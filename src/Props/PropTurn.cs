@@ -1,4 +1,9 @@
+using System.Numerics;
+
 namespace KilnShaper.Props;
+
+/// <summary>A tool's turn, kept aside while it carries an object's.</summary>
+internal readonly record struct PropAngles(double Yaw, double Pitch, double Roll, bool Free);
 
 /// <summary>Positive angles are counterclockwise looking down the positive axis toward the origin.</summary>
 internal static class PropTurn
@@ -19,6 +24,18 @@ internal static class PropTurn
         Yaw = PropGeometry.SnapDegrees(tool.Yaw), Pitch = PropGeometry.SnapDegrees(tool.Pitch),
         Roll = PropGeometry.SnapDegrees(tool.Roll), FreeRotation = false
     };
+
+    /// <summary>The tool turned as an object stands. It turns freely only where an angle is between the 15° marks: snapping would
+    /// round that away.</summary>
+    public static PropsToolSettings Like(PropsToolSettings tool, Quaternion rotation)
+    {
+        var (yaw, pitch, roll) = PropGeometry.Angles(rotation);
+        return tool with { Yaw = yaw, Pitch = pitch, Roll = roll, FreeRotation = yaw % 15 != 0 || pitch % 15 != 0 || roll % 15 != 0 };
+    }
+
+    /// <summary>The turn kept in <see cref="PropsToolSettings.Own"/> is the tool's again.</summary>
+    public static PropsToolSettings GiveBack(PropsToolSettings tool) => tool.Own is not { } own ? tool
+        : tool with { Yaw = own.Yaw, Pitch = own.Pitch, Roll = own.Roll, FreeRotation = own.Free, Own = null };
 
     public static double Round(double degrees)
     {

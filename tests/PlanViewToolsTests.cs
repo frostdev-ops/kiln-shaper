@@ -39,6 +39,21 @@ public sealed partial class PlanViewTests
     }
 
     [Fact]
+    public void Alt_wheel_in_Plan_View_turns_the_prop_and_doesnt_zoom()
+    {
+        using var rig = new PlanTestRig();
+        Assert.True(rig.Feature.Enter());
+        using var model = new PropsClientModel(rig.Session, a => a());
+        model.Tool = model.Tool with { Template = new PropTemplate(Guid.NewGuid(), "Lamp", "Lamp", "Light") };
+        rig.ArmedTool = new PropsPlacementTool(model, rig.Session, _ => true);
+        double height = rig.Rig.Distance;
+        Assert.True(rig.Feature.OnKeyInput(new KeyPress(0x100, 0, KeyMods.Alt, true, false, false, true)));
+        Assert.Equal(5, model.Tool.Yaw);
+        Assert.True(rig.Feature.OnKeyInput(new KeyPress(0x101, 0, KeyMods.Shift | KeyMods.Alt, true, false, false, true)));
+        Assert.Equal((4d, height), (model.Tool.Yaw, rig.Rig.Distance));
+    }
+
+    [Fact]
     public void Right_click_in_Plan_View_asks_about_the_pointer_s_spot()
     {
         using var rig = LaggyRig();

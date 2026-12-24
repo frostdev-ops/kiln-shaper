@@ -43,6 +43,8 @@
     // a right click: the preview follows the crosshair again
     "pick_up": "Pick it up",
     "turn": "Turn",
+    // a finer turn of a prop: the key held with the wheel
+    "fine_turn": "Fine turn",
     "mirror": "Mirror",
     "size": "Size",
     "strength": "Strength",
@@ -162,8 +164,8 @@
     "down": "Wheel down (pull a side, or aim nearer)",
     "grow": "Bigger (a brush or shape, or every side of the area)",
     "shrink": "Smaller (a brush or shape, or every side of the area)",
-    "stronger": "Stronger brush, or a thicker curve point",
-    "weaker": "Weaker brush, or a thinner curve point",
+    "stronger": "Stronger brush, thicker curve point, turn a prop",
+    "weaker": "Weaker brush, thinner curve point, turn a prop back",
     "next": "Next tool of this kind",
     "previous": "Previous tool of this kind",
     "primary": "Another key for left click",
@@ -761,6 +763,8 @@
       "up_other": "{0} cells up",
       "down_one": "{0} cell down",
       "down_other": "{0} cells down",
+      // a prop in the hand: {0} degrees about the upright axis
+      "turned": "turned {0:0.##}°",
       "strength": "strength {0:0}%",
       // Raise with no material picked
       "own_material": "the ground's own material",
@@ -1869,7 +1873,7 @@
         "copy": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them out. Chests are copied empty.",
         "prop_move": "Works on every object, not only the Props list: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. Flame Altars and objects with special settings stay where they are. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
         "prop_duplicate": "Works on every object, not only the Props list: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own size. Chests are copied empty.",
-        "prop_place": "Or aim at an object with the Props tool out and press E (place more): its kind and size go into the placement tool.",
+        "prop_place": "Or aim at an object with the Props tool out and press E (place more): its kind, size and turn go into the placement tool.",
         "hands": "Or by hand: in Shaper mode with the Props tool out, aim at an object and press F to pick it up or C to copy it, then put it down like a new prop (left click, then Enter); Esc puts it back."
       }
     }

@@ -229,6 +229,8 @@ public static class ShaperHud
         // With the free hammer the game's own hammer builds: a click previews nothing. The wheel still moves the spot.
         else if (hand.Kind != HandKind.Prop || hand.Tool.Id.Length > 0) Placing(row, hand);
         if (hand.Can(HandKeys.Turn) && hand.KeyFor(HandKeys.Turn) is { } turn) row.Add(ShaperHint.Press(turn, ShaperLocale.Get("hints.turn")) with { Spare = SpareTurn });
+        if (hand.Can(HandKeys.FineTurn) && keys.Hint(ShaperHint.Wheel(ShaperLocale.Get("hints.fine_turn"), "Alt")) is { } fine)
+            row.Add(fine with { Spare = SpareStrength }); // a prop has no strength: it gives way where that would
         if (hand.Can(HandKeys.Mirror) && hand.KeyFor(HandKeys.Mirror) is { } mirror) row.Add(ShaperHint.Press(mirror, ShaperLocale.Get("hints.mirror")) with { Spare = SpareMirror });
         // An Outline and a Curve name Shift + wheel themselves: it is their height and their thickness.
         if (hand.Can(HandKeys.Size) && own is null) Size(row, keys, ShaperLocale.Get("hints.size"));

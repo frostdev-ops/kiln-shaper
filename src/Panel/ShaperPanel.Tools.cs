@@ -538,13 +538,14 @@ public sealed partial class ShaperPanel : IPreviewHost
         private static int Radius(IReadOnlyDictionary<string, string> parameters) =>
             double.TryParse(parameters.GetValueOrDefault("radius", "4"), NumberStyles.Float, CultureInfo.InvariantCulture, out double r) &&
             double.IsFinite(r) ? (int)Math.Clamp(Math.Ceiling(r), 0, BrushPreset.MaxSize) : 4;
-        /// <summary>Q + wheel: up and down, at most 256 cells either way. Shift + wheel: its size; a copy has none to change.</summary>
+        /// <summary>Q + wheel: up and down, at most 256 cells either way. Shift + wheel: its size; a copy has none to change. With
+        /// Alt it is not the size: Alt + Shift is a prop's finest turn.</summary>
         public bool TryWheel(int steps, KeyMods mods, bool vertical)
         {
             lock (panel.gate)
             {
                 if (vertical) { offsetY = PanelNumbers.Step(offsetY, steps, -256, 256); Changed(); return true; }
-                if ((mods & KeyMods.Shift) == 0) return false;
+                if ((mods & (KeyMods.Shift | KeyMods.Alt)) != KeyMods.Shift) return false;
                 if (draft.Operation == "paste") return true;
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
                 if (draft.Operation == "clearcube")

@@ -18,6 +18,9 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     /// <summary>A preview is asked for again at most this often while the wheel, R or the tab's settings change the prop.</summary>
     internal const long RebuildGapMs = 350;
 
+    /// <summary>What a notch of Alt + wheel turns it by, and with Shift too.</summary>
+    private const int NotchDegrees = 5, FineDegrees = 1;
+
     /// <summary>What was set down and with what. Never changed in place: the render thread draws it while it is being built.</summary>
     /// <param name="Preview">The panel's preview of it.</param>
     /// <param name="Cell">The cell the crosshair was on.</param>
@@ -65,7 +68,8 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             var made = new HandTool(held is null ? HandKind.Prop : HandKind.HeldObject, held is not null ? "prop-move" : tool.Template is null ? "" : "prop-place", NameOf(tool, held))
             {
                 Click = ClickOf(tool, held),
-                Keys = HandKeys.Lift | (floats ? HandKeys.Distance : 0) | (tool.FreeHammer ? 0 : HandKeys.Turn),
+                Keys = HandKeys.Lift | (floats ? HandKeys.Distance : 0) | (tool.FreeHammer ? 0 : HandKeys.Turn | HandKeys.FineTurn),
+                Yaw = tool.FreeHammer ? 0 : tool.FreeRotation ? tool.Yaw : PropGeometry.SnapDegrees(tool.Yaw),
                 Lift = snapshot.CellSize > 0 ? (int)Math.Round(tool.Height / snapshot.CellSize) : 0,
                 Distance = floats ? tool.Distance : null,
             };
@@ -86,8 +90,16 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
 
     /// <summary>What it set down, while the panel shows that preview; null: the prop follows the crosshair.</summary>
     internal SetDown? Shown => down is { } it && Host()?.PreviewShown == it.Preview ? it : null;
-    /// <summary>For the frame: what is set down, and whether its preview is there to be seen.</summary>
-    internal (SetDown? Down, bool Ready) Drawn => Shown is { } it ? (it, Host()?.PreviewReady == true) : (null, false);
+    /// <summary>For the frame: what is set down, the settings its ghost is drawn with (the tool's of now, so that it turns with the
+    /// wheel before the server has been asked again), and whether its preview is there to be seen.</summary>
+    internal (SetDown? Down, PropsToolSettings Tool, bool Ready) Drawn
+    {
+        get
+        {
+            var tool = model.Tool;
+            return Shown is { } it ? (it, tool, Host()?.PreviewReady == true) : (null, tool, false);
+        }
+    }
     /// <summary>Whether the crosshair is on what it set down (<see cref="HandPreview.IsAimedAt"/>).</summary>
     internal bool AimedAt(SetDown it) => session.Target is { IsAvailable: true } aim && Own(it).IsAimedAt(aim.Cell, aim.Ray, session.Grid, aim.InAir);
     private HandPreview Own(SetDown it) => new(HandPhase.Ready, Box: BoxOf(it), OfHand: true) { SetDownAt = it.Cell };
@@ -230,12 +242,19 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             grid.CellOf(new(center.X + half.X, center.Y + half.Y, center.Z + half.Z)));
     }
 
-    /// <summary>Q + wheel: up and down. The wheel: nearer and farther where it hangs in the air; set down and aimed at, the preview goes
-    /// with it. Shift + wheel does nothing: a prop has its own size.</summary>
+    /// <summary>Q + wheel: up and down. Alt + wheel: turns it about the world's upright axis in fine steps, wheel up as the card's
+    /// Counterclockwise. The wheel: nearer and farther where it hangs in the air; set down and aimed at, the preview goes with it.
+    /// Shift + wheel does nothing: a prop has its own size.</summary>
     public bool TryWheel(int steps, KeyMods mods, bool vertical)
     {
         if ((mods & KeyMods.Ctrl) != 0) return false;
-        if ((mods & KeyMods.Shift) != 0 && !vertical) return true;
+        bool shift = (mods & KeyMods.Shift) != 0;
+        if ((mods & KeyMods.Alt) != 0 && !vertical)
+        {
+            TurnBy(steps * (shift ? FineDegrees : NotchDegrees));
+            return true; // with the free hammer too: the notch then moves nothing
+        }
+        if (shift && !vertical) return true;
         var tool = model.Tool;
         if (vertical)
         {
@@ -251,11 +270,14 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     }
 
     /// <summary>R: a quarter turn. The free hammer turns with the game's own keys.</summary>
-    public bool Turn(int quarters)
+    public bool Turn(int quarters) => TurnBy(quarters * 90);
+
+    // About the upright axis: the yaw comes after the pitch and the roll, and on top of a held object's own turn.
+    private bool TurnBy(double degrees)
     {
         var tool = model.Tool;
         if (tool.FreeHammer || tool.Template is null && model.Held is null) return false;
-        model.Tool = PropTurn.By(tool, 0, quarters * 90);
+        model.Tool = PropTurn.By(tool, 0, degrees);
         return true;
     }
 

@@ -46,7 +46,7 @@ internal readonly record struct StripPicture(ItemId Icon, Color Swatch);
 public sealed partial class ShaperPanel
 {
     // How early a value leaves the strip's line (StripFact.Spare).
-    private const int SpareMaterial = 6, SpareMetres = 5, SpareStrength = 4, SpareSlope = 3, SpareLift = 2, SpareHeight = 1;
+    private const int SpareMaterial = 6, SpareMetres = 5, SpareStrength = 4, SpareSlope = 3, SpareAngle = 3, SpareLift = 2, SpareHeight = 1;
 
     /// <summary>How long the strip says what became of the last change.</summary>
     internal const long StripDoneMs = 2500;
@@ -123,6 +123,7 @@ public sealed partial class ShaperPanel
                 break;
         }
         if (tool.Lift != 0) facts.Add(new(Cells(Math.Abs(tool.Lift), tool.Lift > 0 ? "up" : "down"), SpareLift));
+        if (tool.Yaw != 0) facts.Add(new(ShaperLocale.Get("panel.strip.turned", tool.Yaw), SpareAngle));
         if ((now.Slope ?? SlopeOf(tool)) is { } slope) facts.Add(new(slope, SpareSlope));
         if (tool.Strength is { } strength) facts.Add(new(ShaperLocale.Get("panel.strip.strength", strength * 100), SpareStrength));
         if (MaterialOf(tool, now.Names, pictures) is { } material) facts.Add(new(material, SpareMaterial));

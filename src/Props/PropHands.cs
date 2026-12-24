@@ -17,7 +17,7 @@ public enum PropHandKey
     /// <summary>The same, but the original stays and putting it down places a copy.</summary>
     Copy,
 
-    /// <summary>Load the aimed object's kind and size into the placement tool (an eyedropper).</summary>
+    /// <summary>Load the aimed object's kind, size and turn into the placement tool (an eyedropper).</summary>
     PlaceMore,
 }
 

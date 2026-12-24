@@ -76,6 +76,8 @@ public enum HandKeys
     TakeMaterial = 64,
     /// <summary>Its preview follows the crosshair again.</summary>
     PickUpAgain = 128,
+    /// <summary>A prop: turned in fine steps, on the strength keys.</summary>
+    FineTurn = 256,
 }
 
 public enum HandMaterialKind
@@ -128,6 +130,8 @@ public readonly record struct HandTool(HandKind Kind, string Id, string Name)
     public double? Strength { get; init; }
     /// <summary>Cells above (below) the aim.</summary>
     public int Lift { get; init; }
+    /// <summary>A prop's turn about the upright axis in degrees, as the Props card shows it.</summary>
+    public double Yaw { get; init; }
     public HandMaterial Material { get; init; }
     /// <summary>A brush that swaps one material for another, before the player has said which one: a hold only asks for it.</summary>
     public bool WantsChange { get; init; }
@@ -252,7 +256,7 @@ public sealed class HandState
         HandKeys.Size => Shortcuts.NamedPair("grow", "shrink", ShaperLocale.Get("wheel_keys.size")),
         HandKeys.Lift => Shortcuts.Named("height"),
         HandKeys.Distance => Shortcuts.NamedPair("up", "down", ShaperLocale.Get("wheel_keys.direction")),
-        HandKeys.Strength => Shortcuts.NamedPair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength")),
+        HandKeys.Strength or HandKeys.FineTurn => Shortcuts.NamedPair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength")),
         HandKeys.TakeMaterial => Shortcuts.Named("sample"),
         HandKeys.PickUpAgain => Shortcuts.Named("secondary"),
         _ => null,

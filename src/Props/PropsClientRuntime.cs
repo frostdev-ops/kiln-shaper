@@ -244,8 +244,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         if (modeOn && held is null && snapshot.Look is { } look) DrawLook(world, look, snapshot.Walls, Environment.TickCount64);
         if (!modeOn) return;
         // Set down, it stands there: as this ghost until its preview shows, and at the crosshair only where a click would move it.
-        var (down, ready) = placementTool.Drawn;
-        if (down is not null && !ready) Ghost(down.Asked, down.Tool, down.Held);
+        var (down, now, ready) = placementTool.Drawn;
+        if (down is not null && !ready) Ghost(down.Asked, now, down.Held);
         if (snapshot.Target is { } at && (down is null || !placementTool.AimedAt(down))) Ghost(at, tool, held);
 
         void Ghost(WorldPosition at, PropsToolSettings tool, PropHeld? held)

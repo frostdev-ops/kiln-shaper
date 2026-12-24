@@ -27,17 +27,41 @@ public static class PropGeometry
     }
 
     /// <summary>prop-hands: the yaw, pitch and roll in degrees that <see cref="Quaternion.CreateFromYawPitchRoll"/> turns back
-    /// into <paramref name="rotation"/> (a picked-up object's turn, for the preview marker and the ghost).</summary>
+    /// into <paramref name="rotation"/> (a picked-up object's turn for the preview marker, and the turn Place more takes over). Straight
+    /// up or down, where yaw and roll turn the same way, the roll is 0. Plain turns come out as plain numbers (90, not 89.99).</summary>
     public static (double Yaw, double Pitch, double Roll) Angles(Quaternion rotation)
     {
         if (!float.IsFinite(rotation.LengthSquared()) || rotation.LengthSquared() < 1e-12f) return (0, 0, 0);
-        var q = Quaternion.Normalize(rotation);
-        double x = q.X, y = q.Y, z = q.Z, w = q.W;
+        double x = rotation.X, y = rotation.Y, z = rotation.Z, w = rotation.W, s = 2 / (x * x + y * y + z * z + w * w);
+        // The entries (row, column) of the turn's matrix, yaw after pitch after roll, that tell the three angles.
+        double m00 = 1 - s * (y * y + z * z), m01 = s * (x * y - w * z), m02 = s * (x * z + w * y), m12 = s * (y * z - w * x);
+        double m20 = s * (x * z - w * y), m21 = s * (y * z + w * x), m22 = 1 - s * (x * x + y * y);
+        double level = Math.Sqrt(m02 * m02 + m22 * m22); // cos(pitch)
+        double pitch = Math.Atan2(-m12, level), yaw, roll = 0;
+        if (level < 2e-4) yaw = Math.Atan2(m12 < 0 ? m01 : -m01, m00);
+        else
+        {
+            yaw = Math.Atan2(m02, m22);
+            // Worked out from that yaw, so that near the pole, where the yaw is shaky, the roll makes up for it.
+            double sin = Math.Sin(yaw), cos = Math.Cos(yaw);
+            roll = Math.Atan2(sin * m21 - cos * m01, cos * m00 - sin * m20);
+        }
         const double degrees = 180 / Math.PI;
-        double pitch = Math.Asin(Math.Clamp(2 * (w * x - y * z), -1, 1));
-        double yaw = Math.Atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y));
-        double roll = Math.Atan2(2 * (x * y + w * z), 1 - 2 * (x * x + z * z));
-        return (yaw * degrees, pitch * degrees, roll * degrees);
+        (yaw, pitch, roll) = (Plain(yaw * degrees), Plain(pitch * degrees), Plain(roll * degrees));
+        // Tipped past straight up or down reads better as that pitch than as yaw and roll both turned far round.
+        double otherYaw = Plain(yaw + 180), otherRoll = Plain(roll + 180);
+        return Math.Abs(otherYaw) + Math.Abs(otherRoll) < Math.Abs(yaw) + Math.Abs(roll) - .01
+            ? (otherYaw, Plain(180 - pitch), otherRoll) : (yaw, pitch, roll);
+    }
+
+    // Above -180, up to 180: a whole number where only a rotation's rounding keeps it from one, else two places.
+    private static double Plain(double degrees)
+    {
+        double turn = degrees % 360;
+        if (turn > 180) turn -= 360;
+        if (turn < -180) turn += 360;
+        double whole = Math.Round(turn), value = Math.Abs(turn - whole) <= .015 ? whole : Math.Round(turn, 2);
+        return value == 0 ? 0 : value <= -180 ? 180 : value;
     }
 
     public static WorldPosition Snap(WorldPosition point, PropSnap snap, WorldPosition origin, double cellSize, WorldPosition? surface)
