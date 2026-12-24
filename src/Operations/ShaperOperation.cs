@@ -131,9 +131,9 @@ public static class ShaperText
             : "";
 
     /// <summary>Where <paramref name="s"/> starts, as players type it for <c>//paste</c>, after another sentence of a typed command's
-    /// answer; else "".</summary>
+    /// answer; else "" (also past the edge of the world, where nothing can be pasted).</summary>
     public static string PasteSpot(OperationContext ctx, ISelection s) =>
-        ctx.Caller.FromCommand ? " " + ShaperLocale.In(ctx.Language, "ops.words.paste_spot", ShaperArgs.FormatCell(s.Bounds.Min)) : "";
+        ctx.Caller.FromCommand && !ctx.PastTheEdge(s) ? " " + ShaperLocale.In(ctx.Language, "ops.words.paste_spot_typed", ShaperArgs.FormatCell(s.Bounds.Min)) : "";
 }
 
 /// <summary>An operation's name and usage for players, in their language: <c>ops.&lt;id&gt;.name</c> and

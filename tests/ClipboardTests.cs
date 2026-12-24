@@ -222,6 +222,49 @@ public sealed class ClipboardTests
     }
 }
 
+/// <summary>The <c>at=</c> a typed answer ends with puts a copy exactly where the marked area is, whatever its shape.</summary>
+public sealed class PasteSpotTests
+{
+    private static Voxel Mixed(CellPos c) => Voxel.Of((byte)((c.X * 7 + c.Y * 13 + c.Z * 29) % 5 == 0 ? 140 : 1), 255);
+
+    [Theory]
+    [InlineData("box", "pos1 5,6,7", "pos2 12,9,10")]
+    [InlineData("sphere", "pos1 10,10,10", "pos2 13,12,10")] // a radius of 3.6 cells: its box is wider than the ball
+    [InlineData("ellipsoid", "pos1 5,6,7", "pos2 12,9,17")]
+    [InlineData("cylinder", "pos1 5,6,7", "pos2 12,9,17")]
+    [InlineData("outline", "pos1 14,6,5", "pos1 5,8,12", "pos1 16,7,17", "pos2")]
+    [InlineData("curve", "curve add 6 8 6", "curve add 12 10 9", "curve add 9 14 15")]
+    public async Task A_copy_goes_where_the_answer_says(string shape, params string[] marks)
+    {
+        KilnShaper.Adapters.CoreSelection.Register();
+        var f = new ClipboardFixture();
+        for (int x = 0; x < 24; x++) for (int y = 0; y < 24; y++) for (int z = 0; z < 24; z++)
+            f.World.Cells[new(x, y, z)] = Mixed(new(x, y, z));
+        foreach (string line in marks.Prepend("sel " + shape).Append("copy"))
+        {
+            string[] words = line.Split(' ');
+            var r = await f.Run(words[0], words[1..]);
+            Assert.True(r.Ok, line + ": " + r.Text);
+        }
+        var moved = await f.Run("shift", "100", "east");
+        Assert.True(moved.Ok, moved.Text);
+        string spot = moved.Text[(moved.Text.LastIndexOf(' ') + 1)..];
+        Assert.StartsWith("at=1", spot);
+        var pasted = await f.Run("paste", spot);
+        Assert.True(pasted.Ok, pasted.Text);
+        var area = f.Pipe.StateOf(ClipboardFixture.Player).Selection!;
+        long held = 0;
+        for (int x = 100; x < 124; x++) for (int y = 0; y < 24; y++) for (int z = 0; z < 24; z++)
+        {
+            var now = f.World.Cells.GetValueOrDefault(new(x, y, z));
+            if (!area.Contains(new(x, y, z))) { Assert.True(now.IsAir, $"{x},{y},{z}"); continue; }
+            Assert.Equal(Mixed(new(x - 100, y, z)), now);
+            held++;
+        }
+        Assert.Equal(area.CellCount, held);
+    }
+}
+
 internal sealed class ClipboardFixture
 {
     public static readonly EntityId Player = new(5);

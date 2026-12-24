@@ -113,8 +113,30 @@ public sealed class OperationTests
         var clicked = await pipe.Submit(new ShaperCaller(Ada, "p"), new ShaperRequest(2, "shift", null, new ShaperArgs().Set("cells", 1).Set("face", "east"), RequestFlags.None));
         Assert.True(clicked.Ok, clicked.Text);
         Assert.DoesNotContain("at=", clicked.Text);
+        var shown = await pipe.Submit(new ShaperCaller(Ada, "p"), new ShaperRequest(3, "sel", null, new ShaperArgs(), RequestFlags.None));
+        Assert.StartsWith("Marked: box", shown.Text);
+        Assert.DoesNotContain("at=", shown.Text);
         Sh(Ada, "sel", "clear");
         Assert.DoesNotContain("at=", Sh(Ada, "sel").Text);
+    }
+
+    [Theory]
+    [InlineData("box")]
+    [InlineData("ellipsoid")] // too big to count at once: its answer ends with the edge of the world
+    public void An_area_past_the_edge_of_the_world_names_no_spot_to_paste_at(string shape)
+    {
+        KilnShaper.Adapters.CoreSelection.Register();
+        world.Extent = new CellBox(0, 0, 0, 1000, 1000, 1000);
+        Sh(Ada, "sel", shape);
+        Sh(Ada, "pos1", "800", "0", "0");
+        Sh(Ada, "pos2", "899", "99", "99");
+        Assert.EndsWith(" at=900,0,0", Sh(Ada, "shift", "100", "east").Text);
+        var past = Sh(Ada, "shift", "1", "east");
+        Assert.True(past.Ok, past.Text);
+        Assert.Equal(901, Box(Ada)!.Value.X);
+        Assert.DoesNotContain("at=", past.Text);
+        Assert.DoesNotContain("at=", Sh(Ada, "sel").Text);
+        Assert.EndsWith(" at=900,0,0", Sh(Ada, "shift", "1", "west").Text);
     }
 
     [Fact]
