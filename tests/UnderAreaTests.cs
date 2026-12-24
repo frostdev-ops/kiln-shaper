@@ -103,6 +103,46 @@ public sealed class UnderAreaTests
     }
 
     [Fact]
+    public void Ground_that_already_is_the_new_material_is_nothing_to_lower_the_area_for()
+    {
+        // the same Replace a second time: the area is all of the new material, and so is what lies under it
+        Ground(Other, top: 3, depth: 8);
+        Mark(new(0, 0, 0), new(7, 3, 7));
+        OperationOutcome Both() => Run("replace", false, args: [("from", $"{Goo},{Other}"), ("material", Other)]);
+        var r = Both();
+        Assert.Contains("would change nothing", r.Text);
+        Assert.DoesNotContain("under", r.Text);
+        Ground(Goo, top: -2, depth: 2); // goo two cells down would change
+        Assert.Equal(2, Both().Data!.GetInt(ShaperProtocol.UnderDepthKey));
+    }
+
+    [Fact]
+    public void A_mask_for_the_surface_counts_only_cells_beside_air_underneath_too()
+    {
+        // the area is full of another material, so the goo right under it is buried
+        Ground(34, top: 3, depth: 4);
+        Ground(Goo, depth: 8);
+        Mark(new(2, 0, 2), new(5, 3, 5));
+        OperationOutcome Surface() => Run("replace", false, args: [("from", Goo), ("material", Other), ("mask", "surface")]);
+        Assert.DoesNotContain("under", Surface().Text);
+        world.Cells.Remove(new CellPos(2, -1, 1)); // a hole beside it, outside the area's own columns
+        Assert.Contains("right under the area", Surface().Text);
+    }
+
+    [Fact]
+    public void How_to_lower_it_is_said_as_it_works_for_the_player_right_now()
+    {
+        Ground(Goo, top: -2);
+        Mark(new(0, 0, 0), new(7, 3, 7));
+        var r = Replace(flags: RequestFlags.Preview);
+        string Said(bool modeOn, bool cardOpen) => UnderArea.Local(new(1, "replace", r.Code, r.Text, Data: r.Data), modeOn, cardOpen).Text;
+        Assert.EndsWith("right under the area. Hold Q and turn the wheel down to lower the area.", Said(true, false));
+        // the keys don't reach the area while a card has the mouse, nor outside Shaper mode
+        Assert.EndsWith("right under the area. Close the card, then hold Q and turn the wheel down to lower the area.", Said(true, true));
+        Assert.EndsWith("right under the area. Type //shift 2 down to lower the area.", Said(false, true));
+    }
+
+    [Fact]
     public void Replace_that_finds_something_does_not_look_underneath()
     {
         Ground(Goo, top: 0, depth: 4);

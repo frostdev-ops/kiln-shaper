@@ -55,7 +55,7 @@ public sealed class GroundNamesTests : IDisposable
     public void Only_the_four_without_a_name_take_the_plain_one(byte id, string? name, bool plain) => Assert.Equal(plain, GroundNames.NoName(id, name));
 
     [Theory]
-    [InlineData(null, "There is Lava right under the area")]
+    [InlineData(null, "Found Lava right under the area")]
     [InlineData("ko", "용암")]
     public void A_typed_replace_takes_the_word_and_the_answer_says_the_plain_name(string? language, string said)
     {

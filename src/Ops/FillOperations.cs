@@ -221,8 +221,11 @@ public sealed class ReplaceOperation : KernelOperation
         bool named = ctx.Args.Has(Ids.From);
         var from = KernelArgs.Materials(named ? ctx.Args.Get(Ids.From) : ctx.Args.Positional(0), out _, ctx.Language);
         var mask = KernelArgs.Mask(ctx, out _);
-        return from is null || mask is null || EffectiveSelection(ctx) is not { } selection ? nothing
-            : await UnderArea.Explain(ctx, nothing, CoreOf(selection), Targets(from, mask));
+        var pattern = KernelArgs.Pattern(ctx, named ? 0 : 1, out _);
+        if (from is null || mask is null || pattern is null || EffectiveSelection(ctx) is not { } selection) return nothing;
+        // Only cells it would change: with "stone, dirt" to dirt, dirt under an area that is all dirt is nothing to lower it for.
+        var changed = Targets(from, mask).And(new((_, p, c) => pattern.Sample(p) != c));
+        return await UnderArea.Explain(ctx, nothing, CoreOf(selection), changed);
     }
 }
 

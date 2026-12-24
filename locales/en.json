@@ -2521,13 +2521,16 @@
       "name": "Replace",
       "usage": "replace <from material> <material or mix>",
       // after "Replace would change nothing here.": {0} the material that lies under the marked area
-      "under": "There is {0} right under the area.",
+      "under": "Found {0} right under the area.",
       // {0} the key held with the mouse wheel that moves the area up and down (Q)
-      "lower_keys": "Hold {0} and turn the wheel down to lower it.",
+      "lower_keys": "Hold {0} and turn the wheel down to lower the area.",
+      // the same while a card is open: the keys work once it is closed
+      "lower_keys_card": "Close the card, then hold {0} and turn the wheel down to lower the area.",
       // the same when the player gave "down" another key: {0} the held key, {1} that key
-      "lower_press": "Hold {0} and press {1} to lower it.",
+      "lower_press": "Hold {0} and press {1} to lower the area.",
+      "lower_press_card": "Close the card, then hold {0} and press {1} to lower the area.",
       // {0} how many cells; //shift and down are typed as they are
-      "lower_typed": "Type //shift {0} down to lower it."
+      "lower_typed": "Type //shift {0} down to lower the area."
     },
     "rotate": {
       "name": "Turn",
