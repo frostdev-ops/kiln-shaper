@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 — A block grid for your area
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
 - The Area card has a new switch, "Show block grid". It draws a square for each block of the marked area and shows the middle in gold: a block when the side has an odd number of cells, a line when it has an even number.
 - The grid stays when you leave Shaper mode, as long as you are within 64 m of the area, so you can build by hand to it. It also shows in Plan View and while you aim the second corner of a Box, Oval or Cylinder.
