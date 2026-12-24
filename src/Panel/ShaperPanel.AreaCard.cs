@@ -26,7 +26,7 @@ public sealed partial class ShaperPanel
             else
             {
                 if (!AreaMarked(area, s)) DrawAreaGuide(ui, k, area, s);
-                if (s.Selection is not null) DrawMarkedArea(ui, k);
+                if (s.Selection is not null) DrawMarkedArea(ui, k, sayEmpty: true);
                 bool grid = session.ShowBlockGrid;
                 if (Switch(ui, ChipLabel(ShaperLocale.Get("panel.area.block_grid"), "area.grid"), ref grid)) SetBlockGrid(grid);
                 DrawAreaButtons(ui, k, area);

@@ -185,12 +185,25 @@ public sealed partial class ShaperPanel
 
     // ---- the marked area ----
 
-    /// <summary>The marked area in cells and metres with Unmark at the end, or how to mark one.</summary>
-    private void DrawMarkedArea(UiDraw ui, UiKit k)
+    /// <summary>The marked area in cells and metres with Unmark at the end, or how to mark one. <paramref name="sayEmpty"/>: a
+    /// card where it matters that the area holds no ground and no block says so.</summary>
+    private void DrawMarkedArea(UiDraw ui, UiKit k, bool sayEmpty = false)
     {
         if (session.Selection.Selection is not { } s) { Sentence(ui, k, ShaperLocale.Get("panel.context.no_area")); return; }
         if (ValueLine(ui, k, AreaCells(s.Bounds), AreaMetres(s.Bounds), ChipLabel(ShaperLocale.Get("panel.context.clear"), "area.clear"))) Unmark();
+        if (sayEmpty && session.GroundOfArea() is { Inside: false } empty) Sentence(ui, k, EmptyArea(empty.Under));
     }
+
+    /// <summary>The tools that only change what is there: an empty area gives them nothing to do.</summary>
+    private static bool ChangesWhatIsThere(string op) => op is "replace" or "excavate" or "hollow" or "overlay" or "tapestry" or "smooth" or "lower";
+
+    // under: how many cells down the ground is (1: the area stands on it); null: none near, or not known.
+    private static string EmptyArea(int? under) => under switch
+    {
+        null => ShaperLocale.Get("panel.context.empty"),
+        1 => ShaperLocale.Get("panel.context.empty_stands"),
+        _ => ShaperLocale.Get("panel.context.empty_hangs"),
+    };
 
     private string AreaCells(Kiln.CellBox b) =>
         Numbered("area.cells", new(b.SizeX, b.SizeY, b.SizeZ), static n => ShaperLocale.Get("panel.context.cells", n.A, n.B, n.C));
@@ -380,7 +393,7 @@ public sealed partial class ShaperPanel
         if (v.Op == "path") DrawPath(ui, k);
         else
         {
-            DrawMarkedArea(ui, k);
+            DrawMarkedArea(ui, k, ChangesWhatIsThere(v.Op));
             DrawAreaHeight(ui, k, v);
         }
         switch (v.Op)
