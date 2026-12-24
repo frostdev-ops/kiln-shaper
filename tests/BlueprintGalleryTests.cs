@@ -1657,6 +1657,62 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Equal("1", session.Sent.Last(s => s.Op == "paste").Args.GetString(KilnShaper.Site.SiteArgs.Site));
     }
 
+    /// <summary>A blueprint could be saved on the PC but never removed there. Delete asks first, needs no server, and takes the note of
+    /// where the blueprint came from along.</summary>
+    [Fact]
+    public async Task Delete_asks_first_and_then_removes_the_file_and_its_note_and_nothing_else()
+    {
+        string shed = Path.Combine(root, "shed.kschem"), barn = Path.Combine(root, "barn.kschem");
+        File.WriteAllBytes(shed, MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        File.WriteAllBytes(barn, MakeSchematicBytes("Barn", "PlayerOne", withTerrain: false));
+        foreach (string file in new[] { shed, barn })
+            BlueprintProvenance.Write(file, new("KS-7H2K-9M3P", null, "Mina", "u-mina", "River Mill", BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+        var session = new PanelSessionTests.Session { Connected = false };
+        using var panel = new ShaperPanel(session);
+        panel.SetLibraryDirectory(root);
+        panel.RefreshBlueprints();
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 2 && !panel.LibraryReading);
+        panel.Blueprints.Select(panel.Blueprints.Items.Single(c => c.Name == "Shed").Key);
+
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.confirm_delete", "Shed"), panel.BlueprintAsks);
+        Assert.True(File.Exists(shed)); // only asked
+        panel.Blueprints.Select(panel.Blueprints.Items.Single(c => c.Name == "Barn").Key);
+        Assert.Null(panel.BlueprintAsks); // the question was about the other one
+        panel.ConfirmBlueprintAction();
+
+        panel.Blueprints.Select(panel.Blueprints.Items.Single(c => c.Name == "Shed").Key);
+        panel.ConfirmBlueprintAction();
+        Assert.Null(panel.BlueprintAsks);
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && !panel.LibraryReading);
+        Assert.Equal("Barn", Assert.Single(panel.Blueprints.Items).Name);
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.deleted", "Shed"), panel.BlueprintStatus);
+        Assert.Equal(["barn.kschem", "barn.kschem.source.json"], Directory.EnumerateFiles(root).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        panel.ConfirmBlueprintAction(); // a second click on "Yes" meets no question
+        Assert.True(File.Exists(barn));
+    }
+
+    [Fact]
+    public async Task Delete_leaves_a_file_that_is_not_the_one_on_the_card_any_more()
+    {
+        string shed = Path.Combine(root, "shed.kschem");
+        File.WriteAllBytes(shed, MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        using var panel = new ShaperPanel(new PanelSessionTests.Session());
+        panel.SetLibraryDirectory(root);
+        panel.RefreshBlueprints();
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && !panel.LibraryReading);
+        panel.ShowABlueprint();
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        byte[] newer = MakeSchematicBytes("Big shed with a long name", "PlayerOne", withTerrain: true);
+        File.WriteAllBytes(shed, newer);
+        panel.ConfirmBlueprintAction();
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && panel.Blueprints.Items[0].Name != "Shed");
+        Assert.Equal(newer, File.ReadAllBytes(shed));
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.file_changed", "Shed"), panel.BlueprintStatus);
+    }
+
     /// <summary>What the share bridge says goes to the footer's line once: another message there isn't written over every frame.</summary>
     [Fact]
     public void The_card_s_words_go_to_the_footer_s_line_once_and_leave_it_when_they_are_over()

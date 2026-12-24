@@ -32,6 +32,7 @@ public sealed partial class ShaperPanel
     private byte material;
     private string materialSearch = "", brushFalloff = "none";
     private bool temporary, includeAir = true, includeProps = true, merge, includeProtected, maskSurface, maskSolid, maskAir;
+    private bool protectedForBrush; // includeProtected was last turned with a brush on the card: it stays on for that brush and the next
     private string maskCategory = "All";
     private readonly Dictionary<byte, int> mix = [];
     public ShaperJob? CurrentJob { get { lock (gate) return job; } }
@@ -217,6 +218,8 @@ public sealed partial class ShaperPanel
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
         TakeNumbers(v);
         EndWaterAndAir(v);
+        // Turned on for another tool it is meant for one change; a brush would take it along for every stroke.
+        if (kind == JobKind.Brush && !protectedForBrush) includeProtected = false;
         ForgetOtherToolsMessage(v);
         Drop(); debounce.Cancel();
         Signals.Raise(UiSignal.ToolPicked, Clock(), v.Id);
@@ -309,7 +312,7 @@ public sealed partial class ShaperPanel
     internal void SetTemporaryOnce(bool on) { lock (gate) temporaryOnce = on; }
 
     /// <summary>The fold's "include protected" switch (admins), as its toggle sets it (the host tests).</summary>
-    internal void SetIncludeProtected(bool on) { lock (gate) { includeProtected = on; OptionsChanged(); } }
+    internal void SetIncludeProtected(bool on) { lock (gate) { includeProtected = on; protectedForBrush = VariantOf(job)?.Kind == JobKind.Brush; OptionsChanged(); } }
 
     /// <summary>Whether More options is open (the host tests).</summary>
     internal bool MoreOptionsOpen { get { lock (gate) return moreOpen; } }

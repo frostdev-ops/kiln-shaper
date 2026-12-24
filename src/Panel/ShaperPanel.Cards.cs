@@ -355,7 +355,7 @@ public sealed partial class ShaperPanel
         else changed |= Switch(ui, ShaperLocale.Get("panel.options.temporary_once"), ref temporaryOnce);
         if (OffersProtected(v))
         {
-            changed |= Switch(ui, ShaperLocale.Get("panel.options.include_protected"), ref includeProtected);
+            if (Switch(ui, ShaperLocale.Get("panel.options.include_protected"), ref includeProtected)) { protectedForBrush = v.Kind == JobKind.Brush; changed = true; }
             // protect-scope (Wulfhram): the switch is one change only (it turns off when a change is made); say so. A brush's strokes
             // are many: there it stays.
             Sentence(ui, k, v.Kind == JobKind.Brush ? ShaperLocale.Get("panel.options.include_protected_brush") : ShaperLocale.Get("panel.options.include_protected_once"));

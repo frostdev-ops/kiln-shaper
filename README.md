@@ -371,6 +371,8 @@ replaces your copy of the same name there and says "replaced".
 **Place:** **Place it** puts one in your hand, like your copy. Admins look after the server's library, and every builder
 can place what is in it.
 
+**Delete:** under **On this PC**, **Delete** removes the Blueprint's file from your PC. It asks first; there is no undo.
+
 **Share:** **Share** gives you a code to pass on. On Crucible you can also sign in and list the build for everyone.
 Browse Crucible by tag or builder, or look up a code. What you take from there is kept on your PC with its credits. If
 Crucible has another version, or you changed yours, you choose which one to keep.
@@ -516,8 +518,9 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **Flame Altars and chests with items** stop a change that would remove them or take away the ground they stand on, and
   they stop the release of a kept area they stand in or on. Painting or swapping the material under them is fine. An admin
   can turn on *Include protected objects and zones* for one change (typed: `-p`); with a brush it stays on until you turn
-  it off. Even then, a chest or station with items stays [unless you say so too](#filling-and-clearing),
-  and Flame Altars always stay. Copies and Blueprints leave altars out.
+  it off. Turned on for another tool, it goes off when you pick a brush. Even with it on, a chest or station with items
+  stays [unless you say so too](#filling-and-clearing), and Flame Altars always stay. Copies and Blueprints leave altars
+  out.
 - **Admins:** when something protected stops a prop, its card offers **Include protected objects and zones** for that one
   change, and **History** offers **Undo it anyway** or **Redo it anyway** for that one step. When it stops a blueprint, the
   **Blueprints** card has the switch until your next change.

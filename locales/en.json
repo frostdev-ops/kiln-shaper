@@ -1008,6 +1008,10 @@
       "by": "{0} · by {1}",
       "confirm_remove": "Remove {0} from this server's library? This can't be undone.",
       "confirm_add": "Add {0} to this server's library? One with the same name is replaced.",
+      // Delete, for a blueprint under On this PC ({0} its name), and what is said after "Yes, do it"
+      "confirm_delete": "Delete {0} from this PC? This can't be undone.",
+      "deleted": "Deleted {0} from this PC.",
+      "not_deleted": "{0} couldn't be deleted. Its file may be open in another program or write-protected.",
       "yes": "Yes, do it",
       "no": "Keep it as it is",
       "why": {
@@ -1044,7 +1048,8 @@
         "save_to_pc": "Save to this PC",
         "add_to_library": "Add to server library",
         "remove": "Remove",
-        "copy_code": "Copy code"
+        "copy_code": "Copy code",
+        "delete": "Delete"
       },
       "code_lookup": "Look up",
       // {0} the Crucible code

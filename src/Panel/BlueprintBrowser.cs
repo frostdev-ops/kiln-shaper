@@ -6,7 +6,7 @@ namespace KilnShaper.Panel;
 
 public enum BlueprintSource { ThisPc, ServerCopy, ServerLibrary, Gallery }
 public enum BlueprintTab { All, Mine, ThisServer, Gallery }
-public enum BlueprintAction { Place, Share, DataPack, SaveToPc, AddToServerLibrary, Remove, CopyCode }
+public enum BlueprintAction { Place, Share, DataPack, SaveToPc, AddToServerLibrary, Remove, CopyCode, Delete }
 
 /// <summary>A row of the server library (share.library list) or of your server copies (share.transfer pull list).</summary>
 public sealed record BlueprintServerRow(string Name, string Author, long Bytes, long SavedMs);
@@ -418,7 +418,9 @@ public sealed class BlueprintBrowser
     /// <summary>The detail pane's buttons: Place it first, then what the source allows (UX.md §8).</summary>
     public static IReadOnlyList<BlueprintAction> Actions(BlueprintCard card, ShaperGrant grant) => card.Source switch
     {
-        BlueprintSource.ThisPc => grant.Share ? [BlueprintAction.Place, BlueprintAction.Share, BlueprintAction.DataPack] : [BlueprintAction.Place, BlueprintAction.DataPack],
+        BlueprintSource.ThisPc => grant.Share
+            ? [BlueprintAction.Place, BlueprintAction.Share, BlueprintAction.DataPack, BlueprintAction.Delete]
+            : [BlueprintAction.Place, BlueprintAction.DataPack, BlueprintAction.Delete],
         BlueprintSource.ServerCopy => [BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.AddToServerLibrary],
         BlueprintSource.ServerLibrary => grant.Admin ? [BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.Remove] : [BlueprintAction.Place, BlueprintAction.SaveToPc],
         _ => [BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.CopyCode],
@@ -432,6 +434,7 @@ public sealed class BlueprintBrowser
         BlueprintAction.SaveToPc => ShaperLocale.Get("panel.blueprints.actions.save_to_pc"),
         BlueprintAction.AddToServerLibrary => ShaperLocale.Get("panel.blueprints.actions.add_to_library"),
         BlueprintAction.Remove => ShaperLocale.Get("panel.blueprints.actions.remove"),
+        BlueprintAction.Delete => ShaperLocale.Get("panel.blueprints.actions.delete"),
         _ => ShaperLocale.Get("panel.blueprints.actions.copy_code"),
     };
 }

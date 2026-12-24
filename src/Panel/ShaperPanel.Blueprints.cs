@@ -1340,7 +1340,7 @@ public sealed partial class ShaperPanel
             string plain = BlueprintBrowser.Label(action);
             var label = words.Action(i, plain, why is null ? plain : ShaperLocale.Get("panel.blueprints.unavailable", plain));
             float labelHeight = label.Lines.Count * k.LineHeight(GameTextStyle.UiControl, label.Size);
-            var ink = cream ? UiToken.FocusInk : why is not null ? UiToken.Muted : action == BlueprintAction.Remove ? UiToken.Bad : UiToken.Ink;
+            var ink = cream ? UiToken.FocusInk : why is not null ? UiToken.Muted : action is BlueprintAction.Remove or BlueprintAction.Delete ? UiToken.Bad : UiToken.Ink;
             BlueprintTexts.Draw(k, label, tile.X0 + 10 * layout.Unit, tile.Y0 + (tile.Height - labelHeight) / 2, GameTextStyle.UiControl, ink);
             FeelDraw.TileFront(k, tile);
             if (item.Hovered || item.Focused) k.Tip(b.X, b.Bottom + k.U(2), why ?? plain, layout.Area.Right);
@@ -1355,8 +1355,9 @@ public sealed partial class ShaperPanel
             if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.fit_ground"), "blueprint.fit"), ref fit)) SetBlueprintFit(fit);
             if (ui.LastItem.Hovered) Hint(ShaperLocale.Get("panel.blueprints.fit_ground_hint"));
         }
-        if (words.From is { } from) BlueprintTexts.Draw(k, from, layout.Metadata.X, layout.Metadata.Y, GameTextStyle.UiSecondary, UiToken.Sub, layout.MetadataStep);
-        if (words.Holds is { } holds) BlueprintTexts.Draw(k, holds, layout.Metadata.X, words.HoldsTop, GameTextStyle.UiSecondary, step: layout.MetadataStep);
+        bool asks = blueprintConfirm is { } open && open.Key == card.Key; // the question has the room of these lines and the picture
+        if (!asks && words.From is { } from) BlueprintTexts.Draw(k, from, layout.Metadata.X, layout.Metadata.Y, GameTextStyle.UiSecondary, UiToken.Sub, layout.MetadataStep);
+        if (!asks && words.Holds is { } holds) BlueprintTexts.Draw(k, holds, layout.Metadata.X, words.HoldsTop, GameTextStyle.UiSecondary, step: layout.MetadataStep);
         if (blueprintConflict is { } conflict && conflict.Card.Key == card.Key)
         {
             PanelLayout.For(ui, k).MoveTo(layout.Picture.X, layout.Picture.Y);
@@ -1381,20 +1382,14 @@ public sealed partial class ShaperPanel
         }
         else if (blueprintConfirm is { } ask && ask.Key == card.Key)
         {
-            // Confirmation can scroll in the picture's slot; it never moves or covers the action toolbar.
-            PanelLayout.For(ui, k).MoveTo(layout.Picture.X, layout.Picture.Y);
-            PanelLayout.PlainRegion(ui, "##blueprint.confirmation", layout.Picture.Width, Math.Max(1, layout.Picture.Height), () =>
+            // It never moves or covers the action toolbar; with small screens and large letters it needs all of this to show whole.
+            float top = layout.Metadata.Y;
+            PanelLayout.For(ui, k).MoveTo(layout.Picture.X, top);
+            PanelLayout.PlainRegion(ui, "##blueprint.confirmation", layout.Picture.Width, Math.Max(1, layout.Picture.Bottom - top), () =>
             {
                 using var look = CardRows.Begin(ui, k);
-                CardRows.Note(ui, k, ask.Action == BlueprintAction.Remove
-                    ? ShaperLocale.Get("panel.blueprints.confirm_remove", card.Name)
-                    : ShaperLocale.Get("panel.blueprints.confirm_add", card.Name));
-                if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.yes"), "blueprint.confirm")))
-                {
-                    if (BridgeBusy(actions)) { blueprintStatus = ShaperLocale.Get("share.panel.wait"); return; } // it would be dropped: ask again
-                    (actions as SharePanelActions)?.ChangeServerLibrary(ask.Action == BlueprintAction.Remove ? "delete" : "save", card.ServerName!, confirm: true);
-                    refreshAfter = (actions as SharePanelActions)?.Completion; blueprintConfirm = null;
-                }
+                CardRows.Note(ui, k, BlueprintQuestion(ask.Action, card));
+                if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.yes"), "blueprint.confirm"))) ConfirmBlueprintAction();
                 if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.no"), "blueprint.keep"), beside: true)) blueprintConfirm = null;
             });
         }
@@ -1415,9 +1410,11 @@ public sealed partial class ShaperPanel
         BlueprintAction.SaveToPc when card.Source is BlueprintSource.ServerCopy or BlueprintSource.ServerLibrary && !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
         BlueprintAction.CopyCode when card.Code is not null => null,
         BlueprintAction.CopyCode => ShaperLocale.Get("panel.blueprints.why.no_code"),
-        // the share bridge would drop it with nothing to show for it (a gallery save has its own path)
+        BlueprintAction.Delete when placeStep != PlaceStep.None || pendingImportTask is not null => ShaperLocale.Get("panel.blueprints.why.loading"),
+        // the share bridge would drop it with nothing to show for it (a gallery save has its own path); its file isn't deleted under it
         _ when !(action == BlueprintAction.SaveToPc && card.Code is not null) && BridgeBusy(actions) => ShaperLocale.Get("share.panel.wait"),
         BlueprintAction.DataPack when SchematicExportRequested is not null => null,
+        BlueprintAction.Delete => null, // needs no server
         BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
         BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when actions is not SharePanelActions => ShaperLocale.Get("panel.blueprints.why.library_not_ready"),
         _ => actions?.Available == true ? null : ShaperLocale.Get("panel.blueprints.why.not_ready"),
@@ -1539,6 +1536,7 @@ public sealed partial class ShaperPanel
                 else if (card.ServerName is { } serverName) { share?.Pull(serverName, card.Source == BlueprintSource.ServerLibrary); refreshAfter = share?.Completion; }
                 break;
             case BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when card.ServerName is not null:
+            case BlueprintAction.Delete when card.Local is not null:
                 blueprintConfirm = (action, card.Key);
                 break;
             case BlueprintAction.CopyCode when card.Code is { } copied:
@@ -1546,6 +1544,59 @@ public sealed partial class ShaperPanel
                 blueprintStatus = ShaperLocale.Get("panel.blueprints.copied", copied);
                 break;
         }
+    }
+
+    /// <summary>The question on the card (what is taken away has no undo), or null.</summary>
+    internal string? BlueprintAsks { get { lock (gate) return blueprintConfirm is { } ask && blueprints.Selected is { } card && card.Key == ask.Key ? BlueprintQuestion(ask.Action, card) : null; } }
+
+    private static string BlueprintQuestion(BlueprintAction action, BlueprintCard card) => action switch
+    {
+        BlueprintAction.Delete => ShaperLocale.Get("panel.blueprints.confirm_delete", card.Name),
+        BlueprintAction.Remove => ShaperLocale.Get("panel.blueprints.confirm_remove", card.Name),
+        _ => ShaperLocale.Get("panel.blueprints.confirm_add", card.Name),
+    };
+
+    /// <summary>"Yes, do it" under the question on the card. What can't be done now keeps the question.</summary>
+    internal void ConfirmBlueprintAction()
+    {
+        lock (gate)
+        {
+            if (blueprintConfirm is not { } ask || blueprints.Selected is not { } card || card.Key != ask.Key) return;
+            var actions = ActiveSchematicActions;
+            if (BlueprintActionUnavailable(ask.Action, card, actions) is { } why) { blueprintStatus = why; return; }
+            blueprintConfirm = null;
+            if (ask.Action == BlueprintAction.Delete)
+            {
+                if (card.Local is { } file) DeleteOwnBlueprint(file, card.Name);
+                return;
+            }
+            (actions as SharePanelActions)?.ChangeServerLibrary(ask.Action == BlueprintAction.Remove ? "delete" : "save", card.ServerName!, confirm: true);
+            refreshAfter = (actions as SharePanelActions)?.Completion;
+        }
+    }
+
+    /// <summary>Deletes a blueprint's file on this PC and the note of where it came from; then the folder is read again. A worker's
+    /// job. A file that isn't the one on the card any more stays. A blueprint in the hand is the server's copy: it stays too.</summary>
+    private void DeleteOwnBlueprint(SchematicLibraryEntry file, string name)
+    {
+        _ = LibraryWork(() =>
+        {
+            string said;
+            try
+            {
+                if (File.Exists(file.Path) && ChangedSinceRead(file)) said = ShaperLocale.Get("panel.blueprints.file_changed", name);
+                else
+                {
+                    File.Delete(file.Path);
+                    // left behind, it would tell where the next blueprint of this name came from; the blueprint itself is gone all the same
+                    try { File.Delete(BlueprintProvenance.SidecarPath(file.Path)); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                    said = ShaperLocale.Get("panel.blueprints.deleted", name);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { said = ShaperLocale.Get("panel.blueprints.not_deleted", name); }
+            incoming.Enqueue(() => { blueprintStatus = said; ReadLibrary(); });
+        });
     }
 
     /// <summary>A file of this PC that was replaced, edited or deleted since the library was read. No file is opened.</summary>

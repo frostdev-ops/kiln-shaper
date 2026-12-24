@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- Blueprints under "On this PC" have a Delete button. It asks before it deletes the file.
 - Admins: when something protected stops a blueprint, the Blueprints card now has the switch "Include protected objects and zones". The message named "More options", which that card doesn't have.
 - The same message after Delete or Ctrl+X names the tool whose card has the switch.
+- Admins: picking a brush turns "Include protected objects and zones" off if you had turned it on for another tool. Turned on with a brush, it stays on until you turn it off, as before.
 - The outline of the block you aim at before you set the first corner is brighter and thicker.
 
 ## 1.9.0 — Several Shaper Brushes

@@ -48,12 +48,12 @@ public sealed class PanelBlueprintTests
     {
         var b = Filled();
         var card = b.Items.ToDictionary(c => c.Name);
-        Assert.Equal([BlueprintAction.Place, BlueprintAction.Share, BlueprintAction.DataPack], BlueprintBrowser.Actions(card["Stone cottage"], Player));
+        Assert.Equal([BlueprintAction.Place, BlueprintAction.Share, BlueprintAction.DataPack, BlueprintAction.Delete], BlueprintBrowser.Actions(card["Stone cottage"], Player));
         Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.AddToServerLibrary], BlueprintBrowser.Actions(card["village well"], Player));
         Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc], BlueprintBrowser.Actions(card["arch bridge"], Player));
         Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.Remove], BlueprintBrowser.Actions(card["arch bridge"], Player with { Admin = true }));
         Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.CopyCode], BlueprintBrowser.Actions(card["Garden wall"], Player));
-        Assert.DoesNotContain(BlueprintAction.Share, BlueprintBrowser.Actions(card["Stone cottage"], Player with { Share = false }));
+        Assert.Equal([BlueprintAction.Place, BlueprintAction.DataPack, BlueprintAction.Delete], BlueprintBrowser.Actions(card["Stone cottage"], Player with { Share = false }));
     }
 
     [Fact] public void Details_do_not_keep_showing_a_blueprint_hidden_by_a_new_tab_or_search()

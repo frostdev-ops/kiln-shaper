@@ -34,7 +34,7 @@ public sealed class BlueprintCardLayoutTests
     public void Every_action_stays_above_the_picture_and_inside_the_detail_pane(int w, int h, float scale)
     {
         var card = Card(w, h - 420, scale);
-        foreach (int actions in new[] { 2, 3 })
+        foreach (int actions in new[] { 2, 3, 4 })
         {
             var area = card.Detail;
             var detail = new BlueprintDetailLayout(area, scale, actions, fit: true);

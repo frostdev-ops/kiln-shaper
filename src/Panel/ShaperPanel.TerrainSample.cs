@@ -93,7 +93,7 @@ public sealed partial class ShaperPanel
         if (armedTool is not null && !external && (current is null || KindOf(current) is not (JobKind.Aimed or JobKind.Brush))) return null;
         string name = armedTool?.Name ?? (current is { } v && KindOf(v) == JobKind.Area ? AreaToolLabel(v) : ShaperLocale.Get("badge.mark_area"));
         PanelDraft? draft = external && armedTool is BrushDabTool ext
-            ? new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(ext.Settings), includeProtected)
+            ? new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(ext.Settings), ext.IncludesProtected)
             : null;
         return Leaving(name, armedTool is not null, draft);
     }
@@ -294,7 +294,7 @@ public sealed partial class ShaperPanel
             next.Remove(ShaperToolIds.Pattern);
             next.Remove(ShaperToolIds.From);
             next.Remove(BrushPreset.YKey);
-            if (!Arm(new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), next, includeProtected),
+            if (!Arm(new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), next, extBrush.IncludesProtected),
                 ShaperToolText.BrushName("paint"), 0, close: closePanel))
             {
                 string error = Message;

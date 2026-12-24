@@ -86,6 +86,8 @@ public sealed class ScreenPicturesTests
             ("15-blueprints-six", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("15b-blueprint-stopped", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); }),
             ("15c-blueprint-stopped-korean", true, s => { s.Korean(); s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); }),
+            ("15d-blueprint-delete", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.AskToDelete(); }),
+            ("15e-blueprint-delete-korean", true, s => { s.Korean(); s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.AskToDelete(); }),
             ("16-props", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); }),
             ("16b-props-position", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
             ("16c-props-move", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
@@ -552,6 +554,15 @@ internal sealed unsafe class ScreenStage : IDisposable
             p.ArmedTool!.Primary(new(new(4, 40, 24), false, default, false));
         });
         Run(600);
+    }
+
+    /// <summary>Delete was clicked for the blueprint on the card.</summary>
+    public void AskToDelete()
+    {
+        Run(300);
+        Do(p => p.RunBlueprintAction(BlueprintAction.Delete));
+        if (On(() => Panel.BlueprintAsks) is null) Broken.Add("the card asks nothing");
+        Run(300);
     }
 
     /// <summary>The last change was made where a flame altar stands now.</summary>

@@ -433,6 +433,65 @@ public sealed class AnywayTests
         Assert.False(other.Panel.BlueprintIncludesProtected);
     }
 
+    /// <summary>More options' switch is meant for one change; a brush picked while it was still on took it along for every stroke.</summary>
+    [Theory]
+    [InlineData("fill.clearcube", "ring")]
+    [InlineData("shapes.sphere", "ring")]
+    [InlineData("copy.paste", "ring")]
+    [InlineData("ground.area.raise", "ring")]
+    [InlineData("fill.clearcube", "card")]
+    [InlineData("fill.clearcube", "side panel")]
+    [InlineData("fill.clearcube", "sample")]
+    public void A_brush_starts_without_the_switch_that_was_on_for_another_tool(string tool, string way)
+    {
+        using var r = new Rig(card: "ground");
+        Assert.True(r.Panel.Choose("ground", "ground.dig")); // the brush the Ground card remembers
+        Assert.True(r.Panel.Choose(tool[..tool.IndexOf('.')], tool));
+        r.Panel.SetIncludeProtected(true);
+        Assert.True(r.Panel.DraftFor(r.Panel.CurrentVariant!).IncludeProtected);
+        Assert.True(way switch
+        {
+            "ring" => r.Panel.Choose("ground", "ground.dig"),
+            "card" => r.Panel.OpenJob("ground"),
+            "side panel" => r.Panel.SidePick(false, 0),
+            _ => r.Panel.ApplyTerrainSample(new(15, "Clay", "Ground", new(99), default)).Applied,
+        });
+        var brush = Assert.IsType<BrushDabTool>(r.Panel.ArmedTool);
+        Assert.False(brush.IncludesProtected);
+        Assert.False(r.Panel.DraftFor(r.Panel.CurrentVariant!).IncludeProtected);
+        Assert.True(r.Panel.Choose(tool[..tool.IndexOf('.')], tool)); // and it isn't on again there
+        Assert.False(r.Panel.DraftFor(r.Panel.CurrentVariant!).IncludeProtected);
+    }
+
+    [Fact]
+    public void The_switch_turned_on_with_a_brush_stays_for_its_strokes_and_the_next_brush()
+    {
+        using var r = new Rig(card: "fill");
+        Assert.True(r.Panel.Choose("ground", "ground.dig"));
+        r.Panel.SetIncludeProtected(true);
+        Assert.True(Assert.IsType<BrushDabTool>(r.Panel.ArmedTool).IncludesProtected);
+        Assert.True(r.Panel.Choose("ground", "ground.smooth"));
+        Assert.True(Assert.IsType<BrushDabTool>(r.Panel.ArmedTool).IncludesProtected);
+        Assert.True(r.Panel.OpenJob("history"));
+        Assert.True(r.Panel.OpenJob("ground"));
+        Assert.True(Assert.IsType<BrushDabTool>(r.Panel.ArmedTool).IncludesProtected);
+        r.Panel.SetIncludeProtected(false);
+        Assert.False(Assert.IsType<BrushDabTool>(r.Panel.ArmedTool).IncludesProtected);
+    }
+
+    /// <summary>A typed //brush is its own tool: a sampled material doesn't bring the panel's switch along.</summary>
+    [Fact]
+    public void A_material_sampled_with_a_typed_brush_does_not_bring_the_switch()
+    {
+        using var r = new Rig(card: "fill");
+        r.Panel.SetIncludeProtected(true);
+        Assert.True(r.Panel.ArmTool(new("brush", Parameters: new Dictionary<string, string> { ["kind"] = "smooth", ["size"] = "3" })));
+        r.Panel.ApplyTerrainSample(new(15, "Clay", "Ground", new(99), default));
+        var brush = Assert.IsType<BrushDabTool>(r.Panel.ArmedTool);
+        Assert.Equal("paint", brush.Settings["kind"]);
+        Assert.False(brush.IncludesProtected);
+    }
+
     [Fact]
     public void A_blueprint_fitted_to_the_ground_goes_without_a_switch_that_was_on()
     {

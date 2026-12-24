@@ -78,6 +78,9 @@ public sealed class BrushDabTool : IShaperTool, KilnShaper.Preview.IAimLookTool
     /// <summary>The settings this tool dabs with, wheel changes included.</summary>
     internal IReadOnlyDictionary<string, string> Settings => parameters;
 
+    /// <summary>Its strokes take protected objects and zones along (an admin's switch on its card).</summary>
+    internal bool IncludesProtected => draft.IncludeProtected;
+
     /// <summary>Dabs with <paramref name="settings"/> from now on (the Shaper Brush after a <c>//brush</c>); the height and
     /// the stroke stay.</summary>
     internal void Use(IEnumerable<KeyValuePair<string, string>> settings)
