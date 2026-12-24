@@ -606,7 +606,7 @@ public sealed partial class ShaperPanel
     private (MaterialPicker From, bool Water, int Words, string[] Ids, string[] Names)? pickerTabs;
     private (string[] Ids, string[] Names) PickerTabs()
     {
-        bool withWater = !fromSlot && !siteSupportSlot; // Water fills; it is never what Replace changes
+        bool withWater = !fromSlot && !siteSupportSlot && TakesWater(); // Water fills; it is never what Replace changes
         if (pickerTabs is not { } kept || !ReferenceEquals(kept.From, Materials) || kept.Water != withWater || kept.Words != footerWords)
         {
             string[] ids = ["Recent", .. Materials.Categories, .. withWater ? [WaterTab] : Array.Empty<string>()];
@@ -635,7 +635,7 @@ public sealed partial class ShaperPanel
             var special = siteSupportSlot ? [] : SpecialMaterialTiles(fromSlot, ids[tab], water, air, term);
             IReadOnlyList<MaterialChoice> list = tab == 0 ? recent.Select(Materials.Of).OfType<MaterialChoice>().Where(x => !x.Unlisted && MaterialPicker.Matches(x, term)).ToArray()
                 : ids[tab] == WaterTab ? [] : Materials.Find(ids[tab], materialSearch);
-            return pickerPage = new(list, special.Contains(WaterTab), special.Contains(AirName));
+            return pickerPage = new(list, special.Contains(WaterTab) && TakesWater(), special.Contains(AirName));
         }
     }
 

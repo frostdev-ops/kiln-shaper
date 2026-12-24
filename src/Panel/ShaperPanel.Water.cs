@@ -103,6 +103,10 @@ public sealed partial class ShaperPanel
         : !waterOn ? (waterWhy.Length > 0 ? waterWhy : ShaperLocale.Get("panel.water.server_cant"))
         : right ? null : NoWaterPermission;
 
+    /// <summary>Whether the picker offers Water for the open tool: of the tools that take a material, only Fill and Replace
+    /// can use it.</summary>
+    private bool TakesWater() => VariantOf(job) is not { NeedsMaterial: true } v || v.Op is "set" or "replace";
+
     /// <summary>The variant takes Water from the slot: a material tool while Water is picked.</summary>
     private bool WaterFor(JobVariant v) => water && v.NeedsMaterial;
 
