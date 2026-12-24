@@ -229,13 +229,14 @@ Pick a shape under **Mark area** on the ring, or type `//sel box`, `sphere`, `el
 
 If you already have an area, it turns into the shape you pick (typed with `keep`, it stays as it is).
 
-**Block grid.** Turn on **Show block grid** on the Area card to draw block-sized squares across the marked area (every
-shape except Curve, and while aiming the second corner of a Box, Oval or Cylinder), with faint lines on the far walls and
-gold lines marking the middle and a centre post. An odd number of cells has a gold middle block, and an even number has a
-gold middle line; round shapes that fill the area (such as `//cyl`, `//ellipsoid`, `//sphere` in a cube, or the Shapes
-card with **Fit marked area**) sit symmetrically on that middle, while a typed `//cyl` or `//sphere` with a radius is
-always an odd width and sits half a cell off the middle line on an even side. The floor grid and centre post stay visible
-within 64 m while you build by hand outside Shaper mode, and show in Plan View too.
+**Block grid.** Turn on **Show block grid** on the Area card to see the marked area in squares, one for each block. The
+middle is gold, with a post on it: a block when the side has an odd number of cells, a line when it has an even number.
+The grid stays when you leave Shaper mode, as long as you are within 64 m of the area, so you can build by hand to it. It
+also shows in Plan View and while you aim the second corner of a Box, Oval or Cylinder. Far away it draws only every
+eighth line. A Curve has no grid.
+
+A round shape you type with a radius always has a middle block, so it sits exactly in the middle only when the area's
+sides are odd.
 
 **While you draw a Curve**, in Shaper mode or with the wand:
 
@@ -501,7 +502,7 @@ free.
 | `controlReminders` | Show the <kbd>Tab</kbd> reminder at the bottom and the first tip beside the ring | `true` |
 | `sidePanel` / `sidePanelLeft` | Show the side panel / put it at the left edge | `true` / `false` |
 | `showBrushHologram` | Show what the Shaper Brush in your hand would change | `true` |
-| `showBlockGrid` | Draw a block grid and gold middle lines inside the marked area (stays within 64 m while building by hand) | `false` |
+| `showBlockGrid` | Show a grid of blocks in the marked area, with its middle in gold | `false` |
 | `fallbackFaceBudget` | Preview detail where see-through faces aren't available | 2,000 |
 
 The server's library is in `kiln/data/kiln-shaper/schematics/`. Each player's own Blueprints are in

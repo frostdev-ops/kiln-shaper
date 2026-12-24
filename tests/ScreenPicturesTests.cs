@@ -60,6 +60,18 @@ public sealed class ScreenPicturesTests
         return path;
     }
 
+    /// <summary>The block grid of a big area from its middle, from outside a corner and from 15 m up, in Shaper mode and out of it: it must
+    /// not melt into a sheet far away.</summary>
+    private static IEnumerable<(string, bool, Action<ScreenStage>)> BigGrids() =>
+        from view in new[] { "middle", "corner", "above" }
+        from hand in new[] { false, true }
+        select ($"17h-area-grid-big-{view}{(hand ? "-hand" : "")}", false, (Action<ScreenStage>)(s =>
+        {
+            s.ModeOn(); s.MarkBig(161, 20); s.Do(p => p.SetBlockGrid(true));
+            if (hand) s.ModeOff();
+            s.Calm(); s.Stand(view, 161);
+        }));
+
     private static IEnumerable<(string Name, Action<ScreenStage> Scene)> Scenes(bool starredOnly)
     {
         (string Name, bool Starred, Action<ScreenStage> Scene)[] all =
@@ -105,6 +117,7 @@ public sealed class ScreenPicturesTests
             ("17e-area-grid-marking", false, s => { s.ModeOn(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.LookAt(ScreenStage.CornerA); s.Click(ShaperInput.Left); s.LookAt(new(4.5f, 20, 15.5f)); }),
             ("17f-area-grid-plan", false, s => { s.ModeOn(); s.MarkOddArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.PlanOverlay(); }),
             ("17g-area-grid-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("area"); }),
+            .. BigGrids(),
             ("18-area-curve", true, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); }),
             ("19-history", true, s => { s.Edits(); s.ModeOn(); s.Calm(); s.Open("history"); }),
             ("19c-history-stopped", true, s => { s.Edits(); s.Stopped("undo"); s.ModeOn(); s.Calm(); s.Open("history"); s.Run(600); s.Do(p => p.StepHistory("undo")); }),
@@ -173,6 +186,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     private ScreenInput? input;
     private ScreenServer server = null!;
     private EventSubscription? frames, planFrames;
+    private Preview.BlockGrid.Memory planGrid;
     private IDisposable? gallery;
     private CrosshairTargetSource.CrosshairSample? aim;
     public List<string> Broken { get; } = [];
@@ -369,6 +383,33 @@ internal sealed unsafe class ScreenStage : IDisposable
         LookAt(new(1.25f, 20.5f, 13.25f));
     }
 
+    /// <summary>A square area this many cells across and high on the ground, its near side 10 m north of the world's middle.</summary>
+    public void MarkBig(int across, int high)
+    {
+        On(() =>
+        {
+            client!.Send("pos1", new ShaperArgs().Set("pos", new CellPos(-across / 2, 39, 20)));
+            client.Send("pos2", new ShaperArgs().Set("pos", new CellPos(across - across / 2 - 1, 38 + high, 19 + across)));
+        });
+        Run(300);
+    }
+
+    /// <summary>The game's camera behind a player who stands in the middle of <see cref="MarkBig"/>'s area or outside its corner, or
+    /// 15 m over the ground at its near side.</summary>
+    public void Stand(string where, int across)
+    {
+        float side = across / 2f, middle = 10 + side / 2;
+        var (eye, to) = where switch
+        {
+            "middle" => (new Vector3(-2.5f, 22.6f, middle - 4), new Vector3(.25f, 20.9f, middle + .5f)),
+            "corner" => (new Vector3(-side / 2 - 4, 22.6f, 6), new Vector3(.25f, 20, middle)),
+            _ => (new Vector3(-side / 5, 35, 4), new Vector3(.25f, 20, middle)),
+        };
+        ScreenLibrary.Camera(eye, to, 60, Ground);
+        aim = new CrosshairTargetSource.CrosshairSample(false, false, null, null);
+        Run(150);
+    }
+
     /// <summary>Overhead Plan View looking down at the marked area through the real <see cref="PlanView.PlanViewRenderer"/>
     /// and <see cref="Preview.WorldCanvas"/>.</summary>
     public void PlanOverlay()
@@ -391,8 +432,9 @@ internal sealed unsafe class ScreenStage : IDisposable
                     frame.Frame, frame.Frame, 1, TimeSpan.FromMilliseconds(2));
                 var world = new Preview.WorldCanvas(sink, Preview.ViewLens.Of(visual, PlanView.PlanViewport.Full(frame.Width, frame.Height)), frame.Scale);
                 float u = ShaperHints.Scale(frame.Width, frame.Height);
-                PlanView.PlanViewRenderer.DrawSelection(world, sink, client.Grid, client.Selection, null, u,
-                    showBlockGrid: client.ShowBlockGrid, snapToFace: config.Value.SnapToFace);
+                if (client.ShowBlockGrid && client.Selection.Selection is { } area)
+                    Preview.BlockGrid.Draw(world, client.Grid, area.Bounds, pose.Position, walls: false, config.Value.SnapToFace, ref planGrid);
+                PlanView.PlanViewRenderer.DrawSelection(world, sink, client.Grid, client.Selection, null, u);
                 var bar = PlanView.PlanViewRenderer.LayTopBar(frame.Width, u, "F6", "Home", false, 16, sink.MeasureTextWidth, ShaperTextScale.Current);
                 PlanView.PlanViewRenderer.DrawTopBar(sink, bar, null, false);
             });

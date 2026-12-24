@@ -1259,7 +1259,7 @@ public sealed partial class PlanViewTests
         panel.SetSiteSupportPreset(SiteSupportPreset.FloorPerimeter);
 
         var sink = new SessionFallbackPlanActionSink(session, readArmedTool: () => panel.ArmedTool, readPanelOpen: () => panel.IsOpen);
-        using var feature = new PlanViewClientFeature(session, () => true, camera, env, actionSink: sink, postToClient: a => a());
+        using var feature = new PlanViewClientFeature(session, () => true, camera, env, actionSink: sink, postToClient: a => a(), clock: () => now);
         Assert.True(feature.Enter());
 
         var overheadPose = CameraPose.LookAt(new WorldPosition(8.5, 25, 13), new WorldPosition(8.5, 3.0, 8.5), Vector3.UnitY);

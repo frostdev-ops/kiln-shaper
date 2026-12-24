@@ -4,28 +4,18 @@ using KilnShaper.Protocol;
 
 namespace KilnShaper.Preview;
 
-/// <summary>Which vertical walls of a marked box the camera sees from inside (the far walls).</summary>
-[Flags]
-public enum WallSides
-{
-    None = 0,
-    West = 1,
-    East = 2,
-    North = 4,
-    South = 8,
-    All = West | East | North | South,
-}
-
-/// <summary>Pure geometry and allocation-free drawing of the block grid inside a marked area (or corner ghost): a level grid
-/// on the build surface, gold middle lines with an upright centre post and diamond, and faint far walls while the area itself
-/// is shown. Visual constants live in <see cref="TargetLook"/>.</summary>
+/// <summary>The block grid of the marked area, or of the next corner's ghost: a level grid on the surface the player builds on, its
+/// middle in gold with a post and a diamond, and the far walls. One square is one cell. Squares too flat to tell apart would melt into
+/// a sheet, so single cells are drawn only near the eye, every 8th line farther out and every 64th beyond that; the border and the
+/// middle always run all the way. At most 400 lines and no allocations: the render thread draws it every frame. Its look is in
+/// <see cref="TargetLook"/>.</summary>
 public static class BlockGrid
 {
     /// <summary>The switch's key in <c>kiln-shaper-client.json</c> (<see cref="ShaperClientSettings.ShowBlockGrid"/>).</summary>
     public const string SettingKey = "showBlockGrid";
 
-    /// <summary>Saves the player's switch in the client settings file (tick thread only). False with <paramref name="error"/>
-    /// in plain words when it could not be saved.</summary>
+    /// <summary>Saves the player's switch in the client settings file (tick thread). False with <paramref name="error"/> in plain
+    /// words when it could not be saved.</summary>
     public static bool SaveSetting(ConfigFile? config, bool show, out string error)
     {
         if (config is null)
@@ -36,333 +26,192 @@ public static class BlockGrid
         return config.TrySet(SettingKey, show, out error);
     }
 
-    /// <summary>Per-view step memory so the grid does not flicker between two steps right at a distance limit. Render thread,
-    /// value type (zero heap allocation).</summary>
-    public struct StepMemory
+    /// <summary>Which lines a view's grid drew last, so that they don't come and go at every step of the player. One for each grid
+    /// that is drawn; it never has to be cleared.</summary>
+    public struct Memory
     {
-        private CellBox lastBox;
-        private bool lastWalls, hasLast;
-        private int lastStep;
+        internal Patch Cells, Eights, Far;
+    }
 
-        /// <summary>Returns the step for this frame, remembering it for hysteresis on the next frame.</summary>
-        public int Next(CellBox box, double cellSize, double distance, bool walls, bool snapToFace)
+    /// <summary>The part of the level grid that shows one layer of lines, by their numbers (<see cref="Side"/>).</summary>
+    internal struct Patch
+    {
+        public (int From, int To) X, Z;
+    }
+
+    // One side of the area. Its lines are numbered from the middle outwards, -Half and Half are the borders: both halves look the same,
+    // whatever is left out. An even side has one middle line; an odd one has a middle cell, with a line on each side of it.
+    private readonly struct Side(double min, int size, double cell)
+    {
+        private readonly int middleCell = size & 1;
+        public readonly int Half = size / 2;
+        public readonly double Cell = cell;
+        public bool Odd => middleCell != 0;
+
+        /// <summary>Where line <paramref name="n"/> is; the middle's two lines are 0 and, <paramref name="after"/> the cell, 0.</summary>
+        public double At(int n, bool after) => min + (Half + (double)n + (after ? middleCell : 0)) * Cell;
+
+        /// <summary>The line's number at a place, with a fraction.</summary>
+        public double Number(double at)
         {
-            int prev = hasLast && box == lastBox && walls == lastWalls ? lastStep : 0;
-            int step = Step(box, cellSize, distance, walls, snapToFace, prev);
-            (lastBox, lastWalls, hasLast, lastStep) = (box, walls, true, step);
-            return step;
+            double n = (at - min) / Cell - Half;
+            return n > 0 ? Math.Max(0, n - middleCell) : n;
         }
 
-        /// <summary>Forgets the remembered step (when the grid hides).</summary>
-        public void Reset() => hasLast = false;
+        /// <summary>How many upright lines a wall along this side has, the box's own edges left out.</summary>
+        public int Uprights(int step) => 1 + middleCell + 2 * (Math.Max(0, Half - 1) / step);
     }
 
-    /// <summary>Cell offset above <c>min.Y</c> where the level grid sits: 0 with <paramref name="snapToFace"/> (the clicked cell
-    /// is above the ground), else 1 (on top of the lowest layer of cells, never above <paramref name="sizeY"/>).</summary>
-    public static int LevelOffset(int sizeY, bool snapToFace) =>
-        sizeY <= 0 || snapToFace ? 0 : Math.Min(1, sizeY);
-
-    /// <summary>World Y of the level grid: on top of the lowest layer (<c>min.Y + cellSize</c>), or at <c>min.Y</c> with
-    /// <paramref name="snapToFace"/>, never above <paramref name="max"/>'s Y.</summary>
-    public static double LevelY(WorldPosition min, WorldPosition max, double cellSize, bool snapToFace) =>
-        Math.Min(max.Y, snapToFace ? min.Y : min.Y + cellSize);
-
-    /// <summary>Euclidean distance in metres from <paramref name="eye"/> to the nearest point of the box (0 when inside;
-    /// positive infinity for non-finite coordinates).</summary>
-    public static double DistanceToBox(WorldPosition eye, WorldPosition min, WorldPosition max)
+    /// <summary>Whether the eye is near enough to the area for its grid to stay while the player builds by hand.</summary>
+    public static bool Near(WorldPosition eye, ShaperGrid grid, CellBox box)
     {
-        if (!Finite(eye) || !Finite(min) || !Finite(max)) return double.PositiveInfinity;
-        double dx = eye.X < min.X ? min.X - eye.X : eye.X > max.X ? eye.X - max.X : 0;
-        double dy = eye.Y < min.Y ? min.Y - eye.Y : eye.Y > max.Y ? eye.Y - max.Y : 0;
-        double dz = eye.Z < min.Z ? min.Z - eye.Z : eye.Z > max.Z ? eye.Z - max.Z : 0;
-        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        var (min, max) = grid.Corners(box);
+        return Distance(eye, min, max) <= TargetLook.GridHandRange;
     }
 
-    /// <summary>Whether <paramref name="eye"/> is within <see cref="TargetLook.GridOutOfModeRange"/> (64 m) of the area, so the
-    /// grid stays visible while building by hand outside Shaper mode.</summary>
-    public static bool InOutOfModeRange(WorldPosition eye, WorldPosition min, WorldPosition max) =>
-        DistanceToBox(eye, min, max) <= TargetLook.GridOutOfModeRange;
-
-    /// <summary>Which vertical walls the camera sees from inside: East when eye is west of <c>max.X</c>, West when east of
-    /// <c>min.X</c>, South when north of <c>max.Z</c>, North when south of <c>min.Z</c>. All four when inside.</summary>
-    public static WallSides VisibleWalls(WorldPosition eye, WorldPosition min, WorldPosition max)
+    /// <summary>Draws the grid of <paramref name="box"/> as <paramref name="eye"/> sees it. It lies on the area's lowest layer: a click on
+    /// the ground marks the ground's own cell. With <paramref name="snapToFace"/> the clicked cell is the one above the ground, so it
+    /// lies at the area's bottom.</summary>
+    public static void Draw(WorldCanvas w, ShaperGrid grid, CellBox box, WorldPosition eye, bool walls, bool snapToFace, ref Memory memory)
     {
-        if (!Finite(eye) || !Finite(min) || !Finite(max)) return WallSides.None;
-        var sides = WallSides.None;
-        if (eye.X > min.X) sides |= WallSides.West;
-        if (eye.X < max.X) sides |= WallSides.East;
-        if (eye.Z > min.Z) sides |= WallSides.North;
-        if (eye.Z < max.Z) sides |= WallSides.South;
-        return sides;
+        var (min, max) = grid.Corners(box);
+        int under = snapToFace ? 0 : 1;
+        double y = min.Y + under * grid.CellSize;
+        Side x = new(min.X, box.SizeX, grid.CellSize), z = new(min.Z, box.SizeZ, grid.CellSize);
+        if (walls) Walls(w, x, z, min, max, y, box.SizeY - under, eye);
+
+        const int every = TargetLook.GridEvery;
+        double away = Distance(eye, min with { Y = y }, max with { Y = y });
+        Layer(w, x, z, y, eye, away, 1, every, TargetLook.GridMostCells, TargetLook.GridAlpha, TargetLook.GridLine, ref memory.Cells);
+        Layer(w, x, z, y, eye, away, every, every * every, TargetLook.GridMostEights, TargetLook.GridEighthAlpha, TargetLook.GridEighthLine, ref memory.Eights);
+        Layer(w, x, z, y, eye, away, every * every, int.MaxValue, TargetLook.GridMostFar, TargetLook.GridEighthAlpha, TargetLook.GridEighthLine, ref memory.Far);
+
+        Border(w, true, z, x, y);
+        Border(w, false, x, z, y);
+        Middle(w, true, z, x, y);
+        Middle(w, false, x, z, y);
+        double midX = (min.X + max.X) / 2, midZ = (min.Z + max.Z) / 2;
+        w.Line(new(midX, min.Y, midZ), new(midX, max.Y, midZ), TargetLook.Fade(TargetLook.Gold, TargetLook.GridPostAlpha), TargetLook.GridPostLine);
+        w.Marker(new(midX, y, midZ), TargetLook.Gold, TargetLook.GridDiamond, MarkerShape.Diamond);
     }
 
-    /// <summary>The cell offset(s) of the gold middle line(s) along an axis of <paramref name="size"/> cells. Even: one line at
-    /// <c>size / 2</c> (<c>Low == High</c>). Odd: both sides of the middle cell (<c>size / 2</c> and <c>size / 2 + 1</c>).</summary>
-    public static (int Low, int High) Middle(int size)
+    // ---- the level grid ----
+
+    // Every step-th line, but for the next layer's, as far from the eye as its squares can be told apart.
+    private static void Layer(WorldCanvas w, Side x, Side z, double y, WorldPosition eye, double away, int step, int next, int most,
+        float alpha, float thickness, ref Patch patch)
     {
-        if (size <= 0) return (0, 0);
-        int half = size / 2;
-        return (size & 1) == 0 ? (half, half) : (half, half + 1);
+        double square = step * x.Cell * TargetLook.GridPixels, up = Math.Abs(eye.Y - y); // a square's pixels from a metre away
+        float shown = Shown(square / away);
+        if (!(shown > 0)) return;
+        // At a flat angle a square is up / distance² of that high.
+        double reach = Math.Sqrt(Math.Max(0, up * square / TargetLook.GridFlattest - up * up)) / x.Cell;
+        Settle(ref patch.X, x, eye.X, reach, step, most);
+        Settle(ref patch.Z, z, eye.Z, reach, step, most);
+        if (patch.X.From >= patch.X.To || patch.Z.From >= patch.Z.To) return;
+        var colour = TargetLook.Fade(TargetLook.GridBlue, alpha * shown);
+        Lines(w, true, z, x, y, patch.Z, patch.X, step, next, colour, thickness);
+        Lines(w, false, x, z, y, patch.X, patch.Z, step, next, colour, thickness);
     }
 
-    /// <summary>How many stepped lines fit strictly between the middle and one border along an axis of <paramref name="size"/>
-    /// cells. Equal on both sides of the middle (symmetrical).</summary>
-    public static int OutwardCount(int size, int step)
+    // The lines a layer draws along one side: whole squares of the next layer, at most so many of its own.
+    private static void Settle(ref (int From, int To) kept, Side side, double eye, double reach, int step, int most)
     {
-        if (size <= 1 || step <= 0) return 0;
-        int midLow = size / 2;
-        return midLow > 1 ? (midLow - 1) / step : 0;
-    }
-
-    /// <summary>Total lines drawn along one axis of the level grid (borders, middle line(s) and outward stepped lines).</summary>
-    public static int AxisLines(int size, int step)
-    {
-        if (size <= 0 || step <= 0) return 0;
-        if (size == 1) return 2;
-        int midCount = (size & 1) == 0 ? 1 : 2;
-        return 2 + midCount + 2 * OutwardCount(size, step);
-    }
-
-    /// <summary>Vertical lines drawn on a wall spanning <paramref name="size"/> cells: interior middle and stepped lines (for a
-    /// 1-cell-wide wall, its two middle edges).</summary>
-    public static int WallVerticalLines(int size, int step)
-    {
-        if (size <= 0 || step <= 0) return 0;
-        if (size == 1) return 2;
-        int midCount = (size & 1) == 0 ? 1 : 2;
-        return midCount + 2 * OutwardCount(size, step);
-    }
-
-    /// <summary>Interior horizontal lines drawn on a wall above the level grid (strictly between the level grid and the top).</summary>
-    public static int WallHorizontalLines(int sizeY, int step, bool snapToFace)
-    {
-        if (sizeY <= 1 || step <= 0) return 0;
-        int span = sizeY - LevelOffset(sizeY, snapToFace);
-        return span > 1 ? (span - 1) / step : 0;
-    }
-
-    /// <summary>Exact number of line segments <see cref="Draw"/> emits for these inputs (level grid, centre post and chosen walls).</summary>
-    public static int LineCount(CellBox box, int step, WallSides walls, bool snapToFace)
-    {
-        if (box.SizeX <= 0 || box.SizeY <= 0 || box.SizeZ <= 0 || step <= 0) return 0;
-        int lines = AxisLines(box.SizeX, step) + AxisLines(box.SizeZ, step) + 1;
-        if (walls != WallSides.None)
+        double half = most * step / 2.0, border = Math.Max(1, side.Half), n = side.Number(eye);
+        double from = Math.Max(n - reach, -border), to = Math.Min(n + reach, border);
+        if (to - from > 2 * half)
         {
-            int h = WallHorizontalLines(box.SizeY, step, snapToFace);
-            int vx = WallVerticalLines(box.SizeX, step);
-            int vz = WallVerticalLines(box.SizeZ, step);
-            if ((walls & WallSides.North) != 0) lines += vx + h;
-            if ((walls & WallSides.South) != 0) lines += vx + h;
-            if ((walls & WallSides.West) != 0) lines += vz + h;
-            if ((walls & WallSides.East) != 0) lines += vz + h;
+            n = Math.Clamp(n, from + half, to - half);
+            (from, to) = (n - half, n + half);
         }
-        return lines;
+        kept = from < to ? (-End(-kept.From, -from, border, step), End(kept.To, to, border, step)) : default;
     }
 
-    /// <summary>Smallest power-of-two step (1, 2, 4, 8, ...) where (a) the whole grid with its walls stays at or under
-    /// <see cref="TargetLook.GridMaxLines"/> and (b) one square at <paramref name="distance"/> is at least
-    /// <see cref="TargetLook.GridMinPixels"/>. With <paramref name="previousStep"/> larger than the new step, waits until
-    /// comfortably closer (<see cref="TargetLook.GridStepHysteresis"/>) before stepping down.</summary>
-    public static int Step(CellBox box, double cellSize, double distance, bool walls, bool snapToFace, int previousStep = 0)
+    // One end of them. It stays until the eye has moved most of such a square, so nothing flickers while the player walks.
+    private static int End(int kept, double to, double border, int step)
     {
-        if (box.SizeX <= 0 || box.SizeY <= 0 || box.SizeZ <= 0) return 1;
-        if (!double.IsFinite(cellSize) || cellSize <= 0) cellSize = ShaperGrid.Default.CellSize;
-        double d = double.IsFinite(distance) && distance > 0 ? distance : 0;
-        double pxAt1 = cellSize * TargetLook.GridPixelsAtOneMetre;
-        double needPx = d * TargetLook.GridMinPixels;
-        // Budget against all four walls whenever walls are enabled so crossing a wall plane never flickers the step and
-        // drawn lines never exceed GridMaxLines even from inside the box.
-        var budgetWalls = walls ? WallSides.All : WallSides.None;
+        double whole = step * TargetLook.GridEvery;
+        if (to >= border) return (int)(Math.Ceiling(border / whole) * whole);
+        return Math.Abs(to - Math.Min(kept, border)) > whole * TargetLook.GridStays ? (int)(Math.Floor(to / whole + .5) * whole) : kept;
+    }
+
+    private static void Lines(WorldCanvas w, bool alongX, Side across, Side along, double y, (int From, int To) lines, (int From, int To) length,
+        int step, int next, Color colour, float thickness)
+    {
+        double from = along.At(Math.Max(length.From, -along.Half), length.From > 0), to = along.At(Math.Min(length.To, along.Half), length.To >= 0);
+        if (from >= to) return;
+        for (int n = lines.From; n <= lines.To; n += step)
+            if (n % next != 0 && Math.Abs(n) < across.Half) Line(w, alongX, across.At(n, n > 0), y, from, to, colour, thickness);
+    }
+
+    // A side of one cell has no border of its own: both its edges are the middle's.
+    private static void Border(WorldCanvas w, bool alongX, Side across, Side along, double y)
+    {
+        if (across.Half == 0) return;
+        var colour = TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridBorderAlpha);
+        Whole(w, alongX, across.At(-across.Half, false), along, y, colour, TargetLook.GridEighthLine);
+        Whole(w, alongX, across.At(across.Half, true), along, y, colour, TargetLook.GridEighthLine);
+    }
+
+    private static void Middle(WorldCanvas w, bool alongX, Side across, Side along, double y)
+    {
+        var colour = TargetLook.Fade(TargetLook.Gold, TargetLook.GridMiddleAlpha);
+        Whole(w, alongX, across.At(0, false), along, y, colour, TargetLook.GridMiddleLine);
+        if (across.Odd) Whole(w, alongX, across.At(0, true), along, y, colour, TargetLook.GridMiddleLine);
+    }
+
+    private static void Whole(WorldCanvas w, bool alongX, double at, Side along, double y, Color colour, float thickness) =>
+        Line(w, alongX, at, y, along.At(-along.Half, false), along.At(along.Half, true), colour, thickness);
+
+    private static void Line(WorldCanvas w, bool alongX, double at, double y, double from, double to, Color colour, float thickness) =>
+        w.Line(alongX ? new(from, y, at) : new(at, y, from), alongX ? new(to, y, at) : new(at, y, to), colour, thickness);
+
+    // ---- the walls ----
+
+    // The walls the eye sees from inside, all with the same squares: single cells on a small area, else every 8th line (64th, ...).
+    private static void Walls(WorldCanvas w, Side x, Side z, WorldPosition min, WorldPosition max, double y, int rows, WorldPosition eye)
+    {
         int step = 1;
-        while (step < (1 << 30) && (LineCount(box, step, budgetWalls, snapToFace) > TargetLook.GridMaxLines || step * pxAt1 < needPx))
-            step <<= 1;
+        while (2 * (x.Uprights(step) + z.Uprights(step)) + 4 * (Math.Max(0, rows - 1) / step) > TargetLook.GridWallLines) step *= TargetLook.GridEvery;
+        float shown = Shown(step * x.Cell * TargetLook.GridPixels / Distance(eye, min, max));
+        if (eye.Z > min.Z) Wall(w, true, min.Z, x, min.Y, max.Y, y, rows, step, shown);
+        if (eye.Z < max.Z) Wall(w, true, max.Z, x, min.Y, max.Y, y, rows, step, shown);
+        if (eye.X > min.X) Wall(w, false, min.X, z, min.Y, max.Y, y, rows, step, shown);
+        if (eye.X < max.X) Wall(w, false, max.X, z, min.Y, max.Y, y, rows, step, shown);
+    }
 
-        if (previousStep > step && (previousStep & (previousStep - 1)) == 0)
+    private static void Wall(WorldCanvas w, bool alongX, double at, Side along, double bottom, double top, double y, int rows, int step, float shown)
+    {
+        Color plain = TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridWallAlpha * shown),
+            eighth = TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridWallEighthAlpha * shown),
+            gold = TargetLook.Fade(TargetLook.Gold, TargetLook.GridWallMiddleAlpha);
+        if (shown > 0)
         {
-            double shrink = pxAt1 * (1.0 - TargetLook.GridStepHysteresis);
-            while (step < previousStep && step * shrink < needPx) step <<= 1;
-        }
-        return step;
-    }
-
-    /// <summary>Draws the block grid for <paramref name="box"/> on <paramref name="w"/> using <paramref name="memory"/> for
-    /// step hysteresis. Zero heap allocations. Returns the chosen step (0 if <paramref name="box"/> is empty).</summary>
-    public static int Draw(WorldCanvas w, ShaperGrid grid, CellBox box, WorldPosition eye, bool walls, bool snapToFace, ref StepMemory memory)
-    {
-        if (box.SizeX <= 0 || box.SizeY <= 0 || box.SizeZ <= 0 || !double.IsFinite(grid.CellSize) || grid.CellSize <= 0) return 0;
-        var (min, max) = grid.Corners(box);
-        double distance = DistanceToBox(eye, min, max);
-        int step = memory.Next(box, grid.CellSize, distance, walls, snapToFace);
-        DrawAtStep(w, grid, box, min, max, eye, walls, snapToFace, step);
-        return step;
-    }
-
-    /// <summary>Stateless overload (no hysteresis memory). Zero heap allocations.</summary>
-    public static int Draw(WorldCanvas w, ShaperGrid grid, CellBox box, WorldPosition eye, bool walls, bool snapToFace, int previousStep = 0)
-    {
-        if (box.SizeX <= 0 || box.SizeY <= 0 || box.SizeZ <= 0 || !double.IsFinite(grid.CellSize) || grid.CellSize <= 0) return 0;
-        var (min, max) = grid.Corners(box);
-        double distance = DistanceToBox(eye, min, max);
-        int step = Step(box, grid.CellSize, distance, walls, snapToFace, previousStep);
-        DrawAtStep(w, grid, box, min, max, eye, walls, snapToFace, step);
-        return step;
-    }
-
-    private static void DrawAtStep(WorldCanvas w, ShaperGrid grid, CellBox box, WorldPosition min, WorldPosition max, WorldPosition eye,
-        bool walls, bool snapToFace, int step)
-    {
-        double cell = grid.CellSize;
-        double levelY = LevelY(min, max, cell, snapToFace);
-        int levelOff = LevelOffset(box.SizeY, snapToFace);
-        bool hasMajor = step < TargetLook.GridMajorEvery;
-
-        // 1. Far walls first (faintest), never a ceiling.
-        if (walls)
-        {
-            var visible = VisibleWalls(eye, min, max);
-            if (visible != WallSides.None)
+            for (int n = step; n < rows; n += step)
+                Whole(w, alongX, at, along, y + n * along.Cell, n % TargetLook.GridEvery == 0 ? eighth : plain, TargetLook.GridLine);
+            for (int n = step; n < along.Half; n += step)
             {
-                var wallRegular = TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridWallAlpha);
-                var wallMajor = TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridWallMajorAlpha);
-                var wallMiddle = TargetLook.Fade(TargetLook.Gold, TargetLook.GridWallMiddleAlpha);
-                if ((visible & WallSides.North) != 0)
-                    DrawWallAlongX(w, min, max, min.Z, box.SizeX, box.SizeY, levelOff, cell, step, hasMajor, wallRegular, wallMajor, wallMiddle);
-                if ((visible & WallSides.South) != 0)
-                    DrawWallAlongX(w, min, max, max.Z, box.SizeX, box.SizeY, levelOff, cell, step, hasMajor, wallRegular, wallMajor, wallMiddle);
-                if ((visible & WallSides.West) != 0)
-                    DrawWallAlongZ(w, min, max, min.X, box.SizeZ, box.SizeY, levelOff, cell, step, hasMajor, wallRegular, wallMajor, wallMiddle);
-                if ((visible & WallSides.East) != 0)
-                    DrawWallAlongZ(w, min, max, max.X, box.SizeZ, box.SizeY, levelOff, cell, step, hasMajor, wallRegular, wallMajor, wallMiddle);
+                var colour = n % TargetLook.GridEvery == 0 ? eighth : plain;
+                Upright(w, alongX, at, along.At(-n, false), bottom, top, colour, TargetLook.GridLine);
+                Upright(w, alongX, at, along.At(n, true), bottom, top, colour, TargetLook.GridLine);
             }
         }
-
-        // 2. Level grid: regular lines, then every-8th lines, then border, then gold middle lines.
-        var regular = TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridLevelAlpha);
-        var major = TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridMajorAlpha);
-        var border = TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridBorderAlpha);
-        var middle = TargetLook.Fade(TargetLook.Gold, TargetLook.GridMiddleAlpha);
-
-        var (mxLow, mxHigh) = Middle(box.SizeX);
-        var (mzLow, mzHigh) = Middle(box.SizeZ);
-
-        // Regular and major lines along X (parallel to Z) and along Z (parallel to X).
-        DrawLevelSteppedX(w, min, max, levelY, mxLow, mxHigh, cell, step, hasMajor, majorPass: false, regular, TargetLook.GridLine);
-        DrawLevelSteppedZ(w, min, max, levelY, mzLow, mzHigh, cell, step, hasMajor, majorPass: false, regular, TargetLook.GridLine);
-        if (hasMajor)
-        {
-            DrawLevelSteppedX(w, min, max, levelY, mxLow, mxHigh, cell, step, hasMajor, majorPass: true, major, TargetLook.GridMajorLine);
-            DrawLevelSteppedZ(w, min, max, levelY, mzLow, mzHigh, cell, step, hasMajor, majorPass: true, major, TargetLook.GridMajorLine);
-        }
-
-        // Border of the level grid (skipped on any axis of size 1, where both edges are gold middle lines).
-        if (box.SizeX > 1)
-        {
-            w.Line(new(min.X, levelY, min.Z), new(min.X, levelY, max.Z), border, TargetLook.GridMajorLine);
-            w.Line(new(max.X, levelY, min.Z), new(max.X, levelY, max.Z), border, TargetLook.GridMajorLine);
-        }
-        if (box.SizeZ > 1)
-        {
-            w.Line(new(min.X, levelY, min.Z), new(max.X, levelY, min.Z), border, TargetLook.GridMajorLine);
-            w.Line(new(min.X, levelY, max.Z), new(max.X, levelY, max.Z), border, TargetLook.GridMajorLine);
-        }
-
-        // Gold middle lines on the level grid.
-        DrawLevelX(w, min.X + mxLow * cell, levelY, min.Z, max.Z, middle, TargetLook.GridMiddleLine);
-        if (mxHigh != mxLow) DrawLevelX(w, min.X + mxHigh * cell, levelY, min.Z, max.Z, middle, TargetLook.GridMiddleLine);
-        DrawLevelZ(w, min.Z + mzLow * cell, levelY, min.X, max.X, middle, TargetLook.GridMiddleLine);
-        if (mzHigh != mzLow) DrawLevelZ(w, min.Z + mzHigh * cell, levelY, min.X, max.X, middle, TargetLook.GridMiddleLine);
-
-        // 3. Upright gold centre post from bottom to top, with a small gold diamond at the exact middle on the level grid.
-        double midX = (min.X + max.X) * 0.5, midZ = (min.Z + max.Z) * 0.5;
-        w.Line(new(midX, min.Y, midZ), new(midX, max.Y, midZ), TargetLook.Fade(TargetLook.Gold, TargetLook.GridPostAlpha), TargetLook.GridPostLine);
-        w.Marker(new(midX, levelY, midZ), TargetLook.Gold, TargetLook.GridCentreDiamond, MarkerShape.Diamond);
+        Upright(w, alongX, at, along.At(0, false), bottom, top, gold, TargetLook.GridWallMiddleLine);
+        if (along.Odd) Upright(w, alongX, at, along.At(0, true), bottom, top, gold, TargetLook.GridWallMiddleLine);
     }
 
-    private static void DrawLevelSteppedX(WorldCanvas w, WorldPosition min, WorldPosition max, double levelY,
-        int midLow, int midHigh, double cell, int step, bool hasMajor, bool majorPass, Color color, float thickness)
+    private static void Upright(WorldCanvas w, bool alongX, double wall, double at, double bottom, double top, Color colour, float thickness) =>
+        w.Line(alongX ? new(at, bottom, wall) : new(wall, bottom, at), alongX ? new(at, top, wall) : new(wall, top, at), colour, thickness);
+
+    // ---- maths ----
+
+    // How strong lines are whose nearest square is this many pixels wide: they fade in and out instead of jumping.
+    private static float Shown(double pixels) =>
+        (float)Math.Clamp((pixels - TargetLook.GridGone) / (TargetLook.GridFull - TargetLook.GridGone), 0, 1);
+
+    private static double Distance(WorldPosition eye, WorldPosition min, WorldPosition max)
     {
-        for (long dist = step; dist < midLow; dist += step)
-        {
-            bool isMajor = hasMajor && (dist % TargetLook.GridMajorEvery) == 0;
-            if (isMajor != majorPass) continue;
-            DrawLevelX(w, min.X + (midLow - dist) * cell, levelY, min.Z, max.Z, color, thickness);
-            DrawLevelX(w, min.X + (midHigh + dist) * cell, levelY, min.Z, max.Z, color, thickness);
-        }
+        double x = eye.X - Math.Clamp(eye.X, min.X, max.X), y = eye.Y - Math.Clamp(eye.Y, min.Y, max.Y), z = eye.Z - Math.Clamp(eye.Z, min.Z, max.Z);
+        return Math.Sqrt(x * x + y * y + z * z);
     }
-
-    private static void DrawLevelSteppedZ(WorldCanvas w, WorldPosition min, WorldPosition max, double levelY,
-        int midLow, int midHigh, double cell, int step, bool hasMajor, bool majorPass, Color color, float thickness)
-    {
-        for (long dist = step; dist < midLow; dist += step)
-        {
-            bool isMajor = hasMajor && (dist % TargetLook.GridMajorEvery) == 0;
-            if (isMajor != majorPass) continue;
-            DrawLevelZ(w, min.Z + (midLow - dist) * cell, levelY, min.X, max.X, color, thickness);
-            DrawLevelZ(w, min.Z + (midHigh + dist) * cell, levelY, min.X, max.X, color, thickness);
-        }
-    }
-
-    private static void DrawLevelX(WorldCanvas w, double x, double y, double minZ, double maxZ, Color color, float thickness) =>
-        w.Line(new(x, y, minZ), new(x, y, maxZ), color, thickness);
-
-    private static void DrawLevelZ(WorldCanvas w, double z, double y, double minX, double maxX, Color color, float thickness) =>
-        w.Line(new(minX, y, z), new(maxX, y, z), color, thickness);
-
-    private static void DrawWallAlongX(WorldCanvas w, WorldPosition min, WorldPosition max, double z, int sizeX, int sizeY,
-        int levelOff, double cell, int step, bool hasMajor, Color regular, Color major, Color middle)
-    {
-        // Horizontal lines above the level grid.
-        for (long y = levelOff + (long)step; y < sizeY; y += step)
-        {
-            bool isMajor = hasMajor && ((y - levelOff) % TargetLook.GridMajorEvery) == 0;
-            double wy = min.Y + y * cell;
-            w.Line(new(min.X, wy, z), new(max.X, wy, z), isMajor ? major : regular, TargetLook.GridWallLine);
-        }
-        // Vertical lines counted outward from the middle, then the upright middle line(s) in faint gold.
-        var (midLow, midHigh) = Middle(sizeX);
-        for (long dist = step; dist < midLow; dist += step)
-        {
-            bool isMajor = hasMajor && (dist % TargetLook.GridMajorEvery) == 0;
-            var c = isMajor ? major : regular;
-            double x0 = min.X + (midLow - dist) * cell, x1 = min.X + (midHigh + dist) * cell;
-            w.Line(new(x0, min.Y, z), new(x0, max.Y, z), c, TargetLook.GridWallLine);
-            w.Line(new(x1, min.Y, z), new(x1, max.Y, z), c, TargetLook.GridWallLine);
-        }
-        double xm0 = min.X + midLow * cell;
-        w.Line(new(xm0, min.Y, z), new(xm0, max.Y, z), middle, TargetLook.GridWallMiddleLine);
-        if (midHigh != midLow)
-        {
-            double xm1 = min.X + midHigh * cell;
-            w.Line(new(xm1, min.Y, z), new(xm1, max.Y, z), middle, TargetLook.GridWallMiddleLine);
-        }
-    }
-
-    private static void DrawWallAlongZ(WorldCanvas w, WorldPosition min, WorldPosition max, double x, int sizeZ, int sizeY,
-        int levelOff, double cell, int step, bool hasMajor, Color regular, Color major, Color middle)
-    {
-        for (long y = levelOff + (long)step; y < sizeY; y += step)
-        {
-            bool isMajor = hasMajor && ((y - levelOff) % TargetLook.GridMajorEvery) == 0;
-            double wy = min.Y + y * cell;
-            w.Line(new(x, wy, min.Z), new(x, wy, max.Z), isMajor ? major : regular, TargetLook.GridWallLine);
-        }
-        var (midLow, midHigh) = Middle(sizeZ);
-        for (long dist = step; dist < midLow; dist += step)
-        {
-            bool isMajor = hasMajor && (dist % TargetLook.GridMajorEvery) == 0;
-            var c = isMajor ? major : regular;
-            double z0 = min.Z + (midLow - dist) * cell, z1 = min.Z + (midHigh + dist) * cell;
-            w.Line(new(x, min.Y, z0), new(x, max.Y, z0), c, TargetLook.GridWallLine);
-            w.Line(new(x, min.Y, z1), new(x, max.Y, z1), c, TargetLook.GridWallLine);
-        }
-        double zm0 = min.Z + midLow * cell;
-        w.Line(new(x, min.Y, zm0), new(x, max.Y, zm0), middle, TargetLook.GridWallMiddleLine);
-        if (midHigh != midLow)
-        {
-            double zm1 = min.Z + midHigh * cell;
-            w.Line(new(x, min.Y, zm1), new(x, max.Y, zm1), middle, TargetLook.GridWallMiddleLine);
-        }
-    }
-
-    private static bool Finite(WorldPosition p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && double.IsFinite(p.Z);
 }

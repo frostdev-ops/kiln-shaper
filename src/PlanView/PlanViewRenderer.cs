@@ -231,19 +231,10 @@ public static class PlanViewRenderer
     /// selection's path (<see cref="CurveDisplay.Of"/>, worked out once per selection). <paramref name="pop1"/>, <paramref name="pop2"/>: how
     /// much bigger a corner's mark is right after it was set.</summary>
     internal static void DrawSelection(WorldCanvas world, IPlanDrawSink sink, ShaperGrid grid, ShaperSelectionState selection, CurveDisplay? curve, float u,
-        float pop1 = 0, float pop2 = 0, bool showBlockGrid = false, bool snapToFace = false)
-    {
-        var memory = default(BlockGrid.StepMemory);
-        DrawSelection(world, sink, grid, selection, curve, u, pop1, pop2, showBlockGrid, snapToFace, ref memory);
-    }
-
-    /// <inheritdoc cref="DrawSelection(WorldCanvas, IPlanDrawSink, ShaperGrid, ShaperSelectionState, CurveDisplay?, float, float, float, bool, bool)"/>
-    internal static void DrawSelection(WorldCanvas world, IPlanDrawSink sink, ShaperGrid grid, ShaperSelectionState selection, CurveDisplay? curve, float u,
-        float pop1, float pop2, bool showBlockGrid, bool snapToFace, ref BlockGrid.StepMemory gridStep)
+        float pop1 = 0, float pop2 = 0)
     {
         if (curve is not null)
         {
-            gridStep.Reset();
             for (int i = 1; i < curve.Line.Count; i++)
                 world.Line(curve.Line[i - 1], curve.Line[i], SelectionColor, 2f * u);
             foreach (var rail in curve.Rails)
@@ -254,19 +245,12 @@ public static class PlanViewRenderer
         }
         else if (selection.Selection is { } sel)
         {
-            if (showBlockGrid && sel.Shape != SelectionShape.Curve)
-            {
-                world.Eye(out var eye);
-                BlockGrid.Draw(world, grid, sel.Bounds, eye, walls: false, snapToFace, ref gridStep);
-            }
-            else gridStep.Reset();
             var (min, max) = grid.Corners(sel.Bounds);
             float line = MathF.Max(1.5f, 1.8f * u);
             world.Box(min, max, sel.Shape == SelectionShape.Cuboid ? SelectionColor : ShapeBoundsColor, line);
             // A sphere, cylinder or outline shows its own shape inside the box of the cells it spans, as in the normal view.
             if (sel.Shape != SelectionShape.Cuboid) AimDrawer.DrawShape(world, grid, sel, SelectionColor, line);
         }
-        else gridStep.Reset();
 
         if (selection.Pos1 is { } p1)
             DrawDiamond(world, sink, grid.CenterOf(p1), Corner1Color, (7f + pop1) * u);

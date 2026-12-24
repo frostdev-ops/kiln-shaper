@@ -68,7 +68,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private static readonly ToolShown NoTool = new(default, null);
     private volatile ToolShown tool = NoTool;
     private readonly AimDrawer aimDrawer = new();
-    private BlockGrid.StepMemory gridStep;
+    private BlockGrid.Memory areaGrid;
     private readonly PlanPill pill = new();
     private (SelectionWire Wire, ShaperGrid Grid, CurveDisplay? Path)? curveShown;
 
@@ -699,8 +699,9 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         var moments = aimDrawer.Moments;
         moments.Observe(selection, now);
         var path = CurvePath(selection);
-        PlanViewRenderer.DrawSelection(world, sink, grid, selection, path, u, aimDrawer.CornerPop(moments.Pos1At, now), aimDrawer.CornerPop(moments.Pos2At, now),
-            session.ShowBlockGrid, snapToFace, ref gridStep);
+        if (session.ShowBlockGrid && selection.Selection is { Shape: not SelectionShape.Curve } marked && world.Eye(out var eye))
+            BlockGrid.Draw(world, grid, marked.Bounds, eye, walls: false, snapToFace, ref areaGrid);
+        PlanViewRenderer.DrawSelection(world, sink, grid, selection, path, u, aimDrawer.CornerPop(moments.Pos1At, now), aimDrawer.CornerPop(moments.Pos2At, now));
         if (pausedForPanel) return;
         if (path is not null) world.Label(path.Top, path.Label);
         else if (selection.Selection is { } area)

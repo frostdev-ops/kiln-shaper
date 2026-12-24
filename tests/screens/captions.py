@@ -15,6 +15,7 @@ SCENES = {
     "17e": "Block grid inside the live ghost box while aiming corner 2",
     "17f": "Block grid in overhead Plan View (no walls)",
     "17g": "Area card before marking (steps and block grid switch)",
+    "17h": "Block grid of a big area (161x20x161): single blocks near, every 8th line far away",
     "18": "Area card with Curve",
     "19": "History with eight changes", "20": "Settings, Display page", "21": "A refusal (protected altar) in the card's footer",
     "21b": "The same refusal with no card open: Shaper's toast",

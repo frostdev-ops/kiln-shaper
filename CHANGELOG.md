@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- The Area card has a **Show block grid** switch that draws block-sized squares, gold middle lines and a centre post inside the marked area (and while marking the second corner), with faint lines on the far walls.
-- The floor grid and centre post stay visible within 64 m after you leave Shaper mode so you can build by hand to the grid, and show in Plan View too.
+- The Area card has a new switch, "Show block grid". It draws a square for each block of the marked area and shows the middle in gold: a block when the side has an odd number of cells, a line when it has an even number.
+- The grid stays when you leave Shaper mode, as long as you are within 64 m of the area, so you can build by hand to it. It also shows in Plan View and while you aim the second corner of a Box, Oval or Cylinder.
 
 ## 1.9.1 — A Delete button for Blueprints
 

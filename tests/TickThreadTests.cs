@@ -282,4 +282,54 @@ public sealed class TickThreadTests
         }
         finally { kiln.Run(panel.Dispose); kiln.Run(client.Dispose); }
     }
+
+    /// <summary>The Area card's switch works before Kiln's step has saved it, and gives way to the settings file afterwards.</summary>
+    [Fact]
+    public void The_block_grid_switch_works_at_once_and_is_remembered()
+    {
+        using var kiln = new KilnHarness();
+        var config = kiln.Run(() => Config.Register<ShaperClientSettings>(ConfigKind.Client, "kiln-shaper"));
+        var queued = new Queue<Action>();
+        void Step() => kiln.Run(() => { while (queued.TryDequeue(out var work)) work(); });
+        var client = kiln.Run(() => new ShaperClient(null!, new Transport(), config) { TickPost = queued.Enqueue, WarnLine = _ => { } });
+        var panel = kiln.Run(() => new ShaperPanel(client));
+        try
+        {
+            Assert.False(client.ShowBlockGrid); // off until the player wants it
+            panel.SetBlockGrid(true);
+            Assert.True(client.ShowBlockGrid);
+            Assert.False(config.Value.ShowBlockGrid);
+            Step();
+            Assert.True(config.Value.ShowBlockGrid);
+            Assert.True(client.ShowBlockGrid);
+            panel.SetBlockGrid(false); // twice before the step: the last one counts, now and later
+            panel.SetBlockGrid(true);
+            panel.SetBlockGrid(false);
+            Assert.False(client.ShowBlockGrid);
+            Step();
+            Assert.False(client.ShowBlockGrid);
+            Assert.False(config.Value.ShowBlockGrid);
+            config.Value.ShowBlockGrid = true; // the file, changed by hand
+            Assert.True(client.ShowBlockGrid);
+        }
+        finally { kiln.Run(panel.Dispose); kiln.Run(client.Dispose); }
+    }
+
+    [Fact]
+    public void A_block_grid_switch_that_cannot_be_saved_still_works_and_says_so()
+    {
+        using var kiln = new KilnHarness();
+        var config = kiln.Run(() => Config.Register<ShaperClientSettings>(ConfigKind.Client, "tick-thread-grid")); // not the file the card saves to
+        var client = kiln.Run(() => new ShaperClient(null!, new Transport(), config) { TickPost = a => kiln.Run(a), WarnLine = _ => { } });
+        var panel = kiln.Run(() => new ShaperPanel(client));
+        try
+        {
+            panel.SetBlockGrid(true);
+            panel.Tick();
+            panel.Tick();
+            Assert.Contains("could not be saved", panel.Message);
+            Assert.True(client.ShowBlockGrid);
+        }
+        finally { kiln.Run(panel.Dispose); kiln.Run(client.Dispose); }
+    }
 }
