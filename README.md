@@ -366,6 +366,9 @@ beside it and the next one goes right next to it, at the same height and without
 on top. Point farther away to place freely. After an undo, the piece before it counts. Blueprints that should fit together
 need **Include terrain** on when you save them: without it, a Blueprint is cut down to its building.
 
+**An exact spot.** `//sel`, `//shift`, `//expand` and `//contract` also say where the marked area starts, as `at=x,y,z`.
+Type that after `//paste`, and the lowest corner of your copy goes exactly there.
+
 **It replaces** on the card says what a paste may overwrite: **What it touches**, **Its whole box** or **Nothing**.
 Every object keeps its spot, turn and size. An object belongs to the area when the point it stands on is inside; if a
 big one only reaches in, Shaper says so.

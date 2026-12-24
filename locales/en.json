@@ -3008,6 +3008,8 @@
       "nothing_selected": "Nothing is marked.",
       // {0} the most cells the player may change at once; follows another sentence
       "over_limit": "That's more than you can change at once ({0:N0} cells).",
+      // follows another sentence; {0} three cell numbers. at= and //paste are typed as is; no full stop, or it would be typed too
+      "paste_spot": "Its lowest corner, for //paste: at={0}",
       // selection shapes inside a sentence
       "shape": {
         "box": "box",

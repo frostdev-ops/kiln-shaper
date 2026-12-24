@@ -99,6 +99,25 @@ public sealed class OperationTests
     }
 
     [Fact]
+    public async Task Typed_answers_say_where_the_area_starts_as_paste_takes_it()
+    {
+        Sh(Ada, "pos1", "103", "7", "-3");
+        Sh(Ada, "pos2", "100", "4", "0");
+        Assert.EndsWith(" Its lowest corner, for //paste: at=100,4,-3", Sh(Ada, "sel").Text);
+        Assert.EndsWith(" Its lowest corner, for //paste: at=200,4,-3", Sh(Ada, "shift", "100", "east").Text);
+        Assert.EndsWith(" Its lowest corner, for //paste: at=200,2,-3", Sh(Ada, "expand", "2", "down").Text);
+        Assert.EndsWith(" Its lowest corner, for //paste: at=201,3,-2", Sh(Ada, "contract", "1", "all").Text);
+        Assert.True(ShaperArgs.TryParseCell("201,3,-2", out var spot));
+        Assert.Equal(Box(Ada)!.Value.Min, spot);
+        // a card's or the wheel's answer stays short
+        var clicked = await pipe.Submit(new ShaperCaller(Ada, "p"), new ShaperRequest(2, "shift", null, new ShaperArgs().Set("cells", 1).Set("face", "east"), RequestFlags.None));
+        Assert.True(clicked.Ok, clicked.Text);
+        Assert.DoesNotContain("at=", clicked.Text);
+        Sh(Ada, "sel", "clear");
+        Assert.DoesNotContain("at=", Sh(Ada, "sel").Text);
+    }
+
+    [Fact]
     public void Without_a_direction_the_selection_follows_where_the_player_looks()
     {
         Sh(Ada, "pos1", "0", "0", "0");

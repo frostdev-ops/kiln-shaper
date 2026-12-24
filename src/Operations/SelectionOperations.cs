@@ -164,7 +164,7 @@ public sealed class SelOperation : ShaperOperation
         switch (word)
         {
             case null when ctx.State.Selection is { } held:
-                return Counted(ctx, held, s => OperationOutcome.Done(ShaperText.Selection(ctx.Language, s, ctx.World.CellSize)));
+                return Counted(ctx, held, s => OperationOutcome.Done(ShaperText.Selection(ctx.Language, s, ctx.World.CellSize) + ShaperText.PasteSpot(ctx, s)));
             case null:
                 return Done(ShaperText.Selection(ctx.Language, null, ctx.World.CellSize));
             case "clear" or "none" or "off":
@@ -336,7 +336,7 @@ public abstract class ResizeOperation : ShaperOperation
         // client with the answer, so its ghost and the card keep them.
         var kept = drawing is null ? null : OutlineDraft.AfterHeight(ctx.State, drawing, all ? null : face, changed);
         return SelOperation.Counted(ctx, changed, c => OperationOutcome.Done(
-            $"{Said(ctx.Language, all ? null : face, n)} {ShaperText.Selection(ctx.Language, c, ctx.World.CellSize)}{ShaperText.OverLimit(ctx.Language, c, ctx.Grant)}",
+            $"{Said(ctx.Language, all ? null : face, n)} {ShaperText.Selection(ctx.Language, c, ctx.World.CellSize)}{ShaperText.OverLimit(ctx.Language, c, ctx.Grant)}{ShaperText.PasteSpot(ctx, c)}",
             data: kept is null ? null : PolygonOperation.Data(kept.Points, true, kept.Revision)));
     }
 

@@ -129,6 +129,11 @@ public static class ShaperText
         s is not null && grant.MaxCells > 0 && s.KnownCells() > grant.MaxCells
             ? " " + ShaperLocale.In(language, "ops.words.over_limit", grant.MaxCells)
             : "";
+
+    /// <summary>Where <paramref name="s"/> starts, as players type it for <c>//paste</c>, after another sentence of a typed command's
+    /// answer; else "".</summary>
+    public static string PasteSpot(OperationContext ctx, ISelection s) =>
+        ctx.Caller.FromCommand ? " " + ShaperLocale.In(ctx.Language, "ops.words.paste_spot", ShaperArgs.FormatCell(s.Bounds.Min)) : "";
 }
 
 /// <summary>An operation's name and usage for players, in their language: <c>ops.&lt;id&gt;.name</c> and
