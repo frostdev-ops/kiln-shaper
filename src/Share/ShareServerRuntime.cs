@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using Kiln;
 using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
@@ -58,10 +59,14 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
     public override string Usage => "share.transfer";
     public override OperationTraits TraitsFor(ShaperRequest request) => request.Args.GetString("action") == "pull"
         ? SharePullOperation.Phase(request.Args) == "list" ? OperationTraits.Read : OperationTraits.Free
-        : Traits;
+        : request.Args.GetString("action") == ForgetAction ? OperationTraits.Free : Traits;
+    /// <summary>The player drops a copy of theirs: <c>name</c>, or every one that is the file with this <c>sha256</c> and
+    /// <c>length</c> (they deleted it on their PC). Unknown to servers before 1.11.3, which refuse it.</summary>
+    internal const string ForgetAction = "forget";
     public override async Task<OperationOutcome> RunAsync(OperationContext context)
     {
         if (context.Args.GetString("action") == "pull") return await SharePullOperation.Run(services, context, library: false);
+        if (context.Args.GetString("action") == ForgetAction) return await Forget(context);
         var store = ShareServerState.For(services); uint player = context.Caller.Player.Value;
         var args = context.Args; string token = args.GetString("token"), action = args.GetString("action");
         try
@@ -117,5 +122,30 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
             try { store.Get(player, token); store.Drop(player); } catch (InvalidDataException) { }
             return OperationOutcome.Refused(RefusalCode.BadArguments, OperationText.Error(context.Language, e));
         }
+    }
+
+    private async Task<OperationOutcome> Forget(OperationContext context)
+    {
+        if (!ShareRequestBudget.Take(context, "forget", 4, 2)) return OperationOutcome.Refused(RefusalCode.RateLimited, ShaperLocale.In(context.Language, "share.pull.wait"));
+        var (inbox, player, args) = (services.Schematics, context.Caller.Player, context.Args);
+        int gone = 0;
+        if (args.GetString("sha256") is { Length: 64 } hash)
+        {
+            // By content: a copy of the same name can be another build.
+            int length = args.GetInt("length");
+            var copies = new List<(string Name, byte[] Bytes)>();
+            foreach (string name in inbox.Names(player))
+                if (inbox.TryGet(player, name, out var bytes) && bytes.Length == length) copies.Add((name, bytes));
+            var same = copies.Count == 0 ? [] : await context.OffTick("shaper.share.check", cancel => copies.Where(c =>
+            {
+                cancel.ThrowIfCancellationRequested();
+                return Convert.ToHexString(SHA256.HashData(c.Bytes)).Equals(hash, StringComparison.OrdinalIgnoreCase);
+            }).ToArray());
+            foreach (var (name, bytes) in same) // one replaced meanwhile is another build
+                if (inbox.TryGet(player, name, out var now) && ReferenceEquals(now, bytes) && inbox.Remove(player, name)) gone++;
+        }
+        else if (args.GetString("name") is { Length: > 0 } name && inbox.Remove(player, name)) gone = 1;
+        return OperationOutcome.Done(ShaperLocale.In(context.Language, gone > 0 ? "share.transfer.forgot" : "share.transfer.nothing_to_forget"),
+            data: new ShaperArgs().Set("gone", gone));
     }
 }

@@ -5,7 +5,7 @@ namespace KilnShaper.Operations;
 /// <summary>Schematics players have sent the server for this session, by name per player. M10 (sharing) receives the
 /// chunked upload, checks the size and validates the bytes with M4's reader, then calls <see cref="Accept"/>; the schem
 /// load and paste operations take a schematic from here (or from the server library) by name for the same player.
-/// Nothing here is saved: a player's entries go when they leave. Tick thread (thread-safe anyway).</summary>
+/// Nothing here is saved: a player's entries go when they leave, delete them or the world closes. Tick thread (thread-safe anyway).</summary>
 public interface IServerSchematicInbox
 {
     /// <summary>Keeps validated schematic bytes for <paramref name="player"/> under <paramref name="name"/> (replacing an
@@ -24,6 +24,9 @@ public interface IServerSchematicInbox
 
     /// <summary>Drops everything a player sent (they left).</summary>
     void Forget(EntityId player);
+
+    /// <summary>Drops everything of every player (the world is closing).</summary>
+    void Clear();
 }
 
 /// <summary>The default inbox: in memory, at most <see cref="MaxPerPlayer"/> schematics and <see cref="MaxBytesPerPlayer"/>
@@ -151,6 +154,12 @@ public sealed class MemorySchematicInbox : IServerSchematicInbox
         lock (gate)
             if (players.Remove(player.Value, out var list))
                 total -= list.Sum(e => (long)e.Bytes.Length);
+    }
+
+    /// <inheritdoc/>
+    public void Clear()
+    {
+        lock (gate) { players.Clear(); total = 0; }
     }
 
     private int RemoveWhere(List<Entry> list, Predicate<Entry> match)

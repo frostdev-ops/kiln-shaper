@@ -49,7 +49,7 @@ public sealed class PanelBlueprintTests
         var b = Filled();
         var card = b.Items.ToDictionary(c => c.Name);
         Assert.Equal([BlueprintAction.Place, BlueprintAction.Share, BlueprintAction.DataPack, BlueprintAction.Delete], BlueprintBrowser.Actions(card["Stone cottage"], Player));
-        Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.AddToServerLibrary], BlueprintBrowser.Actions(card["village well"], Player));
+        Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.AddToServerLibrary, BlueprintAction.Delete], BlueprintBrowser.Actions(card["village well"], Player));
         Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc], BlueprintBrowser.Actions(card["arch bridge"], Player));
         Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.Remove], BlueprintBrowser.Actions(card["arch bridge"], Player with { Admin = true }));
         Assert.Equal([BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.CopyCode], BlueprintBrowser.Actions(card["Garden wall"], Player));

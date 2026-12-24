@@ -593,6 +593,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         (Services.Guard as KilnWorldGuard)?.Reset();
         keptWorld = null;
         Services.Kept.Clear();
+        Services.Schematics.Clear(); // a hosted world's next one is the same process: its players would find the last world's copies
     }
 
     // ---- kept areas ----

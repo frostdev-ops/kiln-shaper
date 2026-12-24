@@ -421,7 +421,7 @@ public sealed class BlueprintBrowser
         BlueprintSource.ThisPc => grant.Share
             ? [BlueprintAction.Place, BlueprintAction.Share, BlueprintAction.DataPack, BlueprintAction.Delete]
             : [BlueprintAction.Place, BlueprintAction.DataPack, BlueprintAction.Delete],
-        BlueprintSource.ServerCopy => [BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.AddToServerLibrary],
+        BlueprintSource.ServerCopy => [BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.AddToServerLibrary, BlueprintAction.Delete],
         BlueprintSource.ServerLibrary => grant.Admin ? [BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.Remove] : [BlueprintAction.Place, BlueprintAction.SaveToPc],
         _ => [BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.CopyCode],
     };

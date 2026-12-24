@@ -63,6 +63,18 @@ public sealed class UploadTests
         Assert.NotNull(error);
     }
 
+    /// <summary>A hosted world's next one runs in the same game: what players kept in the last one isn't theirs to find there.</summary>
+    [Fact]
+    public void Closing_the_world_drops_every_players_blueprint_copies() => With("shaper.use", (server, ada, kiln) =>
+    {
+        var inbox = server.Services.Schematics;
+        Assert.True(inbox.Accept(ada, "slice 1", [1, 2, 3]) && inbox.Accept(new EntityId(99), "hut", [1]));
+        server.Stopping();
+        Assert.Empty(inbox.Names(ada));
+        Assert.Empty(inbox.Names(new EntityId(99)));
+        Assert.Equal(0, ((KilnShaper.Operations.MemorySchematicInbox)inbox).BytesHeld);
+    });
+
     [Theory]
     [InlineData("shaper.none")]
     [InlineData("shaper.use")]

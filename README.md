@@ -388,7 +388,9 @@ replaces your copy of the same name there and says "replaced".
 **Place:** **Place it** puts one in your hand, like your copy. Admins look after the server's library, and every builder
 can place what is in it.
 
-**Delete:** under **On this PC**, **Delete** removes the Blueprint's file from your PC. It asks first; there is no undo.
+**Delete:** under **On this PC**, **Delete** removes the Blueprint's file from your PC, and the copy the server made of it
+when you saved or placed it. Under **Your server copy** it removes just that copy; those also go when you leave. It asks
+first; there is no undo.
 
 **Share:** **Share** gives you a code to pass on. On Crucible you can also sign in and list the build for everyone.
 Browse Crucible by tag or builder, or look up a code. What you take from there is kept on your PC with its credits. If

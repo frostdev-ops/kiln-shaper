@@ -1016,6 +1016,10 @@
       "confirm_delete": "Delete {0} from this PC? This can't be undone.",
       "deleted": "Deleted {0} from this PC.",
       "not_deleted": "{0} couldn't be deleted. Its file may be open in another program or write-protected.",
+      // the same for one under Your server copy
+      "confirm_delete_copy": "Delete your server copy of {0}? This can't be undone.",
+      "deleted_copy": "Deleted your server copy of {0}.",
+      "not_deleted_copy": "Your server copy of {0} couldn't be deleted. It goes when you leave the world.",
       "yes": "Yes, do it",
       "no": "Keep it as it is",
       "why": {
@@ -3224,6 +3228,8 @@
     // sending a blueprint from the PC to the server
     "transfer": {
       "canceled": "Blueprint transfer stopped.",
+      "forgot": "Your copy is gone from the server.",
+      "nothing_to_forget": "You have no such copy on the server.",
       "sent_replaced": "The blueprint is on the server now, in place of your copy with the same name. Nothing is placed yet.",
       "sent": "The blueprint is on the server now. Nothing is placed yet.",
       "sending": "Sending blueprint…",

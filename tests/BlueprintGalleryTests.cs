@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Kiln;
@@ -1691,6 +1692,97 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Equal(["barn.kschem", "barn.kschem.source.json"], Directory.EnumerateFiles(root).Select(Path.GetFileName).Order(StringComparer.Ordinal));
         panel.ConfirmBlueprintAction(); // a second click on "Yes" meets no question
         Assert.True(File.Exists(barn));
+    }
+
+    private static void AnswerCopies(PanelSessionTests.Session session, params string[] names)
+    {
+        var ask = session.Sent.Last(s => s.Op == "share.transfer" && s.Args.GetString("phase") == "list");
+        var data = new ShaperArgs().Set("count", names.Length).Set("total", names.Length);
+        for (int i = 0; i < names.Length; i++) data.Set($"row.{i}.name", names[i]).Set($"row.{i}.author", "Mina");
+        session.Answer(ask.Id, data: data);
+    }
+
+    /// <summary>Save Blueprint makes a file here and a copy on the server, and the list shows both. The copy stayed after Delete and had
+    /// no Delete of its own (reported on 1.11).</summary>
+    [Fact]
+    public async Task Delete_takes_the_servers_copy_of_the_same_file_along()
+    {
+        string shed = Path.Combine(root, "shed.kschem");
+        byte[] bytes = MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false);
+        File.WriteAllBytes(shed, bytes);
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        panel.SetLibraryDirectory(root);
+        panel.RefreshBlueprints();
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        AnswerCopies(session, "shed");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 2 && !panel.LibraryReading);
+        panel.Blueprints.Select(panel.Blueprints.Items.Single(c => c.Source == BlueprintSource.ThisPc).Key);
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        Assert.DoesNotContain(session.Sent, s => s.Args.GetString("action") == ShareTransferOperation.ForgetAction); // only asked
+        panel.ConfirmBlueprintAction();
+        await WaitUntilAsync(panel, () => session.Sent.Any(s => s.Args.GetString("action") == ShareTransferOperation.ForgetAction) && !panel.LibraryReading);
+        Assert.False(File.Exists(shed));
+        var forget = session.Sent.Single(s => s.Args.GetString("action") == ShareTransferOperation.ForgetAction);
+        Assert.Equal("share.transfer", forget.Op);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)), forget.Args.GetString("sha256"), ignoreCase: true);
+        Assert.Equal(bytes.Length, forget.Args.GetInt("length"));
+
+        int lists = Lists();
+        session.Answer(forget.Id, data: new ShaperArgs().Set("gone", 1));
+        await WaitUntilAsync(panel, () => Lists() == lists + 1);
+        AnswerCopies(session);
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 0);
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.deleted", "Shed"), panel.BlueprintStatus);
+
+        int Lists() => session.Sent.Count(s => s.Op == "share.transfer" && s.Args.GetString("phase") == "list");
+    }
+
+    /// <summary>A server before 1.11.3 doesn't know the question: the file is gone, and nothing says it failed.</summary>
+    [Fact]
+    public async Task An_older_servers_refusal_after_Delete_says_nothing()
+    {
+        File.WriteAllBytes(Path.Combine(root, "shed.kschem"), MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        panel.SetLibraryDirectory(root);
+        panel.RefreshBlueprints();
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && !panel.LibraryReading);
+        panel.ShowABlueprint();
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        panel.ConfirmBlueprintAction();
+        await WaitUntilAsync(panel, () => session.Sent.Any(s => s.Args.GetString("action") == ShareTransferOperation.ForgetAction) && panel.Blueprints.Items.Count == 0);
+        string message = panel.Message;
+        session.Refuse(session.Sent.Single(s => s.Args.GetString("action") == ShareTransferOperation.ForgetAction).Id, RefusalCode.BadArguments, "The blueprint transfer ended. Try again.");
+        panel.Tick();
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.deleted", "Shed"), panel.BlueprintStatus);
+        Assert.Equal(message, panel.Message);
+    }
+
+    [Theory]
+    [InlineData(true, "deleted_copy")]
+    [InlineData(false, "not_deleted_copy")]
+    public async Task A_server_copy_has_its_own_Delete_that_asks_first(bool ok, string said)
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        panel.SetLibraryDirectory(root);
+        panel.RefreshBlueprints();
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        AnswerCopies(session, "old_mill", "barn");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 2 && !panel.LibraryReading);
+        panel.Blueprints.Select("copy:old_mill");
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.confirm_delete_copy", "old mill"), panel.BlueprintAsks);
+        Assert.DoesNotContain(session.Sent, s => s.Args.GetString("action") == ShareTransferOperation.ForgetAction);
+        panel.ConfirmBlueprintAction();
+        var forget = session.Sent.Single(s => s.Args.GetString("action") == ShareTransferOperation.ForgetAction);
+        Assert.Equal("old_mill", forget.Args.GetString("name"));
+        if (ok) session.Answer(forget.Id, data: new ShaperArgs().Set("gone", 1)); else session.Refuse(forget.Id);
+        await WaitUntilAsync(panel, () => panel.BlueprintStatus == ShaperLocale.Get("panel.blueprints." + said, "old mill"));
+        session.Connected = false;
+        Assert.False(panel.RunBlueprintAction(BlueprintAction.Delete)); // the server has it
     }
 
     [Fact]

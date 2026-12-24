@@ -46,6 +46,7 @@ public sealed partial class ShaperPanel
     private sealed record BlueprintConfirmation(BlueprintAction Action, string Key, SchematicLibraryEntry? File = null, string? Sha256 = null);
     private BlueprintConfirmation? blueprintConfirm;
     private int deletingBlueprints;
+    private readonly Dictionary<uint, string?> copyDeletes = []; // asked of the server: the copy's name, or null when it only follows a delete on this PC
     private sealed record BlueprintVersionConflict(
         BlueprintCard Card,
         ShareGalleryEntry? Remote,
@@ -992,7 +993,7 @@ public sealed partial class ShaperPanel
 
     private bool ReadBlueprintResult(ShaperResult r)
     {
-        if (ReadBlueprintPicture(r)) return true;
+        if (ReadBlueprintPicture(r) || ReadCopyDeleted(r.Id, r.Ok, r.Data.GetInt("gone"))) return true;
         if (r.Id == blueprintLoadId && blueprintLoadId != 0)
         {
             blueprintLoadId = 0;
@@ -1025,7 +1026,7 @@ public sealed partial class ShaperPanel
     /// server's read limit stopped is asked for again.</summary>
     private bool ReadBlueprintRefusal(ShaperRefusal r)
     {
-        if (ReadBlueprintPictureRefusal(r)) return true;
+        if (ReadBlueprintPictureRefusal(r) || ReadCopyDeleted(r.Id, false, 0)) return true;
         if (r.Id == blueprintLoadId && blueprintLoadId != 0) { blueprintLoadId = 0; PlaceFailed(r.Text); return true; }
         long again = r.Code == RefusalCode.RateLimited ? Clock() + ListReadMs : 0;
         if (r.Id == libraryListId && libraryListId != 0) { libraryListId = 0; libraryListAt = again; return true; }
@@ -1052,6 +1053,7 @@ public sealed partial class ShaperPanel
         placeStep = PlaceStep.None; placeTask = refreshAfter = null;
         pendingImportTask = null; pendingImportCard = null; pendingImportRemote = null; pendingImportForPlace = false;
         blueprintConfirm = null; blueprintConflict = null; blueprintJustSaved = null;
+        copyDeletes.Clear();
         blueprintStatus = ""; // it was about the world that is gone
     }
 
@@ -1432,7 +1434,8 @@ public sealed partial class ShaperPanel
         // the share bridge would drop it with nothing to show for it (a gallery save has its own path); its file isn't deleted under it
         _ when !(action == BlueprintAction.SaveToPc && card.Code is not null) && BridgeBusy(actions) => ShaperLocale.Get("share.panel.wait"),
         BlueprintAction.DataPack when SchematicExportRequested is not null => null,
-        BlueprintAction.Delete => null, // needs no server
+        BlueprintAction.Delete when card.Source == BlueprintSource.ServerCopy && !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
+        BlueprintAction.Delete => null, // one on this PC needs no server
         BlueprintAction.Remove when !session.Grant.Admin => ShaperLocale.Get("errors.no_permission", BlueprintBrowser.Label(action)),
         BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
         BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when actions is not SharePanelActions => ShaperLocale.Get("panel.blueprints.why.library_not_ready"),
@@ -1555,7 +1558,7 @@ public sealed partial class ShaperPanel
                 }
                 else if (card.ServerName is { } serverName) { share?.Pull(serverName, card.Source == BlueprintSource.ServerLibrary); refreshAfter = share?.Completion; }
                 break;
-            case BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when card.ServerName is not null:
+            case BlueprintAction.AddToServerLibrary or BlueprintAction.Remove or BlueprintAction.Delete when card.ServerName is not null:
                 blueprintConfirm = new(action, card.Key);
                 break;
             case BlueprintAction.Delete when card.Local is not null:
@@ -1573,7 +1576,7 @@ public sealed partial class ShaperPanel
 
     private static string BlueprintQuestion(BlueprintAction action, BlueprintCard card) => action switch
     {
-        BlueprintAction.Delete => ShaperLocale.Get("panel.blueprints.confirm_delete", card.Name),
+        BlueprintAction.Delete => ShaperLocale.Get(card.Source == BlueprintSource.ServerCopy ? "panel.blueprints.confirm_delete_copy" : "panel.blueprints.confirm_delete", card.Name),
         BlueprintAction.Remove => ShaperLocale.Get("panel.blueprints.confirm_remove", card.Name),
         _ => ShaperLocale.Get("panel.blueprints.confirm_add", card.Name),
     };
@@ -1591,6 +1594,8 @@ public sealed partial class ShaperPanel
             if (ask.Action == BlueprintAction.Delete)
             {
                 if (ask.File is { } file) DeleteOwnBlueprint(file, card.Name, ask.Sha256);
+                else if (card is { Source: BlueprintSource.ServerCopy, ServerName: { } copy })
+                    DeleteServerCopies(new ShaperArgs().Set("name", copy), card.Name);
                 return;
             }
             (actions as SharePanelActions)?.ChangeServerLibrary(ask.Action == BlueprintAction.Remove ? "delete" : "save", card.ServerName!, confirm: true);
@@ -1598,8 +1603,30 @@ public sealed partial class ShaperPanel
         }
     }
 
+    /// <summary>Asks the server to drop copies of this player's: one by name, or those of a file just deleted on this PC.
+    /// <paramref name="name"/>: the copy the player deletes, for the answer; null says nothing.</summary>
+    private void DeleteServerCopies(ShaperArgs which, string? name)
+    {
+        uint id = session.Connected ? session.Send("share.transfer", which.Set("action", Share.ShareTransferOperation.ForgetAction)) : 0;
+        if (id != 0) copyDeletes[id] = name;
+        else if (name is not null) blueprintStatus = ShaperLocale.Get("panel.blueprints.not_deleted_copy", name);
+    }
+
+    private bool ReadCopyDeleted(uint id, bool ok, int gone)
+    {
+        if (id == 0 || !copyDeletes.Remove(id, out string? name)) return false;
+        if (name is not null) blueprintStatus = ShaperLocale.Get(ok ? "panel.blueprints.deleted_copy" : "panel.blueprints.not_deleted_copy", name);
+        if (ok && (gone > 0 || name is not null))
+        {
+            copyRows.Clear(); copyListOffset = 0; copyListId = 0; // an answer still on its way lists it
+            AskServerList(false);
+        }
+        return true;
+    }
+
     /// <summary>Deletes a blueprint's file on this PC and the note of where it came from; then the folder is read again. A worker's
-    /// job. A file that isn't the one on the card any more stays. A blueprint in the hand is the server's copy: it stays too.</summary>
+    /// job. A file that isn't the one on the card any more stays. The copy the server made of it when it was saved or placed goes
+    /// too: it would stay in the list as if nothing was deleted. What is in the hand stays.</summary>
     private void DeleteOwnBlueprint(SchematicLibraryEntry file, string name, string? expectedSha256)
     {
         deletingBlueprints++;
@@ -1607,6 +1634,7 @@ public sealed partial class ShaperPanel
         {
             string said = ShaperLocale.Get("panel.blueprints.not_deleted", name);
             bool forceRead = false;
+            string? gone = null; // the deleted file's hash
             try
             {
                 bool exists = PathExists(file.Path);
@@ -1619,7 +1647,9 @@ public sealed partial class ShaperPanel
                 }
                 else
                 {
+                    string? hash = expectedSha256 is { Length: 64 } ? expectedSha256 : exists ? BlueprintProvenance.TryHashFile(file.Path) : null;
                     File.Delete(file.Path);
+                    gone = hash;
                     localBlueprintIndex.Invalidate(file.Path);
                     // left behind, it would tell where the next blueprint of this name came from; the blueprint itself is gone all the same
                     try
@@ -1636,7 +1666,15 @@ public sealed partial class ShaperPanel
             finally
             {
                 bool force = forceRead;
-                incoming.Enqueue(() => { deletingBlueprints = Math.Max(0, deletingBlueprints - 1); blueprintStatus = said; ReadLibrary(force); });
+                incoming.Enqueue(() =>
+                {
+                    deletingBlueprints = Math.Max(0, deletingBlueprints - 1);
+                    blueprintStatus = said;
+                    ReadLibrary(force);
+                    if (gone is null) return;
+                    if (blueprintJustSaved == Path.GetFileNameWithoutExtension(file.Path)) blueprintJustSaved = null; // its name is free again
+                    DeleteServerCopies(new ShaperArgs().Set("sha256", gone).Set("length", file.FileLength), null);
+                });
             }
         });
     }

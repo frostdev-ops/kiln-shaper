@@ -68,6 +68,30 @@ public sealed class ShareWorkTests : IDisposable
         Assert.Equal(file, kept);
     }
 
+    /// <summary>Deleting a blueprint on the PC takes the copies the server made of that file, whatever they are called, and
+    /// leaves another build of the same name.</summary>
+    [Fact]
+    public async Task A_deleted_blueprints_copies_go_by_what_is_in_them()
+    {
+        var file = ShareTests.FileBytes();
+        var other = file.ToArray(); other[^1] ^= 1; // as long, and not the same
+        var (inbox, me, friend) = (f.Services.Schematics, ClipboardFixture.Player, new EntityId(77));
+        Assert.True(inbox.Accept(me, "slice 1", file) && inbox.Accept(me, "personal-0123456789abcdef", file.ToArray()));
+        Assert.True(inbox.Accept(me, "slice 2", other) && inbox.Accept(me, "small", [1]) && inbox.Accept(friend, "slice 1", file));
+        ShaperArgs Forget() => new ShaperArgs().Set("action", ShareTransferOperation.ForgetAction);
+        var done = await Send("share.transfer", Forget().Set("sha256", Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant()).Set("length", file.Length));
+        Assert.True(done.Ok, done.Text);
+        Assert.Equal(2, done.Data!.GetInt("gone"));
+        Assert.Equal(["small", "slice 2"], inbox.Names(me));
+        Assert.Equal(["slice 1"], inbox.Names(friend));
+
+        Assert.Equal(1, (await Send("share.transfer", Forget().Set("name", "slice 2"))).Data!.GetInt("gone"));
+        var none = await Send("share.transfer", Forget().Set("name", "slice 2"));
+        Assert.True(none.Ok, none.Text);
+        Assert.Equal(0, none.Data!.GetInt("gone"));
+        Assert.Equal(["small"], inbox.Names(me));
+    }
+
     [Fact]
     public async Task Every_player_can_send_and_fetch_at_the_same_time()
     {
