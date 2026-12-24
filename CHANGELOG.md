@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- A copy or Blueprint keeps its box with marked corners visible while you hold it and while its preview is set down, with larger corner marks on big builds.
-- Copy & paste and Blueprints have a new switch, "Line up with the last piece". It shows the box of the piece you placed last and puts the next one right beside it or on top of it, following undo and redo.
+- New switch for copies and Blueprints: "Line up with the last piece". The next one goes right beside the one you placed last, or on top of it.
+- A copy or Blueprint shows its whole box, also after you set it down. Big ones have larger corners.
 
 ## 1.10.0 — A block grid for your area
 

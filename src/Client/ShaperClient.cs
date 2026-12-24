@@ -81,8 +81,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private readonly KilnShaper.Preview.GroundRings groundRings;
     private readonly KilnShaper.Preview.AimDrawer aimDrawer;
     private KilnShaper.Preview.BlockGrid.Memory areaGrid;
-    private int blockGridPick = -1; // the switch as just set (0, 1), until the settings file says the same; -1: what the file says
-    private int lineUpPick = -1;
+    private int blockGridPick = -1, lineUpPick = -1; // a switch as just set (0, 1), until the settings file says the same; -1: what the file says
     private KilnShaper.Preview.BrushHologram? hologram;
     /// <summary>Optional target source override (plan view #35 or tests). When active, it owns targeting instead of the crosshair.</summary>
     internal IShaperTargetSource? TargetSource { get; set; }
@@ -230,29 +229,23 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <inheritdoc/>
     public bool ShowBlockGrid
     {
-        get
-        {
-            bool saved = settings.Value.ShowBlockGrid;
-            int pick = Volatile.Read(ref blockGridPick);
-            if (pick < 0) return saved;
-            if (pick == 1 == saved) Interlocked.CompareExchange(ref blockGridPick, -1, pick); // never a newer pick
-            return pick == 1;
-        }
+        get => Picked(ref blockGridPick, settings.Value.ShowBlockGrid);
         set => Volatile.Write(ref blockGridPick, value ? 1 : 0);
     }
 
     /// <inheritdoc/>
     public bool LineUpPieces
     {
-        get
-        {
-            bool saved = settings.Value.LineUpPieces;
-            int pick = Volatile.Read(ref lineUpPick);
-            if (pick < 0) return saved;
-            if (pick == 1 == saved) Interlocked.CompareExchange(ref lineUpPick, -1, pick);
-            return pick == 1;
-        }
+        get => Picked(ref lineUpPick, settings.Value.LineUpPieces);
         set => Volatile.Write(ref lineUpPick, value ? 1 : 0);
+    }
+
+    private static bool Picked(ref int switched, bool saved)
+    {
+        int pick = Volatile.Read(ref switched);
+        if (pick < 0) return saved;
+        if (pick == 1 == saved) Interlocked.CompareExchange(ref switched, -1, pick); // never a newer pick
+        return pick == 1;
     }
 
     /// <inheritdoc/>
@@ -1556,7 +1549,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (style != Tools.SelectionStyle.Hidden) DrawSelection(e, g, s, style, now);
         if (!shown.Targeting) return;
         var tool = aimTool.State;
-        aimDrawer.DrawWorld(KilnShaper.Preview.WorldCanvas.Of(e), new KilnShaper.Preview.AimFrame(now, g, CurrentTarget(), tool, s, aimSampling, ownMarker, aimStroke,
+        aimDrawer.DrawWorld(e.World, new KilnShaper.Preview.AimFrame(now, g, CurrentTarget(), tool, s, aimSampling, ownMarker, aimStroke,
             Volatile.Read(ref lastDabAt), Volatile.Read(ref aimedRefusedAt), reasonText, Volatile.Read(ref reasonAt),
             tool.Kind == KilnShaper.Preview.AimToolKind.Brush ? hologram?.Ring : null, ShowArea: style != Tools.SelectionStyle.Hidden,
             ShowBlockGrid: showGrid, SnapToFace: settings.Value.SnapToFace, Eye: eye));

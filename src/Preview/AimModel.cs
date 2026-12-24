@@ -5,6 +5,7 @@ using KilnShaper.Client;
 using KilnShaper.Ops;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 
 namespace KilnShaper.Preview;
 
@@ -155,10 +156,8 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
     public int Band { get; init; } = 1;
     /// <summary>The copy's cells.</summary>
     public CellBox? Copy { get; init; }
-    /// <summary>The piece placed last, when "Line up with the last piece" is on (<see cref="AimShapeKind.Held"/> with <see cref="Copy"/>).</summary>
+    /// <summary>The piece a copy lines up with, and how many cells it is lifted above (below) it.</summary>
     public CellBox? AlignTo { get; init; }
-    /// <summary>Q+wheel cells above (below) <see cref="AlignTo"/> when lining up with it (counted from the lift used to place it,
-    /// so that lift is never counted twice).</summary>
     public int AlignLift { get; init; }
     /// <summary>A line's first end, once it is set.</summary>
     public CellPos? Start { get; init; }
@@ -184,12 +183,9 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
             marked.Pos2 is { } z && b.Contains(z) ? z : new(b.X + b.SizeX - 1, b.Y + b.SizeY - 1, b.Z + b.SizeZ - 1));
     }
 
-    /// <summary>The copy, <paramref name="size"/> cells, held by the side toward the player. Null size: the server never said it.
-    /// <paramref name="alignTo"/>: the piece placed last when "Line up with the last piece" is on, with <paramref name="alignLift"/>
-    /// counted from the lift used to place it.</summary>
-    public static AimShape OfCopy(CellBox? size, Selections.ShaperFace? front, int lift, CellBox? alignTo = null, int alignLift = 0) =>
-        size is not { } copy ? new(AimShapeKind.Point, Lift: lift)
-        : new(AimShapeKind.Held, Lift: lift) { Copy = copy, Front = front ?? WedgeOperation.FallbackFacing, AlignTo = alignTo, AlignLift = alignLift };
+    /// <summary>The copy, <paramref name="size"/> cells, held by the side toward the player. Null size: the server never said it.</summary>
+    public static AimShape OfCopy(CellBox? size, Selections.ShaperFace? front, int lift) => size is not { } copy ? new(AimShapeKind.Point, Lift: lift)
+        : new(AimShapeKind.Held, Lift: lift) { Copy = copy, Front = front ?? WedgeOperation.FallbackFacing };
 
     /// <summary>The footprint rule of <paramref name="operation"/> with <paramref name="parameters"/> and a Q+wheel
     /// <paramref name="lift"/> (cells). <paramref name="look"/>: the side toward the camera, for a Face-me wedge.</summary>
@@ -260,18 +256,17 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
     /// or a box past the world's cell range.</summary>
     public CellBox? Box(CellPos aim) => Box(aim, out _);
 
-    /// <summary>The cells the tool would cover when clicked at <paramref name="aim"/>, and which side of <see cref="AlignTo"/> it lined
-    /// up with (null when free or when aligning is off).</summary>
-    public CellBox? Box(CellPos aim, out Selections.ShaperFace? alignedSide)
+    /// <summary>The same, and the side of <see cref="AlignTo"/> it lines up with; null where it stands free.</summary>
+    public CellBox? Box(CellPos aim, out Selections.ShaperFace? side)
     {
-        alignedSide = null;
+        side = null;
         try
         {
-            if (Kind == AimShapeKind.Held && Copy is { } copy && AlignTo is { } last &&
-                TryAlign(aim, copy, last, AlignLift, out var aligned, out alignedSide))
+            if (Copy is { } held && AlignTo is { } last && SideOf(last, aim, held) is { } found)
             {
-                _ = (checked(aligned.X + aligned.SizeX), checked(aligned.Y + aligned.SizeY), checked(aligned.Z + aligned.SizeZ));
-                return aligned;
+                var beside = Beside(last, found, aim, held);
+                side = found;
+                return beside;
             }
             var at = new CellPos(aim.X, checked(aim.Y + Lift), aim.Z);
             CellBox? box = Kind switch
@@ -281,7 +276,7 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
                 AimShapeKind.Column => new CellBox(checked(at.X - Radius), at.Y, checked(at.Z - Radius),
                     checked(2 * Radius + 1), Height, checked(2 * Radius + 1)),
                 AimShapeKind.ClearCube => ClearCubeOperation.CubeBox(at, Size, Size, Centered),
-                AimShapeKind.Held when Copy is { } heldCopy => HeldBox(at, heldCopy.SizeX, heldCopy.SizeY, heldCopy.SizeZ),
+                AimShapeKind.Held when Copy is { } copy => HeldBox(at, copy.SizeX, copy.SizeY, copy.SizeZ),
                 AimShapeKind.Held => AcrossX ? HeldBox(at, checked(2 * Radius + 1), Height, Depth) : HeldBox(at, Depth, Height, checked(2 * Radius + 1)),
                 AimShapeKind.Line => CellBox.FromCorners(Start ?? at, at),
                 _ => null,
@@ -290,67 +285,42 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
             if (box is { } b) _ = (checked(b.X + b.SizeX), checked(b.Y + b.SizeY), checked(b.Z + b.SizeZ));
             return box;
         }
-        catch (OverflowException) { alignedSide = null; return null; }
+        catch (OverflowException) { return null; }
     }
 
-    /// <summary>Lines a held copy up beside or on top of <paramref name="last"/> from the aimed cell alone: beside on one level
-    /// axis within its size plus two cells (any height), or on top when within both level axes at or above <paramref name="last"/>'s
-    /// bottom. False anywhere else (including diagonals).</summary>
-    private static bool TryAlign(CellPos aim, CellBox copy, CellBox last, int lift, out CellBox box, out Selections.ShaperFace? side)
+    /// <summary>The side of the last piece a click at <paramref name="aim"/> means: the one it is in front of, whatever the height, as far
+    /// as the copy reaches and <see cref="AlignSlack"/> cells more; its top for a click in or above it. Null anywhere else, so also off
+    /// its corners.</summary>
+    private static Selections.ShaperFace? SideOf(in CellBox last, CellPos aim, in CellBox copy)
     {
-        if (copy.SizeX <= 0 || copy.SizeY <= 0 || copy.SizeZ <= 0 || last.SizeX <= 0 || last.SizeY <= 0 || last.SizeZ <= 0)
-        {
-            box = default; side = null;
-            return false;
-        }
-        long ax = aim.X, ay = aim.Y, az = aim.Z;
-        long lx0 = last.X, ly0 = last.Y, lz0 = last.Z;
-        long lx1 = lx0 + last.SizeX, ly1 = ly0 + last.SizeY, lz1 = lz0 + last.SizeZ;
-        int sx = copy.SizeX, sy = copy.SizeY, sz = copy.SizeZ;
-        bool inX = ax >= lx0 && ax < lx1, inZ = az >= lz0 && az < lz1;
+        long x = Past(aim.X, last.X, last.SizeX), z = Past(aim.Z, last.Z, last.SizeZ);
+        if (x == 0 && z == 0) return aim.Y >= last.Y ? Selections.ShaperFace.Up : null;
+        if (z == 0 && Math.Abs(x) <= copy.SizeX + AlignSlack) return x < 0 ? Selections.ShaperFace.West : Selections.ShaperFace.East;
+        if (x == 0 && Math.Abs(z) <= copy.SizeZ + AlignSlack) return z < 0 ? Selections.ShaperFace.South : Selections.ShaperFace.North;
+        return null;
+    }
+    private const long AlignSlack = 2;
 
-        long x, y, z;
-        if (inZ && ax < lx0 && lx0 - ax <= sx + 2L)
-        {
-            side = Selections.ShaperFace.West;
-            x = lx0 - sx; y = ly0 + lift; z = SnapAlong(az, lz0, last.SizeZ, sz);
-        }
-        else if (inZ && ax >= lx1 && ax - lx1 < sx + 2L)
-        {
-            side = Selections.ShaperFace.East;
-            x = lx1; y = ly0 + lift; z = SnapAlong(az, lz0, last.SizeZ, sz);
-        }
-        else if (inX && az < lz0 && lz0 - az <= sz + 2L)
-        {
-            side = Selections.ShaperFace.South;
-            x = SnapAlong(ax, lx0, last.SizeX, sx); y = ly0 + lift; z = lz0 - sz;
-        }
-        else if (inX && az >= lz1 && az - lz1 < sz + 2L)
-        {
-            side = Selections.ShaperFace.North;
-            x = SnapAlong(ax, lx0, last.SizeX, sx); y = ly0 + lift; z = lz1;
-        }
-        else if (inX && inZ && ay >= ly0)
-        {
-            side = Selections.ShaperFace.Up;
-            x = SnapAlong(ax, lx0, last.SizeX, sx); y = ly1 + lift; z = SnapAlong(az, lz0, last.SizeZ, sz);
-        }
-        else
-        {
-            box = default; side = null;
-            return false;
-        }
-        box = checked(new CellBox((int)x, (int)y, (int)z, sx, sy, sz));
-        return true;
+    // How many cells "at" is before (below 0) or past the cells from "low" on; 0 inside.
+    private static long Past(long at, long low, int size) => at < low ? at - low : Math.Max(0, at - (low + size) + 1);
+
+    private CellBox Beside(in CellBox last, Selections.ShaperFace side, CellPos aim, in CellBox copy)
+    {
+        var step = side.Step();
+        long x = On(step.X, last.X, last.SizeX, copy.SizeX, aim.X), z = On(step.Z, last.Z, last.SizeZ, copy.SizeZ, aim.Z);
+        long y = (long)last.Y + (step.Y > 0 ? last.SizeY : 0) + AlignLift;
+        _ = (checked((int)(x + copy.SizeX)), checked((int)(y + copy.SizeY)), checked((int)(z + copy.SizeZ)));
+        return checked(new CellBox((int)x, (int)y, (int)z, copy.SizeX, copy.SizeY, copy.SizeZ));
     }
 
-    // Along a shared side: snap to the nearer end (low on low, high on high) if at most half of s from the centred placement, else free.
-    private static long SnapAlong(long aim, long l0, long lSize, int s)
+    // Where the copy starts on one axis: right against the last piece on the axis its side looks along; on the other one its middle at
+    // the aim, or edge on edge with the last piece when that is no more than half the copy away.
+    private static long On(int step, long low, int size, int copy, int aim)
     {
-        long free = aim - (s - 1) / 2;
-        long lo = l0, hi = l0 + lSize - s;
-        long dLo = Math.Abs(free - lo), dHi = Math.Abs(free - hi);
-        return Math.Min(dLo, dHi) <= s / 2 ? (dLo <= dHi ? lo : hi) : free;
+        if (step != 0) return step < 0 ? low - copy : low + size;
+        long free = (long)aim - (copy - 1) / 2, high = low + size - copy;
+        long toLow = Math.Abs(free - low), toHigh = Math.Abs(free - high);
+        return Math.Min(toLow, toHigh) > copy / 2 ? free : toLow <= toHigh ? low : high;
     }
 
     /// <summary>It stands across X: its front looks north or south.</summary>

@@ -359,13 +359,12 @@ the answer says how much; `//set water` fills it up again. Replace changes only 
 
 Your copy follows your crosshair. A click shows it in place. A click on that preview, or <kbd>Enter</kbd>, makes it; a
 click somewhere else moves it there, and a right click picks it up again. Shapes, Blueprints, props and Clear cube work
-the same way. A copy or Blueprint keeps its box and corners visible while you hold it and while its preview is set down,
-with bigger corner marks on large builds.
+the same way. A copy or Blueprint shows its whole box: gold in your hand, light blue once it is set down.
 
-**Lining pieces up.** Turn on **Line up with the last piece** in **Copy & paste** or beside a Blueprint to see the box
-of the piece you placed last. Point beside it to set the next piece right next to it with no gap, or point at it to set
-the next piece on top; aim further away to place freely again. Undo steps back to the piece before it, and redo brings it
-back.
+**Lining pieces up.** Turn on **Line up with the last piece**, and the piece you placed last keeps a pale box. Point
+beside it and the next one goes right next to it, at the same height and without a gap. Point at it and the next one goes
+on top. Point farther away to place freely. After an undo, the piece before it counts. Blueprints that should fit together
+need **Include terrain** on when you save them: without it, a Blueprint is cut down to its building.
 
 **It replaces** on the card says what a paste may overwrite: **What it touches**, **Its whole box** or **Nothing**.
 Every object keeps its spot, turn and size. An object belongs to the area when the point it stands on is inside; if a
@@ -383,8 +382,8 @@ copy**, and switch **Include terrain** or **Include objects** off if you don't w
 Blueprint of that name, it asks before it replaces it. `//bp save <name>` saves a copy on the server. It doesn't ask: it
 replaces your copy of the same name there and says "replaced".
 
-**Place:** **Place it** puts one in your hand, like your copy. **Fit it to the ground** and **Line up with the last
-piece** sit right below it. Admins look after the server's library, and every builder can place what is in it.
+**Place:** **Place it** puts one in your hand, like your copy. Admins look after the server's library, and every builder
+can place what is in it.
 
 **Delete:** under **On this PC**, **Delete** removes the Blueprint's file from your PC. It asks first; there is no undo.
 
@@ -509,7 +508,7 @@ free.
 | `sidePanel` / `sidePanelLeft` | Show the side panel / put it at the left edge | `true` / `false` |
 | `showBrushHologram` | Show what the Shaper Brush in your hand would change | `true` |
 | `showBlockGrid` | Show a grid of blocks in the marked area, with its middle in gold | `false` |
-| `lineUpPieces` | Put the next copy or blueprint right beside or on top of the one placed last | `false` |
+| `lineUpPieces` | Put the next copy or Blueprint right beside the last one, or on top of it | `false` |
 | `fallbackFaceBudget` | Preview detail where see-through faces aren't available | 2,000 |
 
 The server's library is in `kiln/data/kiln-shaper/schematics/`. Each player's own Blueprints are in

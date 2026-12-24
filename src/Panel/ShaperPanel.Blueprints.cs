@@ -1334,7 +1334,9 @@ public sealed partial class ShaperPanel
             BlueprintBrowser.LocalStatusText(card),
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
         string line2 = string.Join(" · ", new[] { card.Size, card.TerrainText, BlueprintBrowser.PropsDisplay(card) }.Concat(card.Tags.Take(ShareGalleryClient.AllowedTags.Length).Select(BlueprintBrowser.TagText)).Where(x => x.Length > 0));
-        bool ground = BlueprintActionUnavailable(BlueprintAction.Place, card, actions) is null || placeStep != PlaceStep.None;
+        bool hasConflict = blueprintConflict is { } conflict && conflict.Card.Key == card.Key;
+        bool asks = !hasConflict && blueprintConfirm is { } open && open.Key == card.Key; // the question has the room of the switches, the lines and the picture
+        bool ground = !hasConflict && !asks && (BlueprintActionUnavailable(BlueprintAction.Place, card, actions) is null || placeStep != PlaceStep.None);
         var words = new BlueprintDetailText(area, k.Scale, Client.ShaperTextScale.Of(k), list.Count,
             card.Name, line1, line2, blueprintTexts.Fit, ground);
         var layout = words.Layout;
@@ -1370,8 +1372,6 @@ public sealed partial class ShaperPanel
             if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.copy.line_up"), "blueprint.line_up"), ref lineUp)) SetLineUpPieces(lineUp);
             if (ui.LastItem.Hovered) Hint(ShaperLocale.Get("panel.copy.line_up_hint"));
         }
-        bool hasConflict = blueprintConflict is { } conflict && conflict.Card.Key == card.Key;
-        bool asks = !hasConflict && blueprintConfirm is { } open && open.Key == card.Key; // the question has the room of these lines and the picture
         if (!asks && words.From is { } from) BlueprintTexts.Draw(k, from, layout.Metadata.X, layout.Metadata.Y, GameTextStyle.UiSecondary, UiToken.Sub, layout.MetadataStep);
         if (!asks && words.Holds is { } holds) BlueprintTexts.Draw(k, holds, layout.Metadata.X, words.HoldsTop, GameTextStyle.UiSecondary, step: layout.MetadataStep);
         if (hasConflict)
@@ -1441,7 +1441,7 @@ public sealed partial class ShaperPanel
 
     private void DrawBlueprintPicture(UiDraw ui, UiKit k, BlueprintCard card, ShaperRect area, bool placeholderNote)
     {
-        if (area.Width < 1 || area.Height < 1) return;
+        if (Math.Min(area.Width, area.Height) < k.U(12)) return; // it would only be a speck
         if (BlueprintPicture(card) is { } image)
         {
             var b = BlueprintCardLayout.FitPicture(area, image.Width, image.Height, k.Scale);

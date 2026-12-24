@@ -145,21 +145,20 @@ internal static class TargetLook
     /// <summary>The snapped corner brackets: share of the shortest edge, at most this many metres; thickness.</summary>
     public const double BracketShare = .3, BracketMaxMetres = 1.5;
     public const float BracketLine = 2.4f;
-    /// <summary>Corner brackets of a copy or blueprint: share of each edge and cap in metres (small copies keep
-    /// <see cref="BracketMaxMetres"/>); thickness and corner dot (pixels) once the longest edge reaches <see cref="CopyBigMetres"/>.</summary>
-    public const double CopyBracketShare = .18, CopyBracketMaxMetres = 12, CopyBigMetres = 12;
+    /// <summary>The brackets of a copy or blueprint from this size on (metres, its longest edge): share of each edge, at most this many
+    /// metres; thickness and corner dot (pixels).</summary>
+    public const double CopyBigMetres = 12, CopyBracketShare = .18, CopyBracketMaxMetres = 12;
     public const float CopyBracketLine = 3.2f, CopyCornerDot = 4.5f;
-    /// <summary>The box around a set-down copy or blueprint preview: stands out from green, yellow and red faces. Edge alpha share and
-    /// line thickness.</summary>
-    public static readonly Color PreviewBox = new(115, 242, 255, 245);
-    public const float PreviewBoxEdgeShare = .58f, PreviewBoxLine = 1.8f;
-    /// <summary>The piece placed last when "Line up with the last piece" is on: quiet cool colour, edge and corner alpha shares,
-    /// thicknesses and corner dot (pixels) on big boxes.</summary>
-    public static readonly Color LastPiece = new(148, 206, 255, 210);
-    public const float LastPieceEdgeShare = .42f, LastPieceCornerShare = .8f, LastPieceLine = 1.3f, LastPieceCornerLine = 2.2f, LastPieceCornerDot = 3.2f;
-    /// <summary>The shared side of the last piece while the next piece lines up with it: soft fill and bright border.</summary>
-    public static readonly Color LineUpFaceFill = new(255, 224, 130, 44), LineUpFace = new(255, 232, 156, 235);
-    public const float LineUpFaceLine = 2.6f;
+    /// <summary>The box of a copy or blueprint that was set down, apart from the green, yellow and red of its preview: its edges as a share
+    /// of its brackets' alpha, and their thickness.</summary>
+    public static readonly Color SetDown = new(115, 242, 255, 245);
+    public const float SetDownEdges = .58f, SetDownLine = 1.8f;
+    /// <summary>The piece the next copy lines up with, quieter: the same, and its brackets' thickness as a share of a copy's own.</summary>
+    public static readonly Color LastPiece = new(226, 232, 240, 170);
+    public const float LastPieceEdges = .5f, LastPieceLine = 1.3f, LastPieceBrackets = .7f;
+    /// <summary>The side of it the next copy stands against.</summary>
+    public static readonly Color SharedSide = new(255, 232, 156, 235);
+    public const float SharedSideLine = 2.6f;
     /// <summary>The ghost where something was set down and its preview is being built, and the brackets round a ghost that isn't a box:
     /// shares of alpha.</summary>
     public const float BuildingAlpha = .6f, FigureBracket = .45f;

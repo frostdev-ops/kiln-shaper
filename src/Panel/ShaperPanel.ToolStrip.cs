@@ -340,7 +340,8 @@ public sealed partial class ShaperPanel
                 var own = armedTool as PanelTool;
                 bool ofHand = own?.OwnPreviewShown == true;
                 string id = IdOf(draft);
-                return new(phase, phase == HandPhase.Running ? (int)(Job.Fraction * 100) : 0, id, PreviewBox(ofHand ? own : null), ofHand) { SetDownAt = ofHand ? own!.SetDownAt : null };
+                return new(phase, phase == HandPhase.Running ? (int)(Job.Fraction * 100) : 0, id, PreviewBox(ofHand ? own : null), ofHand)
+                    { SetDownAt = ofHand ? own!.SetDownAt : null, LinesUp = ofHand ? own!.LinesUp : null };
             }
         }
     }

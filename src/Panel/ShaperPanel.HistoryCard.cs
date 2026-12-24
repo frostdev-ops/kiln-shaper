@@ -134,6 +134,7 @@ public sealed partial class ShaperPanel
             }
             previewAfterStep = HasPreview || debounce.Pending;
             Drop(); debounce.Cancel();
+            placing = null;
             applyId = SendDraft(step, RequestFlags.None);
             if (applyId == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId);

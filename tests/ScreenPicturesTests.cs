@@ -99,12 +99,22 @@ public sealed class ScreenPicturesTests
             ("13g-copy-small-held", false, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Run(300); s.ClearArea(); s.Calm(); s.Pick("copy", "copy.paste"); s.LookAt(new(1.3f, 21.3f, 13)); }),
             ("13h-copy-lineup-beside", false, s => { s.ModeOn(); s.PlaceFirstHouse(); s.LookFrom(new(-4.5f, 29, 1.5f), new(4.5f, 20.3f, 13.5f), new(5.25, 20.25, 13.25)); }),
             ("13i-copy-lineup-top", false, s => { s.ModeOn(); s.PlaceFirstHouse(); s.LookFrom(new(-6, 30, 2.5f), new(1.5f, 21.6f, 13.5f), new(1.5, 21.5, 13.5)); }),
+            // As a player sees them: 1.7 m over the ground, beside and inside pieces of 50 m.
+            ("13j-lineup-50m-outside", false, s => { s.ModeOn(); s.PlaceFirst50m(); s.LookFrom(new(20, 21.7f, -22), new(34, 27, 10), new(38.25, 20.25, 14.25)); }),
+            ("13k-lineup-50m-inside", false, s => { s.ModeOn(); s.PlaceFirst50m(); s.LookFrom(new(12, 21.7f, 18), new(30, 21.5f, 24), new(31.25, 20.25, 24.25)); }),
+            ("13l-lineup-50m-at-side", false, s => { s.ModeOn(); s.PlaceFirst50m(); s.LookFrom(new(24, 21.7f, 12), new(27.5f, 21.2f, 26), new(28.25, 20.25, 29.25)); }),
+            ("13m-lineup-50m-top-inside", false, s => { s.ModeOn(); s.PlaceFirst50m(); s.LookFrom(new(-10, 21.7f, 8), new(-4, 21.2f, 22), new(-2.75, 20.25, 26.25)); }),
+            ("13n-lineup-50m-top-outside", false, s => { s.ModeOn(); s.PlaceFirst50m(); s.LookFrom(new(-20, 21.7f, -45), new(0, 48, 20), new(.25, 27.25, 20.75)); }),
+            ("13o-lineup-50m-set-down", false, s => { s.ModeOn(); s.PlaceFirst50m(); s.LookFrom(new(20, 21.7f, -22), new(34, 27, 10), new(38.25, 20.25, 14.25)); s.Click(ShaperInput.Left); s.Run(1200); }),
+            ("13p-lineup-50m-set-down-inside", false, s => { s.ModeOn(); s.PlaceFirst50m(); s.LookFrom(new(12, 21.7f, 18), new(30, 21.5f, 24), new(31.25, 20.25, 24.25)); s.Click(ShaperInput.Left); s.Run(1200); }),
+            ("13q-lineup-50m-second-placed", false, s => { s.ModeOn(); s.PlaceFirst50m(); s.PlaceWithTwoClicks(new(20, 21.7f, -22), new(34, 27, 10), new(38.25, 20.25, 14.25)); s.LookFrom(new(-58, 72, -58), new(20, 34, 25), new(60.25, 20.25, -30.25)); }),
             ("14-blueprints-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("15-blueprints-six", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("15b-blueprint-stopped", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); }),
             ("15c-blueprint-stopped-korean", true, s => { s.Korean(); s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); }),
             ("15d-blueprint-delete", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.AskToDelete(); }),
             ("15e-blueprint-delete-korean", true, s => { s.Korean(); s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.AskToDelete(); }),
+            ("15f-blueprint-stopped-delete", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); s.AskToDelete(); }),
             ("16-props", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); }),
             ("16b-props-position", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
             ("16c-props-move", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
@@ -403,7 +413,41 @@ internal sealed unsafe class ScreenStage : IDisposable
         Run(700);
         Build();
         Run(500);
-        if (On(() => Panel.LastPlacedPiece) is null) Broken.Add("last piece was not recorded");
+        HasLastPiece();
+    }
+
+    /// <summary>Copies 50 m and places it with two clicks at X -49..50, Y 40..139, Z 0..99 (25 m to each side of the middle, from the
+    /// ground at 20 m up); the next one lines up with it.</summary>
+    public void PlaceFirst50m()
+    {
+        Copy50m();
+        Do(p => p.SetLineUpPieces(true));
+        Pick("copy", "copy.paste");
+        LookFrom(new(-58, 72, -58), new(0, 34, 25), new(.25, 20.25, .25));
+        Click(ShaperInput.Left);
+        Run(1200);
+        Click(ShaperInput.Left);
+        Run(1200);
+        HasLastPiece();
+    }
+
+    /// <summary>Clicks where the crosshair is and a little beside it, as a hand does, and says when that didn't place it.</summary>
+    public void PlaceWithTwoClicks(Vector3 eye, Vector3 to, WorldPosition hit)
+    {
+        LookFrom(eye, to, hit);
+        Click(ShaperInput.Left);
+        Run(1200);
+        var before = On(() => client!.AimTool.Shape?.AlignTo);
+        LookFrom(eye, to, new(hit.X + 1.5, hit.Y, hit.Z + 1));
+        Click(ShaperInput.Left);
+        Run(1200);
+        if (On(() => client!.AimTool.Shape?.AlignTo) == before) Broken.Add("the second click didn't place the piece");
+        Calm();
+    }
+
+    private void HasLastPiece()
+    {
+        if (On(() => client!.AimTool.Shape?.AlignTo) is null) Broken.Add("the first piece was not placed");
         Calm();
     }
 

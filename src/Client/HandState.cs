@@ -145,13 +145,18 @@ public readonly record struct HandPreview(HandPhase Phase, int Percent = 0, stri
     /// <summary>The cell the crosshair was on when the player set it down. Q + wheel can lift the preview away from it.</summary>
     public CellPos? SetDownAt { get; init; }
 
+    /// <summary>For a copy that lines up with the last piece: what a click sets down now. A big one can stand far above or below the cell
+    /// that was aimed at, and every cell beside the last piece means the same place.</summary>
+    internal KilnShaper.Preview.AimShape? LinesUp { get; init; }
+
     /// <summary>Whether a click aimed there means this preview: the view ray meets its box before it meets the world, the aimed cell is
-    /// in it or beside it, or it is the cell it was set down at. The hint row and the tools both ask here, so a click does what the hint
-    /// says.</summary>
+    /// in it or beside it, it is the cell it was set down at, or a click there would line it up where it stands. The hint row and the
+    /// tools both ask here, so a click does what the hint says.</summary>
     /// <param name="inAir">The crosshair met nothing, so the ray goes on past the aim point. Otherwise a preview behind the hill or the
     /// wall in the crosshair isn't meant.</param>
     public bool IsAimedAt(CellPos cell, AimRay? ray, in ShaperGrid grid, bool inAir = false) =>
-        SetDownAt == cell || Box is { } box && (Near(box, cell) || ray is { } r && Meets(box, r, grid, inAir ? double.PositiveInfinity : Along(r, cell, grid)));
+        SetDownAt == cell || Box is { } box && (Near(box, cell) || ray is { } r && Meets(box, r, grid, inAir ? double.PositiveInfinity : Along(r, cell, grid)) ||
+            LinesUp is { } next && next.Box(cell, out var side) == box && side is not null);
 
     /// <summary>Cells round the preview that still count as it.</summary>
     internal const int Slack = 1;

@@ -27,15 +27,10 @@ public sealed partial class ShaperPanel : IShaperPanel
     private readonly Dictionary<string, string> previewBindings = [];
     public PreviewMarker? Marker { get; private set; }
     private SelectionWire? frozenSelection;
-    private CellBox? previewBox;
-    private readonly PlacedPieces placedPieces = new();
-    private (uint ApplyId, PlacedPiece Piece)? pendingPlaced;
-    private int nextToolId;
-    /// <summary>The preview renderer (tests).</summary>
-    internal PreviewRenderer TestRenderer => renderer;
-    /// <summary>The newest copy or blueprint placed with the tool in hand that is still standing, or null (tests).</summary>
-    internal CellBox? LastPlacedPiece { get { lock (gate) return placedPieces.Current(History.Entries)?.Box; } }
-    private PlacedPiece? ActiveLastPiece() => session.LineUpPieces ? placedPieces.Current(History.Entries) : null;
+    private readonly PlacedPieces placed = new();
+    private PlacedPiece? placing; // the hand's copy or blueprint the running change places; null for every other change
+    /// <summary>What the next copy or blueprint lines up with. Panel lock held.</summary>
+    private PlacedPiece? LinesUpWith => session.LineUpPieces ? placed.Last : null;
     private double cellSize;
     private WorldPosition origin;
     private int catalogOffset;
@@ -130,7 +125,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             uint currentWorld = Kiln.Client.ClientWorldSession;
             if (currentWorld != worldSession)
             {
-                if (worldSession != 0) { placedPieces.Clear(); pendingPlaced = null; }
+                placed.Clear();
                 worldSession = currentWorld;
                 propBounds.Clear();
             }
@@ -167,8 +162,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         lock (gate)
         {
             if (disposed) return;
-            if (frame.PlayHudShown && Marker is { } marker && !(renderer.HasCorners && marker.Kind == PreviewMarkerKind.Box))
-                marker.Draw(KilnShaper.Preview.WorldCanvas.Of(frame), propBounds.Read(marker.Template));
+            if (frame.PlayHudShown) DrawPreviewMarks(KilnShaper.Preview.WorldCanvas.Of(frame));
             DrawSiteOverlay(frame);
             DrawSideArrow(frame);
             long now = Clock();
@@ -179,6 +173,14 @@ public sealed partial class ShaperPanel : IShaperPanel
                 DrawToolStrip(ring ? frame.Draw : frame.PlayHud, frame.Width, frame.Height);
             if (frame.PlayHudShown) Client.ShaperModeHud.DrawLeaving(frame.PlayHud, modeOn);
         }
+    }
+    /// <summary>What the preview has besides its faces: the box of the copy or blueprint that was set down, else what the server marked. A
+    /// copy's own box takes the place of the server's, which is only as big as what changes.</summary>
+    internal void DrawPreviewMarks(WorldCanvas world)
+    {
+        var box = (armedTool as PanelTool)?.SetDownBox;
+        if (box is { } down) AimDrawer.SetDownBox(world, session.Grid, down);
+        if (Marker is { } marker && (box is null || marker.Kind != PreviewMarkerKind.Box)) marker.Draw(world, propBounds.Read(marker.Template));
     }
     public void Toggle() { lock (gate) { if (disposed) return; if (State.Open) Close(); else OpenPanel(); } }
     private void OpenPanel() { if (!State.Open) { State.Toggle(); screenWasOpen = false; } }
@@ -199,25 +201,12 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             cellSize = size; origin = gridOrigin;
             RefreshSitePreviewGrid();
-            if (previewBox is { } b) ShowPreviewBox(b);
         }
-    }
-    private void ShowPreviewBox(CellBox box)
-    {
-        previewBox = box;
-        var g = cellSize > 0 ? new ShaperGrid(cellSize, origin) : session.Grid;
-        if (!double.IsFinite(g.CellSize) || g.CellSize <= 0) return;
-        var (min, max) = g.Corners(box);
-        renderer.ShowBox(min, max, TargetLook.Fade(TargetLook.PreviewBox, TargetLook.PreviewBoxEdgeShare), TargetLook.PreviewBox);
     }
     /// <summary>Turns "Line up with the last piece" on or off, and saves it. A preview already set down keeps its place.</summary>
     internal void SetLineUpPieces(bool on)
     {
-        lock (gate)
-        {
-            if (session.LineUpPieces == on) return;
-            session.LineUpPieces = on;
-        }
+        lock (gate) session.LineUpPieces = on;
         SaveOnTick((out string error) => SaveLineUpPieces(Config.Find("kiln-shaper-client"), on, out error), ShaperLocale.Get("panel.settings.not_saved"));
     }
     /// <summary>The setting's key in <c>kiln-shaper-client.json</c>.</summary>
@@ -228,7 +217,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         return config.TrySet(LineUpSettingKey, on, out error);
     }
     public bool Stage(PanelDraft draft) => StageAt(draft, null);
-    private bool StageAt(PanelDraft draft, SelectionWire? selectionOverride, bool auto = false, CellBox? box = null)
+    private bool StageAt(PanelDraft draft, SelectionWire? selectionOverride, bool auto = false)
     {
         lock (gate)
         {
@@ -240,7 +229,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 var selection = selectionOverride ?? session.Selection.Selection;
                 selection = selection is null ? null : selection with { Polygon = selection.Polygon.ToArray() };
                 int epoch = stageEpoch;
-                incoming.Enqueue(() => { if (epoch == stageEpoch) StageAt(snapshot, selection, auto, box); });
+                incoming.Enqueue(() => { if (epoch == stageEpoch) StageAt(snapshot, selection, auto); });
                 return true;
             }
             Drop();
@@ -250,9 +239,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             uint id = SendDraft(draft, RequestFlags.Preview, auto);
             if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
-            State.Stage(id, draft); renderer.Begin(id);
-            if (box is { } preview) ShowPreviewBox(preview);
-            stagedAt = Environment.TickCount64;
+            State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
             stagedPatience = PreviewPatienceMs(frozenSelection is not { } sent ? 0 : selectionOverride is null && session.Selection.Cells is > 0 and var counted ? counted : sent.Bounds.Count);
             Signals.Raise(UiSignal.PreviewBuilding, Clock());
             previewSucceeded = surfaceReceived = historyPreview = false;
@@ -296,13 +283,10 @@ public sealed partial class ShaperPanel : IShaperPanel
                 return true;
             }
             if (Job.Active) { SayStillMaking(); return false; }
-            if (EnterWaits() || ChangedUnseen() || EnterAfterRenewal()) return false;
-            PlacedPiece? applyingPiece = State.Draft?.Operation == "paste" && armedTool is PanelTool { OwnPreviewShown: true, PasteBox: { } box } tool
-                ? new PlacedPiece(box, 0, tool.ToolId, tool.Lift) : null;
-            if (State.Apply() is not { } draft) return false;
+            if (EnterWaits() || ChangedUnseen() || EnterAfterRenewal() || State.Apply() is not { } draft) return false;
+            placing = (armedTool as PanelTool)?.SetDownPiece;
             applyId = SendDraft(draft, RequestFlags.None);
-            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); previewBox = null; pendingPlaced = null; TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
-            pendingPlaced = applyingPiece is { } piece ? (applyId, piece) : null;
+            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId); madeAt = Clock(); EndOneTime(); Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
@@ -331,7 +315,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             stageEpoch++;
             // The server needn't finish what nobody waits for any more.
             if (State.Phase == PreviewPhase.Loading && answered != State.PreviewId && session.Connected) CancelOnServer(State.PreviewId);
-            State.Drop(); renderer.Clear(); previewBox = null; frozenSelection = null; Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear();
+            State.Drop(); renderer.Clear(); frozenSelection = null; Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear();
             previewSucceeded = surfaceReceived = historyPreview = false;
         }
     }
@@ -354,14 +338,14 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void TryReady()
     {
         if (!previewSucceeded || State.Draft is not { } draft) return;
-        if (Simple(draft) || previewInParts && !renderer.HasCorners)
+        if (Simple(draft) || previewInParts)
         {
             if (cellSize <= 0 || frozenSelection is not { } s) return;
             var b = s.Bounds;
             renderer.ShowBox(new(origin.X + b.X * cellSize, origin.Y + b.Y * cellSize, origin.Z + b.Z * cellSize),
                 new(origin.X + ((long)b.X + b.SizeX) * cellSize, origin.Y + ((long)b.Y + b.SizeY) * cellSize, origin.Z + ((long)b.Z + b.SizeZ) * cellSize), PatternColour);
         }
-        else if (!surfaceReceived && Marker is null && !historyPreview && SitePreview is null && !(previewInParts && renderer.HasCorners)) return;
+        else if (!surfaceReceived && Marker is null && !historyPreview && SitePreview is null) return;
         if (!State.Ready(State.PreviewId)) return;
         pictureAt = Clock();
         Signals.Raise(UiSignal.PreviewReady, Clock());
@@ -382,7 +366,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (r.Id == State.PreviewId) answered = r.Id;
         if (ReadRenewed(r)) return;
         NoteCopy(r);
-        if (r.Ok) NoteStep(r.Op, r.Data, r.JournalId, null);
+        if (r.Ok) { NoteStep(r.Op, r.Data, r.JournalId, null); placed.Follow(r.Op, r.JournalId); }
         if (ReadList(() => ReadPanelResult(r)) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Ok, r.Text) || ReadWaterResult(r) || ReadCardAnswer(r.Id, r.Ok, r.Text)) return;
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
         if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
@@ -402,18 +386,11 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (historyPreview) Message = r.Text;
             previewSucceeded = true; TryReady(); return;
         }
-        if (r.Ok && r.Id != State.PreviewId && r.Op is "undo" or "redo")
-        {
-            if (r.JournalId != 0 && r.Data.GetInt("steps", 1) == 1) placedPieces.MarkStep(r.JournalId, undone: r.Op == "undo");
-            if (r.Id != applyId && placedPieces.Count > 0) RefreshHistoryQuietly();
-        }
         if (r.Id != applyId || applyId == 0) return;
-        var placed = pendingPlaced;
-        pendingPlaced = null;
-        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); previewBox = null; Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0;
+        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0;
         PreviewAfterStep();
         if (!r.Ok) { TurnedDown(r.Text); return; }
-        if (placed is { } p && p.ApplyId == r.Id) placedPieces.Record(p.Piece with { JournalId = r.JournalId }, History.Entries);
+        if (placing is { } piece) placed.Add(piece with { JournalId = r.JournalId });
         Message = r.Text;
         Signals.Raise(UiSignal.Applied, Clock(), r.Text);
         lastMade = r.Op;
@@ -445,7 +422,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         var (preview, asked, area) = (State.PreviewId, State.Draft, frozenSelection);
         if (preview != 0 && r.Id == preview || applyId != 0 && r.Id == applyId) { r = WithItsPlace(r, asked); turnedDown = preview; }
         if (preview != 0 && r.Id == preview) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); NoteAnyway(r, preview, asked, area, why); TurnedDown(why); }
-        if (r.Id == applyId && applyId != 0) { pendingPlaced = null; Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); previewBox = null; Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); NoteAnyway(r, preview, asked, area, ShaperToasts.Words(r)); TurnedDown(ShaperToasts.Words(r)); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); NoteAnyway(r, preview, asked, area, ShaperToasts.Words(r)); TurnedDown(ShaperToasts.Words(r)); }
     });
     private void ReceiveSelection(ShaperSelectionState s) => incoming.Enqueue(() =>
     {
@@ -479,7 +456,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Close(); Disarm();
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
-        previewBox = null; placedPieces.Clear(); pendingPlaced = null;
+        placed.Clear();
         applyId = catalogId = historyId = keptId = worldSession = answered = 0; uncounted = null;
         cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = protectedForBrush = blueprintStopped = blueprintProtected = false; turnedDown = blueprintPreview = 0; ForgetChests(); stoppedStep = null; askedByTool = null;
         message = ShaperLocale.Get("panel.messages.start"); messageFor = null; messagesOld = messagesSaid; // nothing this server said is told on the next

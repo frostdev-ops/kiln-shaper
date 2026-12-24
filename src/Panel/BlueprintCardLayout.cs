@@ -92,10 +92,11 @@ internal sealed class BlueprintDetailLayout
     /// <summary>A line of the name and of the metadata, in pixels.</summary>
     public float NameStep => 26 * Grow * Unit;
     public float MetadataStep => 16 * Grow * Unit;
-    /// <summary>One switch row's height in units (Kiln's compact switch grows with Text size), plus a short gap before metadata.</summary>
-    private static float SwitchUnits(float grow) => Math.Max(26, 22 * grow);
-    private const float SwitchGapUnits = 4;
-    private static float SwitchesUnits(float grow) => 2 * SwitchUnits(grow) + SwitchGapUnits;
+    /// <summary>A button, and a row of them with the space under it, in units at Text size 100 %.</summary>
+    private const float ButtonUnits = 34, RowUnits = 40;
+    /// <summary>Kiln's compact switch in units, at every Text size. It has space round its words, so the first one starts right under the buttons.</summary>
+    private const float SwitchUnits = 31;
+    private static float SwitchesUnits(float grow) => 2 * SwitchUnits - (RowUnits - ButtonUnits) * grow;
     public BlueprintDetailLayout(ShaperRect area, float unit, int actions, float grow = 1, int nameLines = 1, int metadataLines = 2, bool fit = false)
     {
         Area = area;
@@ -111,11 +112,11 @@ internal sealed class BlueprintDetailLayout
         spare -= (NameLines - 1) * NameStep;
         MetadataLines = 2 + Math.Clamp((int)(spare / MetadataStep), 0, Math.Max(0, metadataLines - 2));
         Name = new(area.X, area.Y, area.Width, NameLines * NameStep);
-        actionTop = Name.Bottom + 4 * Unit; row = 40 * Grow * Unit;
-        float switchHeight = fit ? SwitchUnits(Grow) * Unit : 0;
-        Fit = new(area.X, actionTop + rows * row, area.Width, switchHeight);
+        actionTop = Name.Bottom + 4 * Unit; row = RowUnits * Grow * Unit;
+        float below = fit ? Action(actions - 1).Bottom : actionTop + rows * row, switchHeight = fit ? SwitchUnits * Unit : 0;
+        Fit = new(area.X, below, area.Width, switchHeight);
         LineUp = new(area.X, Fit.Bottom, area.Width, switchHeight);
-        Metadata = new(area.X, LineUp.Bottom + (fit ? SwitchGapUnits * Unit : 0), area.Width, MetadataLines * MetadataStep);
+        Metadata = new(area.X, LineUp.Bottom, area.Width, MetadataLines * MetadataStep);
         Picture = new(area.X, Metadata.Bottom + 4 * Unit, area.Width, Math.Max(0, area.Bottom - Metadata.Bottom - 4 * Unit));
     }
     private static int ColumnsIn(int actions, float width, float unit) => actions > 2 && width >= 320 * unit ? 2 : 1;
@@ -123,9 +124,9 @@ internal sealed class BlueprintDetailLayout
     public static float WordUnits(int actions, float width, float unit, float grow, bool fit = false)
     {
         int columns = ColumnsIn(actions, width, unit);
-        return (66 + (actions + columns - 1) / columns * 40) * grow + (fit ? SwitchesUnits(grow) : 0);
+        return (66 + (actions + columns - 1) / columns * RowUnits) * grow + (fit ? SwitchesUnits(grow) : 0);
     }
-    public ShaperRect Action(int index) => new(Area.X + index % columns * (actionWidth + gap), actionTop + index / columns * row, actionWidth, 34 * Grow * Unit);
+    public ShaperRect Action(int index) => new(Area.X + index % columns * (actionWidth + gap), actionTop + index / columns * row, actionWidth, ButtonUnits * Grow * Unit);
 }
 
 /// <summary>A blueprint tile's picture and words in its box: the picture gives a long name a second and a third line, a short

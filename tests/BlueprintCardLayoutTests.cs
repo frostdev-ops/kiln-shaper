@@ -41,6 +41,7 @@ public sealed class BlueprintCardLayoutTests
             Within(detail.Fit, area); Assert.True(detail.Fit.Height > 0); Assert.False(detail.Fit.Overlaps(detail.Metadata));
             Within(detail.LineUp, area); Assert.True(detail.LineUp.Height > 0);
             Assert.False(detail.Fit.Overlaps(detail.LineUp)); Assert.False(detail.LineUp.Overlaps(detail.Metadata));
+            Assert.Equal((31 * detail.Unit, 31 * detail.Unit), (detail.Fit.Height, detail.LineUp.Height)); // Kiln's compact switch, at every Text size
             Within(detail.Name, area); Within(detail.Metadata, area); Within(detail.Picture, area);
             for (int i = 0; i < actions; i++)
             {
@@ -106,6 +107,15 @@ public sealed class BlueprintCardLayoutTests
             var detail = new BlueprintDetailLayout(Card(w, left, scale, ts).Detail, scale, 4, ts, fit: true);
             Assert.Equal(scale, detail.Unit, 3);
         }
+    }
+
+    /// <summary>1280 x 720 at Text size 140 %, a blueprint that was stopped: the switch for protected objects is above the lists and the
+    /// footer has two lines. That leaves about 260 units, and both switches fit them.</summary>
+    [Fact]
+    public void The_smallest_card_with_the_largest_letters_does_not_scroll()
+    {
+        const float u = 2 / 3f;
+        Assert.Equal(260 * u, BlueprintCardLayout.HeightFor(260 * u, BodyWidth(1280, u), u, 1.4f));
     }
 
     [Fact]
