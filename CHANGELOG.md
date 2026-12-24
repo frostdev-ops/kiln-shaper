@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.12.0 — Big builds, set down exactly
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
 - New button for copies and Blueprints: "Put it on the marked corner". It's on the Paste page, and a small one sits beside "Place it" on a Blueprint. It sets the preview down with its lowest corner exactly on your mark (on a marked area: its lowest corner). Look at it from anywhere, turn or lift it, and press Enter. Good for putting a big build together piece by piece.
 - With a prop in your hand, Alt + wheel turns it 5° a notch, and Alt + Shift + wheel 1°. It works in Plan View too.

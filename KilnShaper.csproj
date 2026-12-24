@@ -8,7 +8,7 @@
   <PropertyGroup>
     <KilnModId>kiln-shaper</KilnModId>
     <KilnModName>Kiln Shaper</KilnModName>
-    <Version>1.11.2</Version>
+    <Version>1.12.0</Version>
     <PackageProjectUrl>https://www.nexusmods.com/enshrouded/mods/484</PackageProjectUrl>
     <KilnUpdatesRepository>frostdev-ops/kiln-shaper</KilnUpdatesRepository>
     <KilnUpdatesAsset>kiln-shaper-{version}.zip</KilnUpdatesAsset>
