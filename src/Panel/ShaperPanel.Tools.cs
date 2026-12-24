@@ -49,6 +49,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             SyncArmedSettings();
             // An external draft (//brush) owns its settings. An old card must not describe it or rebuild it as a shape.
             job = null;
+            blueprintProtected = false;
             ForgetOtherToolsMessage(null);
             debounce.Cancel();
             return Arm(draft, name, repeatsPerSecond, close: true);
@@ -376,7 +377,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             lock (panel.gate)
             {
                 if (OwnPreviewShown) PickUp();
-                else start = null;
+                else { start = null; spot = null; }
             }
             return true;
         }

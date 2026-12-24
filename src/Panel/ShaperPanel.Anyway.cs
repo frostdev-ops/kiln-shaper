@@ -120,7 +120,7 @@ public sealed partial class ShaperPanel : IAnywaySwitch
     {
         lock (gate)
         {
-            if (blueprintProtected == on || !BlueprintOffersProtected) return;
+            if (blueprintProtected == on || on && !BlueprintOffersProtected) return;
             blueprintProtected = on;
             BlueprintInHand?.IncludeProtected(on);
         }
@@ -137,7 +137,7 @@ public sealed partial class ShaperPanel : IAnywaySwitch
             AnywayWords.Between(r.Text, ShaperLocale.Get("errors.protected.in_the_way_admin", AnywayWords.Gap)) is not { } what) return r;
         // fitted to the ground it has no switch, on neither card (a zone made since its preview: the server says that in its general words)
         if (asked.Parameters?.GetValueOrDefault(SiteArgs.Site) == "1") return r with { Text = ShaperLocale.Get("site.errors.protected_admin", what) };
-        if (asked.Operation == "paste" && State.PreviewId == blueprintPreview)
+        if (asked.Operation == "paste" && blueprintPreview != 0 && State.PreviewId == blueprintPreview)
         {
             blueprintStopped = true;
             return r with { Text = ShaperLocale.Get("errors.protected.in_the_way_admin_blueprint", what) };

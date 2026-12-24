@@ -170,6 +170,7 @@ public sealed partial class ShaperPanel
             if (disposed || ShaperJobs.ById(id) is not { } j || !Allowed(j)) return false;
             Palette.Escape(); flyoutOpen = moreVariants = siteSupportSlot = false;
             if (job != j) { job = j; moreOpen = false; }
+            if (j.Id != "blueprints") blueprintProtected = false;
             OpenPanel();
             switch (j.Id)
             {
@@ -216,6 +217,7 @@ public sealed partial class ShaperPanel
         bool switched = job != j;
         if (switched || VariantOf(j) != v) moreOpen = false; // it stands where the picked tool's rows go
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
+        if (j.Id != "blueprints") blueprintProtected = false;
         TakeNumbers(v);
         EndWaterAndAir(v);
         // Turned on for another tool it is meant for one change; a brush would take it along for every stroke.
@@ -312,7 +314,7 @@ public sealed partial class ShaperPanel
     internal void SetTemporaryOnce(bool on) { lock (gate) temporaryOnce = on; }
 
     /// <summary>The fold's "include protected" switch (admins), as its toggle sets it (the host tests).</summary>
-    internal void SetIncludeProtected(bool on) { lock (gate) { includeProtected = on; protectedForBrush = VariantOf(job)?.Kind == JobKind.Brush; OptionsChanged(); } }
+    internal void SetIncludeProtected(bool on) { lock (gate) { includeProtected = on; protectedForBrush = on && VariantOf(job)?.Kind == JobKind.Brush; OptionsChanged(); } }
 
     /// <summary>Whether More options is open (the host tests).</summary>
     internal bool MoreOptionsOpen { get { lock (gate) return moreOpen; } }

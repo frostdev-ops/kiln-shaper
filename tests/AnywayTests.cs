@@ -441,6 +441,8 @@ public sealed class AnywayTests
     [InlineData("ground.area.raise", "ring")]
     [InlineData("fill.clearcube", "card")]
     [InlineData("fill.clearcube", "side panel")]
+    [InlineData("fill.clearcube", "number key")]
+    [InlineData("ground.area.raise", "side switch")]
     [InlineData("fill.clearcube", "sample")]
     public void A_brush_starts_without_the_switch_that_was_on_for_another_tool(string tool, string way)
     {
@@ -454,6 +456,8 @@ public sealed class AnywayTests
             "ring" => r.Panel.Choose("ground", "ground.dig"),
             "card" => r.Panel.OpenJob("ground"),
             "side panel" => r.Panel.SidePick(false, 0),
+            "number key" => r.Panel.JumpTo(3),
+            "side switch" => r.Panel.SideSwitch(false),
             _ => r.Panel.ApplyTerrainSample(new(15, "Clay", "Ground", new(99), default)).Applied,
         });
         var brush = Assert.IsType<BrushDabTool>(r.Panel.ArmedTool);
@@ -490,6 +494,60 @@ public sealed class AnywayTests
         var brush = Assert.IsType<BrushDabTool>(r.Panel.ArmedTool);
         Assert.Equal("paint", brush.Settings["kind"]);
         Assert.False(brush.IncludesProtected);
+        Assert.NotNull(r.Panel.BackFromSample());
+        var back = Assert.IsType<BrushDabTool>(r.Panel.ArmedTool);
+        Assert.Equal("smooth", back.Settings["kind"]);
+        Assert.False(back.IncludesProtected);
+    }
+
+    /// <summary>Leaving Blueprints for another tool, or turning Fit it to the ground on, must not leave the Blueprints switch armed unseen
+    /// (e.g. for a later blueprint placed from the side panel).</summary>
+    [Fact]
+    public void Leaving_blueprints_or_fitting_to_the_ground_turns_off_the_blueprints_switch()
+    {
+        using var r = new Rig(card: "blueprints");
+        HoldBlueprint(r); Click(r);
+        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick();
+        Assert.True(r.Panel.BlueprintIncludesProtected);
+
+        Assert.True(r.Panel.Choose("ground", "ground.dig"));
+        Assert.False(r.Panel.BlueprintIncludesProtected);
+        Assert.True(r.Panel.BlueprintOffersProtected); // still offered unticked on Blueprints until a change is made
+        HoldBlueprint(r); Click(r);
+        Assert.False(r.WithProtected);
+
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick();
+        Assert.True(r.Panel.BlueprintIncludesProtected);
+        Assert.True(r.Panel.OpenJob("history"));
+        Assert.False(r.Panel.BlueprintIncludesProtected);
+
+        Assert.True(r.Panel.OpenJob("blueprints"));
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick();
+        Assert.True(r.Panel.BlueprintIncludesProtected);
+        r.Panel.SetSiteFit(true);
+        Assert.False(r.Panel.BlueprintOffersProtected);
+        Assert.False(r.Panel.BlueprintIncludesProtected);
+        r.Panel.SetSiteFit(false);
+        Assert.True(r.Panel.BlueprintOffersProtected);
+        Assert.False(r.Panel.BlueprintIncludesProtected);
+        HoldBlueprint(r); Click(r);
+        Assert.False(r.WithProtected);
+    }
+
+    /// <summary>Right-clicking after a refused blueprint clears its spot, so ticking the switch later doesn't re-stage where it was abandoned.</summary>
+    [Fact]
+    public void Right_click_after_a_refused_blueprint_clears_its_spot()
+    {
+        using var r = new Rig(card: "blueprints");
+        HoldBlueprint(r); Click(r);
+        r.Refuse(r.Last.Id, "paste", RefusalCode.Protected, AltarNo, null);
+        Assert.True(r.Panel.ArmedTool!.Secondary(new(new(4, 4, 4), false, default, false)));
+        int sent = r.Session.Sent.Count;
+        r.Panel.SetBlueprintProtected(true); r.Panel.Tick();
+        Assert.Equal(sent, r.Session.Sent.Count);
+        Click(r, 9);
+        Assert.True(r.Preview && r.WithProtected);
     }
 
     [Fact]

@@ -35,6 +35,7 @@ public sealed partial class ShaperPanel
         {
             if (siteFit == enabled) return;
             siteFit = enabled;
+            if (enabled) { blueprintProtected = false; BlueprintInHand?.NotProtected(); }
             DropStaleSitePreview();
             OptionsChanged();
         }
