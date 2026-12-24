@@ -108,6 +108,23 @@ public sealed class PanelWaterTests
         Assert.Equal("9", p.DraftFor(sphere).Parameters!["material"]);
     }
 
+    [Theory]
+    [InlineData("fill", "fill.set", true)]
+    [InlineData("fill", "fill.replace", true)]
+    [InlineData("fill", "fill.walls", false)]
+    [InlineData("ground", "ground.replace", false)]
+    [InlineData("ground", "ground.paint", false)]
+    public void The_picker_offers_Water_only_where_the_open_tool_can_use_it(string job, string variant, bool offered)
+    {
+        var session = new PanelSessionTests.Session(); using var p = Panel(session, out _);
+        Assert.True(p.Choose(job, variant));
+        p.OpenMaterialPicker();
+        p.ShowPickerTab(99); // the last tab: Water, where there is one
+        Assert.Equal(offered, p.PickerPageNow().Water);
+        p.ShowPickerTab(1); p.SearchMaterials("water");
+        Assert.Equal(offered, p.PickerPageNow().Water);
+    }
+
     [Fact] public void Picking_water_puts_away_an_armed_shape()
     {
         var session = new PanelSessionTests.Session(); using var p = Panel(session, out _);

@@ -111,7 +111,7 @@ public sealed partial class ShaperPanel
         float allWide = WordsWidth(k, all, GameTextStyle.UiButton, words) + CardBody.ButtonPad, moreWide = WordsWidth(k, more, GameTextStyle.UiButton, words) + CardBody.ButtonPad;
         float clearWide = mixed ? WordsWidth(k, clear, GameTextStyle.UiButton, words) + CardBody.ButtonPad : 0;
         int others = 0;
-        if (!from && !mixed) foreach (byte m in recent) if ((m != material || isWater || isAir) && Materials.Of(m) is not null) others++;
+        if (!from && !mixed) foreach (byte m in recent) if ((m != material || isWater || isAir) && Materials.Of(m) is { Unlisted: false }) others++;
         float line = k.LineHeight(GameTextStyle.UiControl, size), captionHigh = caption is null ? 0 : k.LineHeight(GameTextStyle.UiCaption, small);
         float captionWide = caption is null ? 0 : WordsWidth(k, caption, GameTextStyle.UiCaption, small);
         float nameOnly = WordsWidth(k, name, GameTextStyle.UiControl, size), ending = mixed ? clearWide + CardBody.Gap : 0;
@@ -134,7 +134,7 @@ public sealed partial class ShaperPanel
         if (MaterialShown(from ? "slot.from" : "slot.into", mixed ? -3 : isAir ? -1 : isWater ? -2 : value)) feel.PickAt = Math.Max(1, now);
         bool open = flyoutOpen && !siteSupportSlot && fromSlot == from;
         var (clicked, item) = FeelDraw.Slot(k, slotId, x, top, x + side, top + side,
-            mixed ? null : isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), open, now: now, badge: false);
+            mixed ? null : isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : PictureOf(choice), open, now: now, badge: false);
         if (mixed) DrawMixPictures(ui, k, x, top, side);
         float at = y + (high - captionHigh - nameHigh) / 2, nx = x + k.U(row.Name);
         if (caption is not null) k.Text(nx, at, caption, GameTextStyle.UiCaption, small, next ? UiToken.Gold : null);
@@ -151,7 +151,7 @@ public sealed partial class ShaperPanel
             for (int i = 0; i < recent.Count && shown < row.Recents; i++)
             {
                 byte m = recent[i];
-                if (m == material && !isWater && !isAir || Materials.Of(m) is not { } other) continue;
+                if (m == material && !isWater && !isAir || Materials.Of(m) is not { Unlisted: false } other) continue;
                 shown++;
                 var (picked, tile) = FeelDraw.Slot(k, RecentId(m), rx, ry, rx + wide, ry + wide, Ui.ItemImage(other.Icon), false, now: now);
                 if (Pointed(k, tile)) { k.Tip(rx, ry - k.U(24), other.Name, x + c.AvailWidth); Hint(ShaperLocale.Get("panel.feel.hint.recent", other.Name)); }
@@ -177,7 +177,7 @@ public sealed partial class ShaperPanel
         foreach (byte m in mix.Keys)
         {
             if (i == 4) break;
-            if (Materials.Of(m) is { } c && Ui.ItemImage(c.Icon) is { } picture)
+            if (Materials.Of(m) is { } c && PictureOf(c) is { } picture)
                 PanelLayout.Picture(ui, k, picture, x + edge + i % 2 * half, y + edge + i / 2 * half, half);
             i++;
         }
@@ -185,12 +185,25 @@ public sealed partial class ShaperPanel
 
     // ---- the marked area ----
 
-    /// <summary>The marked area in cells and metres with Unmark at the end, or how to mark one.</summary>
-    private void DrawMarkedArea(UiDraw ui, UiKit k)
+    /// <summary>The marked area in cells and metres with Unmark at the end, or how to mark one. <paramref name="sayEmpty"/>: a
+    /// card where it matters that the area holds no ground and no block says so.</summary>
+    private void DrawMarkedArea(UiDraw ui, UiKit k, bool sayEmpty = false)
     {
         if (session.Selection.Selection is not { } s) { Sentence(ui, k, ShaperLocale.Get("panel.context.no_area")); return; }
         if (ValueLine(ui, k, AreaCells(s.Bounds), AreaMetres(s.Bounds), ChipLabel(ShaperLocale.Get("panel.context.clear"), "area.clear"))) Unmark();
+        if (sayEmpty && session.GroundOfArea() is { Inside: false } empty) Sentence(ui, k, EmptyArea(empty.Under));
     }
+
+    /// <summary>The tools that only change what is there: an empty area gives them nothing to do.</summary>
+    private static bool ChangesWhatIsThere(string op) => op is "replace" or "excavate" or "hollow" or "overlay" or "tapestry" or "smooth" or "lower";
+
+    // under: how many cells down the ground is (1: the area stands on it); null: none near, or not known.
+    private static string EmptyArea(int? under) => under switch
+    {
+        null => ShaperLocale.Get("panel.context.empty"),
+        1 => ShaperLocale.Get("panel.context.empty_stands"),
+        _ => ShaperLocale.Get("panel.context.empty_hangs"),
+    };
 
     private string AreaCells(Kiln.CellBox b) =>
         Numbered("area.cells", new(b.SizeX, b.SizeY, b.SizeZ), static n => ShaperLocale.Get("panel.context.cells", n.A, n.B, n.C));
@@ -380,7 +393,7 @@ public sealed partial class ShaperPanel
         if (v.Op == "path") DrawPath(ui, k);
         else
         {
-            DrawMarkedArea(ui, k);
+            DrawMarkedArea(ui, k, ChangesWhatIsThere(v.Op));
             DrawAreaHeight(ui, k, v);
         }
         switch (v.Op)

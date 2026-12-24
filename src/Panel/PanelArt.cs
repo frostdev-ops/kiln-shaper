@@ -21,6 +21,7 @@ public static class PanelArt
     /// <summary>A line icon (24-unit drawing) as a <paramref name="size"/>-pixel PNG in one colour, antialiased.</summary>
     public static byte[] Glyph(string id, byte r, byte g, byte b, int size = 48)
     {
+        if (id == SwatchGlyph) return Swatch(r, g, b, size);
         if (!glyphs.TryGetValue(id, out var lines)) lines = glyphs["more"];
         var rgba = new byte[size * size * 4];
         float unit = Box / size, half = Stroke / 2;
@@ -33,6 +34,26 @@ public static class PanelArt
                         best = MathF.Min(best, Distance(px, py, line[i], line[i + 1], line[i + 2], line[i + 3]));
                 float a = Math.Clamp((half - best) / unit + .5f, 0, 1);
                 if (a <= 0) continue;
+                int o = (y * size + x) * 4;
+                rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = (byte)(a * 255);
+            }
+        return Png(rgba, size, size);
+    }
+
+    /// <summary><see cref="Glyph"/>'s id for a filled square, not a line icon.</summary>
+    internal const string SwatchGlyph = "swatch";
+
+    // A square of one colour with rounded corners.
+    private static byte[] Swatch(byte r, byte g, byte b, int size)
+    {
+        var rgba = new byte[size * size * 4];
+        float corner = size / 8f;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = MathF.Max(0, MathF.Max(corner - x - .5f, x + .5f - size + corner));
+                float dy = MathF.Max(0, MathF.Max(corner - y - .5f, y + .5f - size + corner));
+                float a = Math.Clamp(corner - MathF.Sqrt(dx * dx + dy * dy) + .5f, 0, 1);
                 int o = (y * size + x) * 4;
                 rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = (byte)(a * 255);
             }

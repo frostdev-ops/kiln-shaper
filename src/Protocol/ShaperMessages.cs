@@ -151,8 +151,10 @@ public enum ServerCan : uint
     FollowsGround = 2,
     /// <summary>It keeps a setup for each numbered Shaper Brush (<see cref="Ops.BrushPreset.NumberKey"/>).</summary>
     NumberedBrushes = 4,
+    /// <summary>It says where the ground meets a marked area (<see cref="AreaGroundData.Op"/>).</summary>
+    AreaGround = 8,
     /// <summary>All this version makes.</summary>
-    All = AimedShapes | FollowsGround | NumberedBrushes,
+    All = AimedShapes | FollowsGround | NumberedBrushes | AreaGround,
 }
 
 /// <summary>Server to client: what this player may do. Sent after <see cref="ShaperHello"/> and whenever the

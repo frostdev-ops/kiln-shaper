@@ -229,6 +229,11 @@ Pick a shape under **Mark area** on the ring, or type `//sel box`, `sphere`, `el
 
 If you already have an area, it turns into the shape you pick (typed with `keep`, it stays as it is).
 
+**The area and the ground.** A click marks the cell in front of the surface you aim at, so an area marked on flat ground
+stands on top of it and holds none of it. A pink line on its sides shows where ground and buildings cross it, and the
+Area card says when there is nothing in it. To change the ground itself, hold <kbd>Q</kbd> and turn the wheel down to
+lower the area.
+
 **Block grid.** Turn on **Show block grid** on the Area card to see the marked area in squares, one for each block. The
 middle is gold, with a post on it: a block when the side has an odd number of cells, a line when it has an even number.
 The grid stays when you leave Shaper mode, as long as you are within 64 m of the area, so you can build by hand to it. It
@@ -347,6 +352,8 @@ them: with an older one on either side, only the first **Shaper Brush** works.
   With nothing in your hand, or a tool that needs no material, it goes to **Paint**, and <kbd>Esc</kbd> takes you back
   to what you had until you paint. The **Shaper Brush** does the same. A mix stays in use until you clear it or choose
   **Replace mix with** the new material.
+- **Shroud goo, lava, toxic goo and tar** have no item in the game. Middle click takes them as any material, and typed
+  commands call them `shroud_goo`, `lava`, `toxic_goo` and `tar`. The material picker doesn't offer them.
 
 ### Water
 

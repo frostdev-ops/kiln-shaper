@@ -145,6 +145,19 @@ public sealed class ScreenPicturesTests
             ("17e-area-grid-marking", false, s => { s.ModeOn(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.LookAt(ScreenStage.CornerA); s.Click(ShaperInput.Left); s.LookAt(new(4.5f, 20, 15.5f)); }),
             ("17f-area-grid-plan", false, s => { s.ModeOn(); s.MarkOddArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.PlanOverlay(); }),
             ("17g-area-grid-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("area"); }),
+            // the line where the ground meets the marked area, and the card's word on an area that holds nothing
+            ("40-ground-stands", true, s => { s.ModeOn(); s.MarkCells(new(-4, 40, 22), new(10, 47, 31)); s.Calm(); s.Open("area"); }),
+            ("40b-ground-cut", true, s => { s.Mound(); s.ModeOn(); s.MarkCells(new(-4, 38, 20), new(11, 47, 33)); s.Calm(); }),
+            ("40c-ground-cut-card", true, s => { s.Mound(); s.ModeOn(); s.MarkCells(new(-4, 38, 20), new(11, 47, 33)); s.Calm(); s.Open("area"); }),
+            ("40d-ground-hangs", false, s => { s.ModeOn(); s.MarkCells(new(-4, 43, 22), new(10, 50, 31)); s.Calm(); s.Open("area"); }),
+            ("40e-empty-replace", true, s => { s.ModeOn(); s.MarkCells(new(-4, 40, 22), new(10, 47, 31)); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.replace"); s.Do(p => p.SetFromMaterial(10)); }),
+            // the ground right under the area is what Replace was asked to change: the answer says so, and how to lower the area
+            ("40h-under-replace", true, s => { s.ModeOn(); s.MarkCells(new(-4, 40, 22), new(10, 47, 31)); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.replace"); s.Do(p => p.SetFromMaterial(3)); }),
+            ("40f-empty-clear", true, s => { s.ModeOn(); s.MarkCells(new(-4, 40, 22), new(10, 47, 31)); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.excavate"); }),
+            ("40g-empty-smooth", true, s => { s.ModeOn(); s.MarkCells(new(-4, 40, 22), new(10, 47, 31)); s.Calm(); s.Open("ground"); s.Tile("ground", "ground.area.smooth"); }),
+            ("40i-goo-replace", true, s => { s.ModeOn(); s.MarkCells(new(-4, 40, 22), new(10, 47, 31)); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.replace"); s.Do(p => p.ApplyTerrainSample(new(16, Tools.GroundNames.Get(16), "Ground", default, default))); }),
+            ("40j-goo-hand", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.paint"); s.Do(p => p.ApplyTerrainSample(new(34, Tools.GroundNames.Get(34), "Ground", default, default))); }),
+            ("40k-goo-side-swap", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.ApplyTerrainSample(new(49, Tools.GroundNames.Get(49), "Ground", default, default)); p.SetMaterial(7); }); }),
             .. BigGrids(),
             ("18-area-curve", true, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); }),
             ("19-history", true, s => { s.Edits(); s.ModeOn(); s.Calm(); s.Open("history"); }),
@@ -502,6 +515,29 @@ internal sealed unsafe class ScreenStage : IDisposable
         });
         Run(300);
         LookAt(new(1.25f, 20.5f, 13.25f));
+    }
+
+    /// <summary>The area between two cells, marked by command.</summary>
+    public void MarkCells(CellPos a, CellPos b)
+    {
+        On(() =>
+        {
+            client!.Send("pos1", new ShaperArgs().Set("pos", a));
+            client.Send("pos2", new ShaperArgs().Set("pos", b));
+        });
+        Run(300);
+    }
+
+    /// <summary>A mound of stepped ground in front of the player, and a wall beside it.</summary>
+    public void Mound()
+    {
+        for (int x = -10; x <= 16; x++)
+        for (int z = 18; z <= 36; z++)
+        for (int y = 40; y < 40 + Math.Max(0, 6 - Math.Max(Math.Abs(x - 8), Math.Abs(z - 28)) / 2); y++)
+            server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(3 | 0xFF00));
+        for (int z = 20; z <= 26; z++)
+        for (int y = 40; y < 44; y++)
+            server.World.Cells[new CellPos(-4, y, z)] = new Voxel((ushort)(130 | 0xFF00));
     }
 
     /// <summary>A square area this many cells across and high on the ground, its near side 10 m north of the world's middle.</summary>

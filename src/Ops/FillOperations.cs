@@ -207,8 +207,22 @@ public sealed class ReplaceOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
-        var targets = ReferenceEquals(mask, CellMask.All) ? from : from.And(mask);
+        var targets = Targets(from, mask);
         return new KernelCall((v, s) => EditOperations.Replace(v, s, targets, pattern)) { Slices = true, Streams = true };
+    }
+
+    private static CellMask Targets(CellMask from, CellMask mask) => ReferenceEquals(mask, CellMask.All) ? from : from.And(mask);
+
+    // Nothing to replace in the area: what was asked for often lies just under it (an area marked on flat ground stands on it).
+    /// <inheritdoc/>
+    protected override async Task<OperationOutcome> Nothing(OperationContext ctx, string note)
+    {
+        var nothing = await base.Nothing(ctx, note);
+        bool named = ctx.Args.Has(Ids.From);
+        var from = KernelArgs.Materials(named ? ctx.Args.Get(Ids.From) : ctx.Args.Positional(0), out _, ctx.Language);
+        var mask = KernelArgs.Mask(ctx, out _);
+        return from is null || mask is null || EffectiveSelection(ctx) is not { } selection ? nothing
+            : await UnderArea.Explain(ctx, nothing, CoreOf(selection), Targets(from, mask));
     }
 }
 

@@ -198,7 +198,7 @@ public sealed partial class ShaperPanel
         if (sample.Material == 0)
             return TerrainSampleOutcome.Rejected(TerrainSampleText.InvalidMaterial(0));
 
-        var existing = Materials.Choices.FirstOrDefault(c => c.Material == sample.Material);
+        var existing = Materials.Of(sample.Material);
         string displayName = ResolveSampleName(sample, existing);
         ItemId icon = existing is { Icon.IsNone: false } ? existing.Icon : sample.Icon;
         Color swatch = TerrainSampleHud.SwatchFor(sample.Material, existing?.Swatch);

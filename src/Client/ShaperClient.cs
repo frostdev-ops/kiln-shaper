@@ -197,8 +197,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         handReader = new HandReader(this);
         staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed), Cancel);
         tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
+        areaGround = new(() => Clock(), () => Send(AreaGroundData.Op), Cancel);
         tickParts = [("hello", TickHello), ("panel", TickPanel), ("turns", SettleTurns), ("wand and brush", TickHands),
-            ("pointer", TickPointer), ("held click", TickHeldClick), ("mode", TickMode), ("aim", PublishAim), ("ring", groundRings.Tick)];
+            ("pointer", TickPointer), ("held click", TickHeldClick), ("mode", TickMode), ("aim", PublishAim), ("ring", groundRings.Tick),
+            ("ground line", TickAreaGround)];
         Action tickWand = () => wand?.Tick(), tickBrush = () => brush?.Tick();
         wandStep = () => tickGuard.Run("wand", tickWand);
         brushStep = () => tickGuard.Run("brush", tickBrush);
@@ -784,6 +786,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         selection = Empty;
         tallerFrom = null;
         markedRow = null;
+        areaGround.Reset();
         copy = null;
         temporarySet = false;
         previews.Clear();
@@ -867,6 +870,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnResult(ShaperResult r)
     {
+        if (areaGround.Answer(r)) return;
+        // An edit (a preview counts what it would change): the ground may be another now.
+        if (r.CellsChanged > 0 && !previewRequests.Contains(r.Id)) areaGround.Changed();
         // First: what follows may build the paste's preview again, at the copy's new size.
         if (r.Data.Has(ShaperProtocol.CopySizeKey))
             copy = r.Data.GetCell(ShaperProtocol.CopySizeKey) is { X: > 0, Y: > 0, Z: > 0 } cells ? new(new(0, 0, 0, cells.X, cells.Y, cells.Z)) : null;
@@ -898,7 +904,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnRefusal(ShaperRefusal r)
     {
-        r = AnywayWords.Local(AnswerNames.Local(r, ItemName));
+        if (areaGround.Refused(r)) return;
+        r = Ops.UnderArea.Local(AnywayWords.Local(AnswerNames.Local(r, ItemName)));
         if (terrainSample.HandleRefusal(r))
         {
             Refusal?.Invoke(r);
@@ -1507,6 +1514,20 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         else Toast(ShaperLocale.Get("toasts.no_server"));
     }
 
+    // ---- the ground line ----
+
+    private readonly AreaGroundWatch areaGround;
+
+    internal void TickAreaGround() =>
+        areaGround.Tick(selection.Selection, Connected && grant.CanUse && (ServerCan & ServerCan.AreaGround) != 0);
+
+    /// <inheritdoc/>
+    public AreaGroundData? GroundOfArea()
+    {
+        areaGround.Showing();
+        return areaGround.Current is { } known && known.About(selection.Selection) ? known.Data : null;
+    }
+
     // ---- drawing (render thread) ----
 
     /// <summary>Each frame: works out the aim point, draws the selection (with its corner pulses and new-area sweep) and what
@@ -1576,6 +1597,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 if (side == ShaperFace.Up) top = tip;
             }
             if (bright) e.World.Label(top, aimDrawer.AreaLabel(w.Bounds), LabelColor);
+            // where the ground crosses its sides: over the box's edges, so it reads where it lies on one of them
+            areaGround.Showing();
+            if (areaGround.Current is { } known && known.About(w)) KilnShaper.Preview.GroundLine.Draw(e.World, g, w.Bounds, known.Line);
         }
         if (curveFeature?.Tool.Pending is { Count: > 1 } sweep) DrawSweep(e, g, sweep, now);
         var moments = aimDrawer.Moments;

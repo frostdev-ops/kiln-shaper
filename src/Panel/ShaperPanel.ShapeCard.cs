@@ -178,7 +178,7 @@ public sealed partial class ShaperPanel
     private void DrawGroundArea(UiDraw ui, UiKit k, JobVariant v)
     {
         Section(ui, k, ShaperLocale.Get("panel.row.area"));
-        DrawMarkedArea(ui, k);
+        DrawMarkedArea(ui, k, ChangesWhatIsThere(v.Op));
         DrawAreaHeight(ui, k, v);
         switch (v.Op)
         {

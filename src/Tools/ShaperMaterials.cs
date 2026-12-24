@@ -24,12 +24,14 @@ public sealed record MaterialEntry(int CellId, bool Building, string Name, strin
 /// </list>
 /// The same names are used for parsing, Tab completion and messages. Unnamed materials (<c>Cell26</c>) have no name and stay
 /// out of completions, but their numbers still parse. Earlier forms still parse: the short name without "Terrain"
-/// (<c>SandDesert</c>), the display name (<c>Desert Sand</c>) and the full name (<c>TerrainSandDesert</c>). <c>air</c> is
+/// (<c>SandDesert</c>), the display name (<c>Desert Sand</c>) and the full name (<c>TerrainSandDesert</c>). Four unnamed
+/// grounds have a word of their own (<see cref="GroundNames"/>: <c>lava</c>), never over another material's. <c>air</c> is
 /// always a name, and so is <c>water</c> (<c>//set water</c>, <c>//fill water</c>: Kiln.Water, s4-water). Immutable, any thread.</summary>
 public sealed class MaterialNameSet
 {
     private readonly Dictionary<string, byte> lookup = new(StringComparer.OrdinalIgnoreCase);
     private readonly string?[] names = new string?[256];
+    private readonly bool[] given = new bool[256];
 
     /// <summary>No names: numbers and <c>air</c> only.</summary>
     public static MaterialNameSet Empty { get; } = From([]);
@@ -84,6 +86,9 @@ public sealed class MaterialNameSet
         }
         return row[b.Length];
     }
+
+    /// <summary>Whether the cell id's name is one Shaper gave it (<see cref="GroundNames"/>).</summary>
+    public bool Given(byte id) => given[id];
 
     /// <summary>The name a message shows for a cell id: its name, <c>air</c> for 0, else its number.</summary>
     public string NameOf(byte id) => id == 0 ? "air" : names[id] ?? id.ToString(CultureInfo.InvariantCulture);
@@ -141,6 +146,15 @@ public sealed class MaterialNameSet
         foreach (var m in list.Where(m => !Unnamed(m) && !Reserved(Canonical(m.DisplayName))))
             set.lookup.TryAdd(Canonical(m.DisplayName), (byte)m.CellId);
         foreach (var word in new[] { "air", KernelArgs.WaterWord }) set.lookup.Remove(word);
+        // the grounds no item names: their own word, after every other material's forms
+        foreach (var m in list.Where(Unnamed))
+        {
+            if (GroundNames.Typed(m.CellId) is not { } word) continue;
+            while (set.lookup.ContainsKey(word) || !taken.Add(word)) word += "_" + m.CellId.ToString(CultureInfo.InvariantCulture);
+            set.names[m.CellId] = final[m.CellId] = word;
+            set.lookup[word] = (byte)m.CellId;
+            set.given[m.CellId] = true;
+        }
 
         // "water" stays reserved but is no material: //set and //fill offer it themselves, to players with the water node.
         var completions = final.Values.Append("air");

@@ -255,9 +255,10 @@ public sealed class OperationContext
     }
 
     /// <summary>A material's name for the answer: the one commands take (<see cref="Ops.KernelArgs.MaterialName"/>), noted as
-    /// <see cref="Named"/> does.</summary>
+    /// <see cref="Named"/> does. A ground Shaper named itself (lava) reads in the player's language, and as no item.</summary>
     public string MaterialName(byte material) =>
-        Named(Ops.KernelArgs.MaterialName(material), Services?.Materials.NamedAfter(material) ?? default);
+        Tools.ShaperMaterials.Current.Given(material) ? Tools.GroundNames.In(Language, material)
+        : Named(Ops.KernelArgs.MaterialName(material), Services?.Materials.NamedAfter(material) ?? default);
 
     /// <summary>The world, through Kiln.Build (or a fake in tests).</summary>
     public IShaperWorld World { get; }
