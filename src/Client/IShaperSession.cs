@@ -16,6 +16,10 @@ public interface IShaperSession
     /// <summary>What the server makes that older ones don't.</summary>
     ServerCan ServerCan => ServerCan.All;
 
+    /// <summary>What the server said of the ground in and round the marked area, or null while it isn't known. Asking says that
+    /// it is being shown, which is what makes the client ask the server.</summary>
+    AreaGroundData? GroundOfArea() => null;
+
     /// <summary>The number of the Shaper Brush in the player's hand, 0 for none (the card's button for the item).</summary>
     int BrushInHand => 0;
 

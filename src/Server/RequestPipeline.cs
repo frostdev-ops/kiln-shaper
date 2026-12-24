@@ -631,7 +631,8 @@ public sealed class RequestPipeline
         bool counting = id == 0 && s.Counts.Stop();
         var job = s.Job is { } running && (id == 0 || running.RequestId == id) ? running
             : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming
-            : s.Reading.LastOrDefault(r => id == 0 || r.RequestId == id);
+            // The ground line's read is nothing the player started: only its own id stops it.
+            : s.Reading.LastOrDefault(r => id == 0 ? r.Op != AreaGroundData.Op : r.RequestId == id);
         if (job is null)
         {
             if (id != 0 || !BrushStrokeHistory.IsOpen(s)) return counting;

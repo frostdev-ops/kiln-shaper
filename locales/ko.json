@@ -1955,6 +1955,10 @@
       "not_air": "길 만들기에는 공기가 아닌 고체 재료가 필요합니다.",
       "too_far": "길이 한 번에 너무 넓은 땅을 지납니다. 짧게 하거나 나누어 만드세요."
     },
+    "area_ground": {
+      "name": "지면 선",
+      "usage": "area.ground"
+    },
     "panel_catalog": {
       "name": "재료",
       "usage": "panel.catalog"

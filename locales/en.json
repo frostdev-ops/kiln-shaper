@@ -2352,6 +2352,10 @@
       "not_air": "Make path needs a solid material, not air.",
       "too_far": "That path covers too much ground at once. Make it shorter, or make it in parts."
     },
+    "area_ground": {
+      "name": "Ground line",
+      "usage": "area.ground"
+    },
     "panel_catalog": {
       "name": "Materials",
       "usage": "panel.catalog"

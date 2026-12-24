@@ -99,6 +99,13 @@ internal static class TargetLook
     public static readonly Color WheelSideFill = new(255, 214, 120, 62);
     public const float WheelSideLine = 2.2f, WheelArrowLine = 3f, WheelArrowShare = .5f, WheelArrowMin = .6f, WheelArrowMax = 1.6f;
 
+    // ---- the ground line ----
+
+    /// <summary>Where the ground or a building crosses the sides of the marked area: a colour of its own, apart from the area's
+    /// blue, the grid and the gold middle, and thicker than the box's edges, so it reads where it lies on one of them.</summary>
+    public static readonly Color GroundMeet = new(255, 105, 214, 245);
+    public const float GroundMeetLine = 3f;
+
     // ---- block grid ----
 
     /// <summary>The marked area's blue. The middle is <see cref="Gold"/>.</summary>
