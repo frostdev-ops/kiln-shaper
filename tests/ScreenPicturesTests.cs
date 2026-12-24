@@ -46,7 +46,8 @@ public sealed class ScreenPicturesTests
         ScreenLibrary.Open(library, size[0], size[1]);
         ScreenLibrary.UiType("PlayerLook").GetField("PathOverride", ScreenLibrary.Any)!.SetValue(null, Look(output, text));
         using var stage = new ScreenStage(output, (size[1] == 1080 && text == 1 ? "" : $"-{size[1]}p-{text * 100:0}") + (korean ? "-ko" : ""), korean);
-        foreach (var (name, scene) in Scenes(starredOnly: size[1] != 1080 && !korean).Where(s => !korean || !s.Name.EndsWith("-korean", StringComparison.Ordinal) && !s.Name.StartsWith("99", StringComparison.Ordinal)))
+        // "-clicked": a scene that clicks on the card, where the English words stand at 1920 × 1080.
+        foreach (var (name, scene) in Scenes(starredOnly: size[1] != 1080 && !korean).Where(s => !korean || !s.Name.EndsWith("-korean", StringComparison.Ordinal) && !s.Name.EndsWith("-clicked", StringComparison.Ordinal) && !s.Name.StartsWith("99", StringComparison.Ordinal)))
             if (only is null || only.Any(o => name.StartsWith(o, StringComparison.Ordinal))) stage.Play(name, scene);
         stage.Finish();
         Assert.Empty(stage.Broken);
@@ -124,10 +125,11 @@ public sealed class ScreenPicturesTests
             ("16g-props-stopped-move", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); s.ZoneStops("prop-move"); }),
             ("16h-props-stopped-korean", true, s => { s.Korean(); s.ModeOn(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ZoneStops(); }),
             ("16i-props-stopped-move-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); s.ZoneStops("prop-move"); }),
-            ("16j-props-remove-after-preview", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.PropPreviewed(); s.ToRemove(); }),
-            ("16k-props-choose-after-removal", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.RemovalPreviewed(); s.ToChoose(); }),
-            ("16l-props-opened-with-preview", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.PropPreviewed(); }),
             ("16j-remove-stopped", true, s => { s.ModeOn(); s.MarkArea(); s.ZoneOver("prop-delete"); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.objects"); }),
+            ("16k-props-remove-after-preview-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.PropPreviewed(); s.ToRemove(); }),
+            ("16l-props-choose-after-removal-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.RemovalPreviewed(); s.ToChoose(); }),
+            ("16m-props-opened-with-preview-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(s.PropPreview); s.PropShown(); }),
+            ("16n-props-opened-when-stopped-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(() => s.ZoneStops()); s.PropStopped(); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("17b-area-grid-card", true, s => { s.ModeOn(); s.MarkArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.Open("area"); }),
             ("17c-area-grid-mode", false, s => { s.ModeOn(); s.MarkOddArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); }),
@@ -788,23 +790,52 @@ internal sealed unsafe class ScreenStage : IDisposable
             Data: new ShaperArgs().Set(ShaperProtocol.AnywayKey, 1008).Set(ShaperProtocol.AnywayWhyKey, why).Set(ShaperProtocol.AnywayTypedKey, typed));
     });
 
-    // ---- a preview has the foot of the Props card, so its page must be the open one (1920 × 1080, text at 100 %) ----
+    // ---- a preview has the foot of the Props card, so its page must be the open one (1920 × 1080, text at 100 %, in English) ----
 
     /// <summary>The prop in the hand is set down as a preview.</summary>
+    public void PropPreview() => Previewed("prop-place", new() { ["x"] = "1", ["y"] = "20", ["z"] = "12" });
+
     public void PropPreviewed()
     {
-        Previews("prop-place");
-        Do(p => p.Stage(new("prop-place", Parameters: new Dictionary<string, string> { ["x"] = "1", ["y"] = "20", ["z"] = "12" })));
-        Run(300);
-        FirstInFoot("hand.make.place", Props.PropsPages.Position, Props.PropsPages.Choose);
+        PropPreview();
+        FirstInFoot("hand.make.place", Props.PropsPages.Choose);
     }
 
     public void RemovalPreviewed()
     {
-        Previews("prop-delete");
-        Do(p => p.Stage(new("prop-delete", Parameters: new Dictionary<string, string>())));
-        Run(300);
+        Previewed("prop-delete", []);
         FirstInFoot("hand.make.objects", Props.PropsPages.Change);
+    }
+
+    /// <summary>The card is closed while the player does this, and opened again with the settings key.</summary>
+    public void InWorld(Action work)
+    {
+        Do(p => p.Close());
+        Run(300);
+        work();
+        Run(300);
+        Do(p => p.OpenToolSettings());
+        Run(300);
+    }
+
+    public void PropShown() => FirstInFoot("hand.make.place", Props.PropsPages.Position);
+
+    /// <summary>The switch on the card is for the prop a zone stopped, so the card isn't on Remove.</summary>
+    public void PropStopped()
+    {
+        if (!On(() => ((IAnywaySwitch)Panel).Offered)) Broken.Add("the card has no switch for the prop that was stopped");
+        FirstInFoot("panel.footer.world", Props.PropsPages.Position);
+    }
+
+    // The pretend world has no props to place or remove: its answer to the preview is made up.
+    private void Previewed(string op, Dictionary<string, string> asked)
+    {
+        server.Script = r => r.Op == op && r.Flags.HasFlag(RequestFlags.Preview)
+            ? new ShaperResult(r.Id, r.Op, true, 0, 0, "Ready.", new ShaperArgs().Set(ShaperPreviewKeys.Marker, "point").Set(ShaperPreviewKeys.X, 1).Set(ShaperPreviewKeys.Y, 20).Set(ShaperPreviewKeys.Z, 12))
+            : MadeUp.Answer(r);
+        Do(p => p.Stage(new(op, Parameters: asked)));
+        Run(300);
+        if (On(() => Panel.State.Phase) != PreviewPhase.Ready) Broken.Add($"{op} has no preview");
     }
 
     /// <summary>The player's clicks: Move &amp; copy, then Remove.</summary>
@@ -820,10 +851,6 @@ internal sealed unsafe class ScreenStage : IDisposable
         Tap(183, 325);
         FirstInFoot("panel.footer.world", Props.PropsPages.Choose);
     }
-
-    // The made-up world has no objects: the server only says that the preview is ready (in the marked area's box).
-    private void Previews(string op) => server.Script = r => r.Op == op && r.Flags.HasFlag(RequestFlags.Preview)
-        ? new ShaperResult(r.Id, r.Op, true, 0, 0, "", new ShaperArgs().Set("parts", 1)) : MadeUp.Answer(r);
 
     private void Tap(float x, float y)
     {

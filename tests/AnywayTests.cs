@@ -190,6 +190,25 @@ public sealed class AnywayTests
         Assert.Null(r.Panel.OffersStep);
     }
 
+    /// <summary>The switch asks for the refused change again, so Props' card shows the page of that one, as it does with a preview.</summary>
+    [Fact]
+    public void The_props_card_is_about_the_previewed_change_or_the_one_its_switch_is_for()
+    {
+        using var r = new Rig();
+        Assert.Null(r.Panel.ShownChange);
+        Assert.True(r.Panel.Stage(Rig.Place()));
+        Assert.Equal("prop-place", r.Panel.ShownChange?.Operation); // on its way
+        r.Refuse(r.Last.Id, "prop-place", RefusalCode.WorldRefused, Zone, Mark);
+        Assert.False(r.Panel.HasPreview);
+        Assert.Equal("prop-place", r.Panel.ShownChange?.Operation);
+        r.Switch.On = true; r.Panel.Tick(); r.Ready();
+        Assert.Equal("prop-place", r.Panel.ShownChange?.Operation);
+        r.Panel.Drop();                                      // another page was picked: the card is free
+        Assert.Null(r.Panel.ShownChange);
+        r.Refused(null, RefusalCode.BadArguments);           // nothing to switch on
+        Assert.Null(r.Panel.ShownChange);
+    }
+
     /// <summary>Remove objects has no "More options": the switch is on its own card, not on Props', and goes on with the chest switch.</summary>
     [Fact]
     public void Remove_objects_gets_it_on_its_own_card_and_keeps_it_beside_the_chest_switch()
@@ -201,6 +220,7 @@ public sealed class AnywayTests
         r.Refuse(r.Last.Id, r.Last.Op, RefusalCode.WorldRefused, Zone, Mark);
         Assert.True(r.Panel.OffersAnyway);
         Assert.False(r.Switch.Offered);
+        Assert.Null(r.Panel.ShownChange);
 
         r.Panel.AnywayOn = true; r.Panel.Tick();
         Assert.True(r.WithProtected && !r.Last.Args.Has("confirm"));

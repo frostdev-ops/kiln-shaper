@@ -160,7 +160,9 @@ public sealed class PropsCardTests
         Assert.True(PropsPages.Left(PropsPages.Choose, PropsPages.Change));
         Assert.True(PropsPages.Left(PropsPages.Position, PropsPages.Change));
         Assert.True(PropsPages.Left(PropsPages.Change, PropsPages.Choose));
+        Assert.True(PropsPages.Left(PropsPages.Change, PropsPages.Hammer));
         Assert.False(PropsPages.Left(PropsPages.Choose, PropsPages.Position)); // the prop is the same one on both
+        Assert.False(PropsPages.Left(PropsPages.Position, PropsPages.Hammer)); // that page has no button of its own
         Assert.False(PropsPages.Left(PropsPages.Change, PropsPages.Change));
     }
 
@@ -174,11 +176,13 @@ public sealed class PropsCardTests
             foreach (var placed in new[] { Asked("prop-place"), Asked("prop-move", held: true), Asked("prop-duplicate", held: true) })
             {
                 Assert.Equal((PropsPages.Position, change), PropsPages.With(placed, PropsPages.Change, change));
-                Assert.Equal((PropsPages.Choose, change), PropsPages.With(placed, PropsPages.Choose, change));
+                foreach (int page in new[] { PropsPages.Choose, PropsPages.Position, PropsPages.Hammer })
+                    Assert.Equal((page, change), PropsPages.With(placed, page, change));
             }
             string operation = PropsPages.Operation(change);
             Assert.Equal(change, PropsPages.ChangeOf(Asked(operation)));
-            Assert.Equal((PropsPages.Change, change), PropsPages.With(Asked(operation), PropsPages.Choose, PropChange.Move));
+            foreach (int page in new[] { PropsPages.Choose, PropsPages.Position, PropsPages.Change, PropsPages.Hammer })
+                Assert.Equal((PropsPages.Change, change), PropsPages.With(Asked(operation), page, PropChange.Move));
             Assert.Equal((PropsPages.Change, change), PropsPages.With(null, PropsPages.Change, change));
             Assert.Equal((PropsPages.Change, change), PropsPages.With(Asked("undo"), PropsPages.Change, change));
         }

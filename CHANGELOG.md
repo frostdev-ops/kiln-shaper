@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Props card: after you set down a prop, Remove no longer turns into "Place it". A preview now ends when you go to Move & copy or leave it. The prop stays in your hand.
+- Props card: with a prop set down, the button on Move & copy, Remove said "Place it" and placed another prop. Now a preview ends when you go to Move & copy or leave that page. The prop stays in your hand.
+- When you open the Props card while a prop is set down, it no longer opens on Move & copy.
+- Picking another prop on the card ends the preview of the last one. Before, "Place it" could still place the old one.
 
 ## 1.11.0 — Line up your Blueprints
 

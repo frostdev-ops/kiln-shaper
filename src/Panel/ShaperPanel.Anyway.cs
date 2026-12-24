@@ -85,6 +85,13 @@ public sealed partial class ShaperPanel : IAnywaySwitch
             RowCard(job?.Id ?? "") && VariantOf(job)?.Op == asked.Operation, said, AnywayWords.Why(r) ?? said);
     }
 
+    /// <summary>The change Props' card has to show the page of: the one whose preview has the foot, else the refused one its switch is
+    /// for.</summary>
+    internal PanelDraft? ShownChange
+    {
+        get { lock (gate) return HasPreview ? State.Draft : anywayOf is { OfRowCard: false } of && OffersAnyway ? of.Asked : null; }
+    }
+
     /// <summary>What Props' foot says while the switch stands right over it, or null: only the reason, as the pictures need the room.</summary>
     private string? StoppedHere => anywayOf is { OfRowCard: false } of && OffersAnyway && job?.Tab == ShaperTabs.Props ? of.Why : null;
     private string PageMessage => StoppedHere is { } why && anywayOf!.Said == message ? why : message;

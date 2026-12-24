@@ -29,11 +29,11 @@ internal sealed class PropsAnswer
 /// <summary>What the Move &amp; copy page does with the props chosen.</summary>
 internal enum PropChange { Move, Turn, Copy, Remove }
 
-/// <summary>Which page of Props a preview belongs to. A preview has the card's foot, so its button must be the one the open page is
-/// about: a prop set down left "Place it" where the change page has "Preview removal", and a click there placed another one.</summary>
+/// <summary>Which page of Props a change belongs to. Its preview has the card's foot, so the page about it must be the open one: with a
+/// prop set down, "Place it" stood where the change page has "Preview removal", and a click there placed another one.</summary>
 internal static class PropsPages
 {
-    internal const int Choose = 0, Position = 1, Change = 2;
+    internal const int Choose = 0, Position = 1, Change = 2, Hammer = 3;
 
     /// <summary>The server's name of a change.</summary>
     internal static string Operation(PropChange change) => change switch
@@ -44,7 +44,7 @@ internal static class PropsPages
         _ => "prop-delete",
     };
 
-    /// <summary>The change page's preview it is; null: a new prop's or a held object's, or no prop's at all.</summary>
+    /// <summary>Which of the change page's changes it is; null: a new prop or a held object is put down, or it is no prop's at all.</summary>
     internal static PropChange? ChangeOf(PanelDraft draft)
     {
         if (draft.Parameters?.ContainsKey("held") == true) return null;
@@ -54,13 +54,13 @@ internal static class PropsPages
 
     /// <summary>The player went from the change page to one of the others, or to it. What was previewed or asked for there goes; the
     /// prop stays in the hand.</summary>
-    internal static bool Left(int was, int page) => was == Change != (page == Change);
+    internal static bool Left(int was, int page) => (was == Change) != (page == Change);
 
-    /// <summary>The page and the change to show with <paramref name="previewed"/>: the ones that are open, unless the card was opened
-    /// again with the preview of another page.</summary>
-    internal static (int Page, PropChange Change) With(PanelDraft? previewed, int page, PropChange change) =>
-        previewed is null || !previewed.Operation.StartsWith("prop-", StringComparison.Ordinal) ? (page, change)
-        : ChangeOf(previewed) is { } its ? (Change, its)
+    /// <summary>The page and the change to show with <paramref name="shown"/> (<see cref="PanelTabContainer.ShownChange"/>): the ones that
+    /// are open, unless it belongs to another page, as when it was set down in the world and the card is opened again.</summary>
+    internal static (int Page, PropChange Change) With(PanelDraft? shown, int page, PropChange change) =>
+        shown is null || !shown.Operation.StartsWith("prop-", StringComparison.Ordinal) ? (page, change)
+        : ChangeOf(shown) is { } its ? (Change, its)
         : (page == Change ? Position : page, change);
 }
 
@@ -116,12 +116,12 @@ public sealed class PropsPanelTab : IShaperPanelTab
         var tool = model.Tool;
         if (state.Fresh || typing.Take(Environment.TickCount64)) { typing.Clear(); model.Load(search, category); answer.Quiet(model.Snapshot); }
         var frameTool = tool;
-        bool offered = container.Anyway is { Offered: true };
         using var look = CardRows.Begin(ui, kit);
         int was = page;
         if (CardRows.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page)) answer.Quiet(state);
         if (PropsPages.Left(was, page)) container.Drop();
-        else (page, change) = PropsPages.With(container.Previewed, page, change);
+        else (page, change) = PropsPages.With(container.ShownChange, page, change);
+        bool offered = container.Anyway is { Offered: true }; // after Drop, which takes the switch away
         answer.See(state);
         switch (page)
         {
@@ -158,6 +158,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             foreach (var choice in state.Choices.AsSpan(0, Math.Min(page, state.Choices.Length)))
             {
                 if (!tiles.Tile("##props." + choice.Id.ToString("N"), choice.ItemId, choice.DisplayName, tool.Template?.Id == choice.Id)) continue;
+                if (tool.Template?.Id != choice.Id) container.Drop(); // "Place it" would still place the last one
                 tool = tool with { Template = choice, Refund = false, Scale = 1 };
                 if (PropCatalogue.IsWall(choice.Name)) Stage("prop-place", choice);
             }
@@ -331,7 +332,11 @@ public sealed class PropsPanelTab : IShaperPanelTab
             {
                 Named(held.Template.ItemId, held.Name);
                 CardRows.Note(ui, kit, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how", ShaperLocale.Key("confirm")) : ShaperLocale.Get("props.panel.hands.put_how", ShaperLocale.Key("confirm")));
-                if (CardRows.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying", ShaperLocale.Key("back")) : ShaperLocale.Get("props.panel.hands.put_back", ShaperLocale.Key("back"))) + "##props.hands.back")) model.PutBack();
+                if (CardRows.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying", ShaperLocale.Key("back")) : ShaperLocale.Get("props.panel.hands.put_back", ShaperLocale.Key("back"))) + "##props.hands.back"))
+                {
+                    if (page != PropsPages.Change) container.Drop(); // where it was to go; the change page's preview is another one
+                    model.PutBack();
+                }
                 if (held.Copy)
                 {
                     bool keep = tool.KeepCopying;

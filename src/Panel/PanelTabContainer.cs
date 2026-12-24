@@ -14,8 +14,9 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
     /// <summary>The switch for a change something protected stopped (Props).</summary>
     internal IAnywaySwitch? Anyway { get; init; }
 
-    /// <summary>The change whose preview is up or on its way, or null. It has the foot, not the page.</summary>
-    internal PanelDraft? Previewed { get; init; }
+    /// <summary>The change the card is about, whatever page is open: the one whose preview has the foot, up or on its way, else the
+    /// refused one that <see cref="Anyway"/> is for. Null: none.</summary>
+    internal PanelDraft? ShownChange { get; init; }
 
     /// <summary>The side of the world that is on the player's side (null: they look north), for left, right and away.</summary>
     internal Selections.ShaperFace? ToViewer { get; init; }
