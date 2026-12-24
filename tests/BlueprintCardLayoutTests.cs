@@ -51,6 +51,11 @@ public sealed class BlueprintCardLayoutTests
                 Assert.True(button.Bottom <= detail.Picture.Y);
                 if (i > 0) Assert.False(button.Overlaps(detail.Action(i - 1)));
             }
+            // "Put it on the marked corner" stands beside "Place it": inside its place, over nothing
+            var split = new BlueprintDetailLayout(area, scale, actions, fit: true, mark: true);
+            Within(split.OnMark, area); Assert.True(split.OnMark.Height > 0);
+            Assert.False(split.OnMark.Overlaps(split.Action(0))); Assert.False(split.OnMark.Overlaps(split.Action(1)));
+            Assert.True(split.OnMark.Bottom <= split.Picture.Y);
         }
     }
     [Theory, MemberData(nameof(Sizes))]
@@ -160,6 +165,12 @@ public sealed class BlueprintCardLayoutTests
                     {
                         var text = new BlueprintDetailText(detail, u, ts, count, blueprint.Name, from, holds, fit, ground: count == 3);
                         Whole(text.Name, blueprint.Name, where);
+                        // "Place it" is narrower where "Put it on the marked corner" stands beside it, and still says its words whole
+                        var split = new BlueprintDetailText(detail, u, ts, count, blueprint.Name, from, holds, fit, ground: count == 3, mark: true);
+                        string place = BlueprintBrowser.Label(BlueprintAction.Place);
+                        Assert.False(split.Action(0, place, place).Cut, $"{where}: {place} beside the small button");
+                        var held = split.Action(0, place, ShaperLocale.Get("panel.blueprints.unavailable", place));
+                        Assert.False(held.Cut, $"{where}: {place} beside the small button (greyed out)");
                         for (int i = 0; i < count; i++)
                             foreach (var action in actions)
                             {

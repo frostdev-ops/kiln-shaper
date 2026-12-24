@@ -563,6 +563,14 @@
       "line_up_hint": "Point beside the last piece to set the next one right next to it, or at it to set it on top.",
       "bring_props": "Bring its objects along",
       "where_copied": "Back where it was copied",
+      // a button on the Paste page
+      "on_mark_button": "Put it on the marked corner",
+      // {0} the key that places it. The button's tip
+      "on_mark_hint": "The lowest corner of your copy goes on the marked corner (a marked area: on its lowest corner). Then look, and press {0}.",
+      // {0} the cell ("10, 4, -3"), {1} the key that places it
+      "on_mark": "Your copy is set down on the marked corner, at {0}. {1} places it.",
+      // why the button is greyed out
+      "on_mark_nothing": "Nothing is marked yet: click the corner with the Shaper Wand, or type //pos1 x y z.",
       "in_a_row": "{0} in a row, with the original.",
       "upside_down": "Upside down",
       "include_props": "Bring its objects along",
@@ -956,6 +964,10 @@
       "place_how": "Click where {0} goes. {1} places it.",
       // {0} the blueprint's name, {1} its size ("24 × 14 × 18 cells"); goes into place_how
       "place_named": "{0} ({1})",
+      // the tip of the small button beside Place it; {0} the key that places it
+      "on_mark_hint": "Put it on the marked corner: its lowest corner goes there (a marked area: on its lowest corner). Then look, and press {0}.",
+      // {0} the blueprint's name, {1} the cell ("10, 4, -3"), {2} the key that places it
+      "on_mark": "{0} is set down on the marked corner, at {1}. {2} places it.",
       "pages": {
         "save": "Save Blueprint"
       },

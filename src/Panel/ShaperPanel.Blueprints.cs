@@ -61,6 +61,7 @@ public sealed partial class ShaperPanel
     private enum PlaceStep { None, Importing, Loading }
     private PlaceStep placeStep;
     private string? placeCode, placeName, placeSize, placedName;
+    private CellPos? placeMark; // the corner the Place under way goes on ("Put it on the marked corner")
     private int placeLoadsBefore, pendingImportGeneration;
     private Task? placeTask, refreshAfter;
     private Task<(BlueprintImportResult Result, Dictionary<string, BlueprintLocalFileInfo?>? Files)>? pendingImportTask;
@@ -785,7 +786,7 @@ public sealed partial class ShaperPanel
     /// <summary>Cancels a pending version-conflict prompt without changing files or clipboard.</summary>
     public void CancelBlueprintConflict()
     {
-        lock (gate) { blueprintConflict = null; }
+        lock (gate) { blueprintConflict = null; placeMark = null; }
     }
 
     private void StartCrucibleImport(SharePanelActions share, BlueprintCard card, ShareGalleryEntry? remote, string canonicalCode,
@@ -983,12 +984,17 @@ public sealed partial class ShaperPanel
         if (job?.Id != "blueprints") { job = ShaperJobs.ById("blueprints"); moreOpen = false; }
         // its own card's switch, not the one another tool's More options left on: this card doesn't show that one
         var draft = MakeDraft(paste) with { IncludeProtected = blueprintProtected && OffersProtected(paste) };
-        if (!Arm(draft, ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close)) { PlaceFailed(Message); return; }
+        if (!Arm(draft, ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close)) { placeMark = null; PlaceFailed(Message); return; }
         placedName = name;
         armedTab = paste.Tab; // put away if the player's group loses it
         // what is in hand now: its name and how big it is
         string held = placeSize is { } size && size != ShaperLocale.Get("panel.blueprints.size_unknown") ? ShaperLocale.Get("panel.blueprints.place_named", name, size) : name;
         Message = ShaperLocale.Get("panel.blueprints.place_how", held, ShaperLocale.Key("confirm"));
+        if (close && placeMark is { } mark && armedTool is PanelTool tool)
+        {
+            placeMark = null;
+            tool.PutOnCorner(mark, ShaperLocale.Get("panel.blueprints.on_mark", name, Operations.ShaperText.Cell(mark), ShaperLocale.Key("confirm")));
+        }
     }
 
     private bool ReadBlueprintResult(ShaperResult r)
@@ -1052,7 +1058,7 @@ public sealed partial class ShaperPanel
         galleryLoading = lookupLoading = false; gallerySearchAt = -1;
         placeStep = PlaceStep.None; placeTask = refreshAfter = null;
         pendingImportTask = null; pendingImportCard = null; pendingImportRemote = null; pendingImportForPlace = false;
-        blueprintConfirm = null; blueprintConflict = null; blueprintJustSaved = null;
+        blueprintConfirm = null; blueprintConflict = null; blueprintJustSaved = null; placeMark = null;
         copyDeletes.Clear();
         blueprintStatus = ""; // it was about the world that is gone
     }
@@ -1339,8 +1345,9 @@ public sealed partial class ShaperPanel
         bool hasConflict = blueprintConflict is { } conflict && conflict.Card.Key == card.Key;
         bool asks = !hasConflict && blueprintConfirm is { } open && open.Key == card.Key; // the question has the room of the switches, the lines and the picture
         bool ground = !hasConflict && !asks && (BlueprintActionUnavailable(BlueprintAction.Place, card, actions) is null || placeStep != PlaceStep.None);
+        bool placeable = list[0] == BlueprintAction.Place;
         var words = new BlueprintDetailText(area, k.Scale, Client.ShaperTextScale.Of(k), list.Count,
-            card.Name, line1, line2, blueprintTexts.Fit, ground);
+            card.Name, line1, line2, blueprintTexts.Fit, ground, placeable);
         var layout = words.Layout;
         BlueprintTexts.Draw(k, words.Name, layout.Name.X, layout.Name.Y, GameTextStyle.UiSubsection, step: layout.NameStep);
         for (int i = 0; i < list.Count; i++)
@@ -1362,6 +1369,7 @@ public sealed partial class ShaperPanel
             if (item.Hovered) Hint(why ?? plain);
             if (clicked && why is null) RunBlueprintAction(action, card, actions);
         }
+        if (placeable) DrawOnMark(ui, k, layout, card, actions);
         if (ground)
         {
             using var look = CardRows.Begin(ui, k);
@@ -1462,7 +1470,7 @@ public sealed partial class ShaperPanel
         }
     }
 
-    private void RunBlueprintAction(BlueprintAction action, BlueprintCard card, ISchematicPanelActions? actions)
+    private void RunBlueprintAction(BlueprintAction action, BlueprintCard card, ISchematicPanelActions? actions, CellPos? mark = null)
     {
         if (BlueprintActionUnavailable(action, card, actions) is { } why) { blueprintStatus = why; return; }
         blueprintStatus = "";
@@ -1480,7 +1488,7 @@ public sealed partial class ShaperPanel
         switch (action)
         {
             case BlueprintAction.Place:
-                placeName = card.Name; placeSize = card.Size;
+                placeName = card.Name; placeSize = card.Size; placeMark = mark;
                 placeLoadsBefore = share?.LoadsDone ?? 0;
                 if (card.Source == BlueprintSource.ThisPc && card.Local is { } local && actions is not null)
                 { actions.Load(local); placeTask = share?.Completion ?? Task.CompletedTask; placeStep = PlaceStep.Loading; }
