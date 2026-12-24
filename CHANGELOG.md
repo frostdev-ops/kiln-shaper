@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.11.0 — Line up your Blueprints
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
 - New switch for copies and Blueprints: "Line up with the last piece". The next one goes right beside the one you placed last, or on top of it.
 - A copy or Blueprint shows its whole box, also after you set it down. Big ones have larger corners.
+- Type `//sel` or `//shift`, and Shaper also says where the marked area starts, ready for `//paste at=`.
 
 ## 1.10.0 — A block grid for your area
 
