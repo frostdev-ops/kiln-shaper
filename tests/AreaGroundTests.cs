@@ -355,6 +355,19 @@ public sealed class AreaGroundTests
     }
 
     [Fact]
+    public void A_line_from_before_a_change_goes_when_the_server_cant_say_how_it_is_now()
+    {
+        var watch = Watch();
+        Pass(watch, Area(), 500);
+        watch.Answer(Answered(1, Area()));
+        watch.Changed();
+        Pass(watch, Area(), AreaGroundWatch.Pace + 500);
+        Assert.NotNull(watch.Current);
+        watch.Refused(new ShaperRefusal(2, AreaGroundData.Op, RefusalCode.Failed, "Something went wrong."));
+        Assert.Null(watch.Current);
+    }
+
+    [Fact]
     public void It_is_never_asked_often()
     {
         var watch = Watch();
@@ -390,6 +403,7 @@ public sealed class AreaGroundTests
         watch.Refused(new ShaperRefusal(2, AreaGroundData.Op, RefusalCode.UnknownOperation, "Unknown."));
         Pass(watch, Area(), 60_000);
         Assert.Equal(2, asked.Count);
+        Assert.Null(watch.Current);
         Assert.False(watch.Refused(new ShaperRefusal(9, "replace", RefusalCode.Nothing, "no")));
     }
 

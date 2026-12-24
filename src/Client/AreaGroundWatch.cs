@@ -89,6 +89,7 @@ public sealed class AreaGroundWatch(Func<long> clock, Func<uint> ask, Action<uin
         pending = 0;
         // Too fast or busy: later. Anything else (a server that doesn't know the question): no line for this area.
         if (refusal.Code is RefusalCode.RateLimited or RefusalCode.Busy) (stale, notBefore) = (true, clock() + Backoff);
+        else Volatile.Write(ref known, null); // asked after a change: the line from before it may be wrong by now
         return true;
     }
 }
