@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.11.1 — The right button on the Props card
 
-- Props card: with a prop set down, the button on Move & copy, Remove said "Place it" and placed another prop. Now a preview ends when you go to Move & copy or leave that page. The prop stays in your hand.
-- When you open the Props card while a prop is set down, it no longer opens on Move & copy.
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- With a prop set down, the button under Move & copy > Remove said "Place it" and placed another prop. Now it is the button for removing again. The prop you were placing stays in your hand.
+- When you open the Props card while a prop is set down, it shows that prop's page.
 - Picking another prop on the card ends the preview of the last one. Before, "Place it" could still place the old one.
 
 ## 1.11.0 — Line up your Blueprints
