@@ -508,6 +508,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         namesAt = now + 3000;
         bool changed = false;
         foreach (var c in Materials.Choices) changed |= !ReferenceEquals(MaterialCatalogue.Named(c, ItemName), c);
+        changed |= Materials.Of(Tools.GroundNames.Ids[0]) is { Unlisted: true } ground && ground.Name != Tools.GroundNames.Get(ground.Material);
         if (changed) Materials = new(Materials.Choices.Select(c => MaterialCatalogue.Named(c, ItemName)));
     }
     // What a card's button asked the server for (copy, turn, a corner, the area), until its answer is here, and the tool it

@@ -5,6 +5,7 @@ using KilnShaper.Client;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Tools;
 
 namespace KilnShaper.Ops;
 
@@ -82,6 +83,8 @@ public sealed class BrushSampleOperation : ShaperOperation
 
         string displayName = !string.IsNullOrWhiteSpace(info.Name) ? info.Name! : KernelArgs.MaterialName(material);
         ItemId icon = info.Icon;
+        // a ground no item names: its plain name, and no item's picture (the player's game would put that item's name there)
+        if (GroundNames.NoName(material, info.Name)) (displayName, icon) = (GroundNames.In(ctx.Language, material), default);
         ctx.Named(displayName, icon);
 
         // Survival mode: disallow sampling locked, unplaceable or unknown-unlock materials, while staying strictly

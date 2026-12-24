@@ -1798,6 +1798,12 @@
       "temporary": "Temporary structures must repeat and cannot use the game's saving rule."
     }
   },
+  "ground_names": {
+    "shroud_goo": "Shroud goo",
+    "lava": "Lava",
+    "toxic_goo": "Toxic goo",
+    "tar": "Tar"
+  },
   "chat": {
     // the /sh command (its words after /sh are commands players type: keep them)
     "sh": {

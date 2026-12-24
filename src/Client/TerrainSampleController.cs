@@ -1,6 +1,7 @@
 using Kiln;
 using KilnShaper.Ops;
 using KilnShaper.Protocol;
+using KilnShaper.Tools;
 
 namespace KilnShaper.Client;
 
@@ -227,8 +228,10 @@ internal sealed class TerrainSampleController
         if (string.IsNullOrWhiteSpace(category)) category = material < 128 ? "Ground" : "Blocks";
         long rawIcon = r.Data.GetLong(BrushSampleKeys.Icon, 0);
         var icon = rawIcon > 0 && rawIcon <= uint.MaxValue ? new ItemId((uint)rawIcon) : default;
-        // This player's own name for it, as in the material picker: a server knows the English names only.
-        if (!icon.IsNone && itemName(icon) is { } own && !string.IsNullOrWhiteSpace(own)) name = own;
+        // A ground no item names keeps its plain name, also from an older server ("Cell 16"). Else this player's own name
+        // for it, as in the material picker: a server knows the English names only.
+        if (GroundNames.NoName(material, name)) (name, icon) = (GroundNames.Get(material), default);
+        else if (!icon.IsNone && itemName(icon) is { } own && !string.IsNullOrWhiteSpace(own)) name = own;
         CellPos cell = r.Data.Get(BrushSampleKeys.Cell) is { } cellText && ShaperArgs.TryParseCell(cellText, out var parsed) ? parsed : default;
 
         var outcome = applySample(new TerrainSampleMatch(material, name, category, icon, cell), forHeldBrush);

@@ -633,7 +633,7 @@ public sealed partial class ShaperPanel
             pickerPageFor = key;
             string term = materialSearch.Trim();
             var special = siteSupportSlot ? [] : SpecialMaterialTiles(fromSlot, ids[tab], water, air, term);
-            IReadOnlyList<MaterialChoice> list = tab == 0 ? recent.Select(Materials.Of).OfType<MaterialChoice>().Where(x => MaterialPicker.Matches(x, term)).ToArray()
+            IReadOnlyList<MaterialChoice> list = tab == 0 ? recent.Select(Materials.Of).OfType<MaterialChoice>().Where(x => !x.Unlisted && MaterialPicker.Matches(x, term)).ToArray()
                 : ids[tab] == WaterTab ? [] : Materials.Find(ids[tab], materialSearch);
             return pickerPage = new(list, special.Contains(WaterTab), special.Contains(AirName));
         }
@@ -677,6 +677,9 @@ public sealed partial class ShaperPanel
     // ---- pictures ----
 
     /// <summary>A line icon in one colour (PanelArt), loaded once per colour.</summary>
+    // A material's picture in a slot: its item's. A ground without one (GroundNames) shows its colour.
+    private UiImage? PictureOf(MaterialChoice m) => m.Unlisted ? GlyphImage(PanelArt.SwatchGlyph, m.Swatch.R, m.Swatch.G, m.Swatch.B) : Ui.ItemImage(m.Icon);
+
     private UiImage? GlyphImage(string id, byte r, byte g, byte b)
     {
         // The keys are kept: the ring and the cards ask for the same few icons every frame.

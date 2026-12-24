@@ -9,6 +9,8 @@ public sealed record MaterialChoice(byte Material, string Name, string Category,
     /// <summary>The server's name for it, when this client shows its own (<see cref="MaterialCatalogue.Named"/>): the search
     /// still finds it. Null: <see cref="Name"/> is the server's.</summary>
     public string? ServerName { get; init; }
+    /// <summary>Shown only where the hand or a card already holds it, never offered to pick (<see cref="Tools.GroundNames"/>).</summary>
+    public bool Unlisted { get; init; }
 }
 public sealed class MaterialPicker
 {
@@ -17,6 +19,9 @@ public sealed class MaterialPicker
         Choices = choices.Where(c => c.Material != 0 && !string.IsNullOrWhiteSpace(c.Name))
             .DistinctBy(c => c.Material).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         foreach (var c in Choices) byMaterial[c.Material] = c;
+        // the grounds no item names: not in the list, but the card and the badge can say which one they hold
+        foreach (byte id in Tools.GroundNames.Ids)
+            byMaterial[id] ??= new(id, Tools.GroundNames.Get(id), "Ground", default, Tools.GroundNames.Swatch(id)) { Unlisted = true };
         Categories = new[] { "All" }.Concat(Choices.Select(c => c.Category).Distinct().Order(StringComparer.CurrentCultureIgnoreCase)).ToArray();
     }
     public IReadOnlyList<MaterialChoice> Choices { get; }

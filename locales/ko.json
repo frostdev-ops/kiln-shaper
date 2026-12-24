@@ -1487,6 +1487,12 @@
       "temporary": "임시 구조물은 반복해야 하며 게임의 저장 규칙을 사용할 수 없습니다."
     }
   },
+  "ground_names": {
+    "shroud_goo": "장막 점액",
+    "lava": "용암",
+    "toxic_goo": "독성 점액",
+    "tar": "타르"
+  },
   "chat": {
     "sh": {
       "players_only": "월드에 있는 플레이어만 Kiln Shaper를 사용할 수 있습니다.",

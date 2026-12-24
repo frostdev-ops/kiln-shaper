@@ -340,7 +340,7 @@ public sealed partial class ShaperPanel
         int recentKey = recent.Count == 0 ? 0 : HashCode.Combine(recent.Count, recent[0], recent[^1]);
         if (ReferenceEquals(sideMaterialsFrom, Materials) && recentKey == sideRecentSeen) return;
         sideMaterialsFrom = Materials; sideRecentSeen = recentKey;
-        var mixed = (SideGroundsOwn ? [] : mix).OrderBy(x => x.Key).Where(x => Materials.Of(x.Key) is not null).Take(8).ToArray();
+        var mixed = (SideGroundsOwn ? [] : mix).OrderBy(x => x.Key).Where(x => Materials.Of(x.Key) is { Unlisted: false }).Take(8).ToArray();
         sideMixParts = mixed.Select(x => "×" + x.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         sideMaterials = SideMaterialChoices(Materials.Choices, [.. mixed.Select(x => x.Key), .. recent], 8);
         sideMaterialIcons = sideUi ? sideMaterials.Select(m => (UiImage?)Ui.ItemImage(m.Icon)).ToArray() : new UiImage?[sideMaterials.Length];
@@ -358,7 +358,7 @@ public sealed partial class ShaperPanel
         if (sideWords is not { } words || seen == sideMixSeen && (words.Mix is null) == (seen == 0)) return;
         sideMixSeen = seen;
         string? line = own || mix.Count == 0 ? null : ShaperLocale.Get("panel.material.mix", string.Join(" · ", mix.OrderBy(x => x.Key).Select(x =>
-            $"{Materials.Choices.FirstOrDefault(c => c.Material == x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}")));
+            $"{Materials.Of(x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}")));
         if (line == words.Mix) return;
         sideWords = words with { Mix = line };
         sideLayout = null;
@@ -378,7 +378,7 @@ public sealed partial class ShaperPanel
         sideInto = into == -1 ? (sideUi ? AirPicture() : null, AirName) : into == -2 ? (sideUi ? WaterPicture() : null, WaterName) : SideSlotOf(into);
     }
     private (UiImage? Icon, string Name) SideSlotOf(int value) => value != 0 && Materials.Of((byte)value) is { } m
-        ? (sideUi ? Ui.ItemImage(m.Icon) : null, m.Name) : (null, ShaperLocale.Get("panel.material.pick_one"));
+        ? (sideUi ? PictureOf(m) : null, m.Name) : (null, ShaperLocale.Get("panel.material.pick_one"));
 
     /// <summary>Whether a material tile fills "Change" (Swap material only). The rule is the middle click's, "Change" first, then
     /// "Into", so the lit slot is also the one a middle click fills.</summary>

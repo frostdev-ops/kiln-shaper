@@ -2052,4 +2052,39 @@ public sealed class TerrainSampleTests
             }
         }
     }
+
+    // ---- the grounds no item names ----
+
+    [Theory]
+    [InlineData(null, "Shroud goo")]
+    [InlineData("ko", "장막 점액")]
+    public async Task A_sample_of_a_ground_no_item_names_says_its_plain_name_with_no_item_s_picture(string? language, string name)
+    {
+        var rig = new ServerRig(resolveMaterial: (m, _) => new SampleMaterialInfo(true, $"Cell {m}", new ItemId(321)));
+        if (language is not null) rig.Pipe.SetLanguage(Player, language);
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(16, 255);
+        var args = new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX));
+        var outcome = await rig.Submit(BrushSampleKeys.OperationId, args);
+        Assert.True(outcome.Ok, outcome.Text);
+        Assert.Equal(name, outcome.Data!.Get(BrushSampleKeys.Name));
+        Assert.Equal(0, outcome.Data.GetLong(BrushSampleKeys.Icon, 0));
+    }
+
+    [Fact]
+    public void An_older_server_s_cell_number_reads_as_the_plain_name_and_the_picker_never_offers_it()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.Choose("ground", "ground.paint");
+            Sample(rig, 16, "Cell 16", 88);
+            Assert.Equal((byte)16, rig.Panel.CurrentMaterial);
+            Assert.Equal("Shroud goo", rig.Panel.Materials.Of(16)?.Name);
+            Assert.DoesNotContain(rig.Panel.Materials.Choices, c => c.Material == 16);
+            Assert.Contains(rig.Toasts, t => t is not null && t.Contains("Shroud goo", StringComparison.Ordinal));
+            rig.Panel.ShowPickerTab(0); // recent
+            Assert.DoesNotContain(rig.Panel.PickerPageNow().List, c => c.Material == 16);
+        });
+    }
 }
