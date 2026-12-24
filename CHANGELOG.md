@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New button for copies and Blueprints: "Put it on the marked corner". It's on the Paste page, and a small one sits beside "Place it" on a Blueprint. It sets the preview down with its lowest corner exactly on your mark (on a marked area: its lowest corner). Look at it from anywhere, turn or lift it, and press Enter. Good for putting a big build together piece by piece.
+- With a prop in your hand, Alt + wheel turns it 5° a notch, and Alt + Shift + wheel 1°. It works in Plan View too.
+- "Place more" (E) takes the object's rotation as well now, so the next ones stand exactly like it.
+- Alt + wheel no longer moves your aim point, or resizes a shape or a copy with Shift, when what you hold can't use it.
 - Deleting a Blueprint on your PC also takes the copy the server made of it. Before, that copy stayed in the list, without a Delete button.
 - Blueprints under "Your server copy" have a Delete button too.
 - In a world you host, those copies go when you close the world. Before, they stayed until you closed the game.
