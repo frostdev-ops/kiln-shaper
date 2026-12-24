@@ -145,7 +145,7 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
                 if (inbox.TryGet(player, name, out var now) && ReferenceEquals(now, bytes) && inbox.Remove(player, name)) gone++;
         }
         else if (args.GetString("name") is { Length: > 0 } name && inbox.Remove(player, name)) gone = 1;
-        return OperationOutcome.Done(ShaperLocale.In(context.Language, gone > 0 ? "share.transfer.forgot" : "share.transfer.nothing_to_forget"),
+        return OperationOutcome.Done(gone > 0 ? ShaperLocale.In(context.Language, "share.transfer.forgot") : ShaperLocale.In(context.Language, "share.transfer.nothing_to_forget"),
             data: new ShaperArgs().Set("gone", gone));
     }
 }

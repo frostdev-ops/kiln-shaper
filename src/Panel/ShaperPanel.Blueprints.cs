@@ -1576,7 +1576,8 @@ public sealed partial class ShaperPanel
 
     private static string BlueprintQuestion(BlueprintAction action, BlueprintCard card) => action switch
     {
-        BlueprintAction.Delete => ShaperLocale.Get(card.Source == BlueprintSource.ServerCopy ? "panel.blueprints.confirm_delete_copy" : "panel.blueprints.confirm_delete", card.Name),
+        BlueprintAction.Delete when card.Source == BlueprintSource.ServerCopy => ShaperLocale.Get("panel.blueprints.confirm_delete_copy", card.Name),
+        BlueprintAction.Delete => ShaperLocale.Get("panel.blueprints.confirm_delete", card.Name),
         BlueprintAction.Remove => ShaperLocale.Get("panel.blueprints.confirm_remove", card.Name),
         _ => ShaperLocale.Get("panel.blueprints.confirm_add", card.Name),
     };
@@ -1615,7 +1616,7 @@ public sealed partial class ShaperPanel
     private bool ReadCopyDeleted(uint id, bool ok, int gone)
     {
         if (id == 0 || !copyDeletes.Remove(id, out string? name)) return false;
-        if (name is not null) blueprintStatus = ShaperLocale.Get(ok ? "panel.blueprints.deleted_copy" : "panel.blueprints.not_deleted_copy", name);
+        if (name is not null) blueprintStatus = ok ? ShaperLocale.Get("panel.blueprints.deleted_copy", name) : ShaperLocale.Get("panel.blueprints.not_deleted_copy", name);
         if (ok && (gone > 0 || name is not null))
         {
             copyRows.Clear(); copyListOffset = 0; copyListId = 0; // an answer still on its way lists it
