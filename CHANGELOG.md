@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.11.2 — Aim at big objects
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
 - You can put the crosshair anywhere on a big object to aim at it. Before, Shaper only found an object close to its own middle or foot, so a tall tree or a big wheel was hard to pick. A frame around a big object shows which one you aim at.
 - Some of the huge waterwheels out in the world were missing from Shaper's list of objects. You can select, copy, move and remove those too now, and an area takes them when their axle is in it.
