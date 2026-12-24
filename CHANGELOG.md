@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A copy or Blueprint keeps its box with marked corners visible while you hold it and while its preview is set down, with larger corner marks on big builds.
+- Copy & paste and Blueprints have a new switch, "Line up with the last piece". It shows the box of the piece you placed last and puts the next one right beside it or on top of it, following undo and redo.
+
 ## 1.10.0 — A block grid for your area
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

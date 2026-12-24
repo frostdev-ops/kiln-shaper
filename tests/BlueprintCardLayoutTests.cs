@@ -39,11 +39,14 @@ public sealed class BlueprintCardLayoutTests
             var area = card.Detail;
             var detail = new BlueprintDetailLayout(area, scale, actions, fit: true);
             Within(detail.Fit, area); Assert.True(detail.Fit.Height > 0); Assert.False(detail.Fit.Overlaps(detail.Metadata));
+            Within(detail.LineUp, area); Assert.True(detail.LineUp.Height > 0);
+            Assert.False(detail.Fit.Overlaps(detail.LineUp)); Assert.False(detail.LineUp.Overlaps(detail.Metadata));
             Within(detail.Name, area); Within(detail.Metadata, area); Within(detail.Picture, area);
             for (int i = 0; i < actions; i++)
             {
                 var button = detail.Action(i); Within(button, area);
-                Assert.False(button.Overlaps(detail.Name)); Assert.False(button.Overlaps(detail.Metadata)); Assert.False(button.Overlaps(detail.Fit));
+                Assert.False(button.Overlaps(detail.Name)); Assert.False(button.Overlaps(detail.Metadata));
+                Assert.False(button.Overlaps(detail.Fit)); Assert.False(button.Overlaps(detail.LineUp));
                 Assert.True(button.Bottom <= detail.Picture.Y);
                 if (i > 0) Assert.False(button.Overlaps(detail.Action(i - 1)));
             }

@@ -90,10 +90,15 @@ public sealed class ScreenPicturesTests
             ("10-ground-raise", true, s => { s.ModeOn(); s.Calm(); s.Open("ground"); s.Tile("ground", "ground.add"); }),
             ("11-brushing", false, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.add"); s.Run(600); s.Hold(ShaperInput.Left); s.Run(900); }),
             ("12-copy-empty", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); }),
-            ("13-copy-held", false, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); }),
+            ("13-copy-held", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); }),
             ("13b-copy-fit", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); s.Do(p => p.SetSiteFit(true)); }),
             ("13c-copy-fit-ready", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); s.Do(p => p.SetSiteFit(true)); s.Run(300); s.FitPreview(); }),
             ("13d-copy-fit-options", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); s.Do(p => { p.SetSiteFit(true); p.SetSiteSupportMaterial(139); p.ToggleMoreOptions(); }); }),
+            ("13e-copy-50m-held", false, s => { s.ModeOn(); s.Copy50m(); s.Calm(); s.Pick("copy", "copy.paste"); s.LookFrom(new(-58, 72, -58), new(0, 34, 25), new(.25, 20.25, .25)); }),
+            ("13f-copy-50m-set-down", false, s => { s.ModeOn(); s.Copy50m(); s.Calm(); s.Pick("copy", "copy.paste"); s.LookFrom(new(-58, 72, -58), new(0, 34, 25), new(.25, 20.25, .25)); s.Click(ShaperInput.Left); s.Run(800); }),
+            ("13g-copy-small-held", false, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Run(300); s.ClearArea(); s.Calm(); s.Pick("copy", "copy.paste"); s.LookAt(new(1.3f, 21.3f, 13)); }),
+            ("13h-copy-lineup-beside", false, s => { s.ModeOn(); s.PlaceFirstHouse(); s.LookFrom(new(-4.5f, 29, 1.5f), new(4.5f, 20.3f, 13.5f), new(5.25, 20.25, 13.25)); }),
+            ("13i-copy-lineup-top", false, s => { s.ModeOn(); s.PlaceFirstHouse(); s.LookFrom(new(-6, 30, 2.5f), new(1.5f, 21.6f, 13.5f), new(1.5, 21.5, 13.5)); }),
             ("14-blueprints-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("15-blueprints-six", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("15b-blueprint-stopped", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); }),
@@ -249,6 +254,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     private void Begin()
     {
         config.Value.ShowBlockGrid = false;
+        config.Value.LineUpPieces = false;
         server = new ScreenServer { Script = MadeUp.Answer };
         for (int z = 0; z < 70; z++) for (int x = -40; x < 50; x++) for (int y = 34; y < 40; y++)
             server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(3 | 0xFF00));
@@ -282,6 +288,7 @@ internal sealed unsafe class ScreenStage : IDisposable
         planFrames = null;
         frames?.Dispose();
         config.Value.ShowBlockGrid = false;
+        config.Value.LineUpPieces = false;
         gallery?.Dispose();
         client?.Dispose();
         client = null;
@@ -342,6 +349,62 @@ internal sealed unsafe class ScreenStage : IDisposable
         aim = t < 20 ? new CrosshairTargetSource.CrosshairSample(true, false, new WorldPosition(hit.X, hit.Y, hit.Z), Vector3.UnitY)
             : new CrosshairTargetSource.CrosshairSample(false, false, null, null);
         if (client is not null) Run(150);
+    }
+
+    /// <summary>The view turns from <paramref name="eye"/> to <paramref name="to"/>, with the crosshair hitting <paramref name="hit"/>.</summary>
+    public void LookFrom(Vector3 eye, Vector3 to, WorldPosition hit)
+    {
+        ScreenLibrary.Camera(eye, to, 60, Ground);
+        aim = new CrosshairTargetSource.CrosshairSample(true, false, hit, Vector3.UnitY);
+        if (client is not null) Run(200);
+    }
+
+    public void ClearArea() { On(() => client!.Send("sel", new ShaperArgs().Set("#0", "clear"))); Run(200); }
+
+    /// <summary>A 100 × 100 × 100 (50 m) copy with a stone keep inside, copied and selection cleared.</summary>
+    public void Copy50m()
+    {
+        for (int x = -8; x <= 8; x++) for (int z = 42; z <= 58; z++) for (int y = 40; y < 54; y++)
+            if (x is -8 or 8 || z is 42 or 58 || y is 40 or 53)
+                server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(132 | 0xFF00));
+        On(() =>
+        {
+            client!.Send("pos1", new ShaperArgs().Set("pos", new CellPos(-50, 40, 0)));
+            client.Send("pos2", new ShaperArgs().Set("pos", new CellPos(49, 139, 99)));
+        });
+        Run(300);
+        Copy();
+        Run(400);
+        ClearArea();
+        // Existing blocks overlapping part of the keep so the preview shows both green and yellow faces.
+        for (int x = -4; x <= 4; x++) for (int z = 46; z <= 54; z++) for (int y = 40; y < 44; y++)
+            server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(130 | 0xFF00));
+    }
+
+    /// <summary>Copies a 12 × 6 × 10 house, turns on "Line up with the last piece", and places the first piece at (-3..8, 40..45, 22..31).</summary>
+    public void PlaceFirstHouse()
+    {
+        for (int x = -2; x <= 9; x++) for (int z = 22; z <= 31; z++) for (int y = 40; y < 46; y++)
+            if (x is -2 or 9 || z is 22 or 31 || y == 45)
+                server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(130 | 0xFF00));
+        On(() =>
+        {
+            client!.Send("pos1", new ShaperArgs().Set("pos", new CellPos(-2, 40, 22)));
+            client.Send("pos2", new ShaperArgs().Set("pos", new CellPos(9, 45, 31)));
+        });
+        Run(300);
+        Copy();
+        Run(300);
+        ClearArea();
+        Do(p => p.SetLineUpPieces(true));
+        Pick("copy", "copy.paste");
+        LookFrom(new(-4, 29, 2), new(1.5f, 21.5f, 13.5f), new(1.25, 20.25, 11.25));
+        Click(ShaperInput.Left);
+        Run(700);
+        Build();
+        Run(500);
+        if (On(() => Panel.LastPlacedPiece) is null) Broken.Add("last piece was not recorded");
+        Calm();
     }
 
     public void ModeOn() { On(() => client!.SwitchMode(true)); Run(100); }

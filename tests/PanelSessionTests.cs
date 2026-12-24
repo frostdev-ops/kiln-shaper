@@ -21,6 +21,7 @@ public sealed class PanelSessionTests
         public ShaperSelectionState Selection { get; set; } = new(1, new(SelectionShape.Cuboid, new(0, 0, 0, 2, 2, 2), 1, []), new(0, 0, 0), new(1, 1, 1), 8);
         public bool Temporary { get; set; }
         public bool ShowBlockGrid { get; set; }
+        public bool LineUpPieces { get; set; }
         /// <summary>1.5.1: R or M is on its way to the server (a paste preview must not be applied meanwhile).</summary>
         public bool ClipboardTurnPending { get; set; }
         public CellPos? Aim { get; set; }
