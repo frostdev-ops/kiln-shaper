@@ -99,6 +99,12 @@ public sealed class ScreenPicturesTests
             ("16i-props-stopped-move-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); s.ZoneStops("prop-move"); }),
             ("16j-remove-stopped", true, s => { s.ModeOn(); s.MarkArea(); s.ZoneOver("prop-delete"); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.objects"); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
+            ("17b-area-grid-card", true, s => { s.ModeOn(); s.MarkArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.Open("area"); }),
+            ("17c-area-grid-mode", false, s => { s.ModeOn(); s.MarkOddArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); }),
+            ("17d-area-grid-hand", false, s => { s.ModeOn(); s.MarkOddArea(); s.Do(p => p.SetBlockGrid(true)); s.ModeOff(); s.Calm(); }),
+            ("17e-area-grid-marking", false, s => { s.ModeOn(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.LookAt(ScreenStage.CornerA); s.Click(ShaperInput.Left); s.LookAt(new(4.5f, 20, 15.5f)); }),
+            ("17f-area-grid-plan", false, s => { s.ModeOn(); s.MarkOddArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.PlanOverlay(); }),
+            ("17g-area-grid-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("area"); }),
             ("18-area-curve", true, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); }),
             ("19-history", true, s => { s.Edits(); s.ModeOn(); s.Calm(); s.Open("history"); }),
             ("19c-history-stopped", true, s => { s.Edits(); s.Stopped("undo"); s.ModeOn(); s.Calm(); s.Open("history"); s.Run(600); s.Do(p => p.StepHistory("undo")); }),
@@ -166,7 +172,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     private ShaperClient? client;
     private ScreenInput? input;
     private ScreenServer server = null!;
-    private EventSubscription? frames;
+    private EventSubscription? frames, planFrames;
     private IDisposable? gallery;
     private CrosshairTargetSource.CrosshairSample? aim;
     public List<string> Broken { get; } = [];
@@ -228,6 +234,7 @@ internal sealed unsafe class ScreenStage : IDisposable
 
     private void Begin()
     {
+        config.Value.ShowBlockGrid = false;
         server = new ScreenServer { Script = MadeUp.Answer };
         for (int z = 0; z < 70; z++) for (int x = -40; x < 50; x++) for (int y = 34; y < 40; y++)
             server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(3 | 0xFF00));
@@ -257,7 +264,10 @@ internal sealed unsafe class ScreenStage : IDisposable
         korean?.Dispose();
         korean = null;
         MadeUp.Language = "en-us";
+        planFrames?.Dispose();
+        planFrames = null;
         frames?.Dispose();
+        config.Value.ShowBlockGrid = false;
         gallery?.Dispose();
         client?.Dispose();
         client = null;
@@ -321,6 +331,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     }
 
     public void ModeOn() { On(() => client!.SwitchMode(true)); Run(100); }
+    public void ModeOff() { On(() => client!.SwitchMode(false)); Run(100); }
 
     /// <summary>Waits until the last toast has gone, so a picture shows only what its own moment says.</summary>
     public void Calm()
@@ -344,6 +355,56 @@ internal sealed unsafe class ScreenStage : IDisposable
         LookAt(CornerA); Click(ShaperInput.Left);
         LookAt(CornerB); Click(ShaperInput.Right);
         LookAt(Rest);
+    }
+
+    /// <summary>An odd-sized 21 × 7 × 17 area centred in view so the gold centre square, every-8th lines and far walls all show.</summary>
+    public void MarkOddArea()
+    {
+        On(() =>
+        {
+            client!.Send("pos1", new ShaperArgs().Set("pos", new CellPos(-8, 39, 18)));
+            client.Send("pos2", new ShaperArgs().Set("pos", new CellPos(12, 45, 34)));
+        });
+        Run(300);
+        LookAt(new(1.25f, 20.5f, 13.25f));
+    }
+
+    /// <summary>Overhead Plan View looking down at the marked area through the real <see cref="PlanView.PlanViewRenderer"/>
+    /// and <see cref="Preview.WorldCanvas"/>.</summary>
+    public void PlanOverlay()
+    {
+        var eye = new Vector3(1.25f, 34.5f, 5.5f);
+        var focus = new Vector3(1.25f, 20.0f, 13.25f);
+        ScreenLibrary.Camera(eye, focus, 60, Ground);
+        var f = Vector3.Normalize(focus - eye);
+        float yaw = MathF.Atan2(f.X, f.Z), pitch = -MathF.Asin(f.Y);
+        var q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch);
+        var pose = new CameraPose(new WorldPosition(eye.X, eye.Y, eye.Z), q);
+        On(() =>
+        {
+            client!.TargetSource = new PlanOverlayTarget();
+            planFrames = Events.On<RenderFrameEvent>(frame =>
+            {
+                if (!frame.PlayHudShown) return;
+                var sink = new PlanView.RenderDrawPlanSink(frame.PlayHud);
+                var visual = new CameraVisualSnapshot(pose, 60f, frame.Width / Math.Max(1f, frame.Height), 0.1f, 4000f,
+                    frame.Frame, frame.Frame, 1, TimeSpan.FromMilliseconds(2));
+                var world = new Preview.WorldCanvas(sink, Preview.ViewLens.Of(visual, PlanView.PlanViewport.Full(frame.Width, frame.Height)), frame.Scale);
+                float u = ShaperHints.Scale(frame.Width, frame.Height);
+                PlanView.PlanViewRenderer.DrawSelection(world, sink, client.Grid, client.Selection, null, u,
+                    showBlockGrid: client.ShowBlockGrid, snapToFace: config.Value.SnapToFace);
+                var bar = PlanView.PlanViewRenderer.LayTopBar(frame.Width, u, "F6", "Home", false, 16, sink.MeasureTextWidth, ShaperTextScale.Current);
+                PlanView.PlanViewRenderer.DrawTopBar(sink, bar, null, false);
+            });
+        });
+        Run(300);
+    }
+
+    private sealed class PlanOverlayTarget : IShaperTargetSource
+    {
+        public bool Active => true;
+        public bool DrawsOwnMarker => true;
+        public ShaperTarget? Read(in ShaperTargetFrame frame) => ShaperTarget.Unavailable(drawsOwnMarker: true);
     }
 
     public void CurvePoints()
