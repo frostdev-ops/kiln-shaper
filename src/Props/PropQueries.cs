@@ -117,11 +117,8 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
             if (along.LengthSquared() > 64 * 64 || direction.LengthSquared() < 1e-6f ||
                 Vector3.Dot(Vector3.Normalize(direction), Vector3.Normalize(along)) < .95f)
                 return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "props.refusals.aim_nearby")));
-            var a = context.World.CellOf(new(hit.X - 2, hit.Y - 2, hit.Z - 2));
-            var b = context.World.CellOf(new(hit.X + 2, hit.Y + 2, hit.Z + 2));
-            selected = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
-                .Where(p => Props.Catalogue.ResolveObject(p.Template) is not null && (p.Flags & PropFlags.Altar) == 0)
-                .OrderBy(p => DistanceSquared(p.Position, hit)).Take(1).ToArray();
+            selected = PropAim.At(context.World, Props, hit, context.Args.GetBool(PropAim.OnObject),
+                p => (p.Flags & PropFlags.Altar) == 0 && Props.Catalogue.ResolveObject(p.Template) is not null) is { } aimed ? [aimed] : [];
         }
         else if (context.Selection is { } selection)
         {
@@ -148,7 +145,7 @@ public sealed class NearbyWallsOperation : PropReadOperation
     /// the player aims at (<see cref="PropLook"/>, under <c>look</c>): the Props tool's hint row and tab. It rides on this
     /// request, so it costs no extra reads. PERF-5: with <see cref="LookOnly"/> only that is answered, and the objects around
     /// the player aren't looked at (in a large base there are thousands).</summary>
-    public override string Usage => "props-walls [look.x look.y look.z] [aimed]";
+    public override string Usage => "props-walls [look.x look.y look.z look.object] [aimed]";
 
     /// <summary>The key that asks for the aimed object only; the answer carries it too when the walls weren't looked for.</summary>
     public const string LookOnly = "aimed";
@@ -179,7 +176,7 @@ public sealed class NearbyWallsOperation : PropReadOperation
             try
             {
                 PropGeometry.Validate(hit);
-                if (PropHands.OnAim(players, context.Caller.Player, hit) && PropHands.Look(context, Props, hit)?.EncodeFitting() is { } look)
+                if (PropHands.OnAim(players, context.Caller.Player, hit) && PropHands.Look(context, Props, hit, context.Args.GetBool(PropLook.OnObject))?.EncodeFitting() is { } look)
                     data.Set(PropLook.Key, look);
             }
             catch (ArgumentException) { }

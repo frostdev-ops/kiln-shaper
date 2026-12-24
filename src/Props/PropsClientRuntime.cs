@@ -127,6 +127,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             catch (ArgumentException) { target = null; }
         }
         Model.Target(target, normal);
+        Model.Aimed = aimed;
         placementTool.Tick();
         // A game screen or menu over the world doesn't put a held object back; leaving Shaper mode, dying or losing the
         // right to use props does.
@@ -256,8 +257,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         }
     }
     /// <summary>ui-target: the object under the crosshair that the hands-on keys would act on, highlighted: its outline when
-    /// it is a building piece Shaper knows, else a ring at its foot; gold when it can be picked up, copied or placed again,
-    /// warm when it can't (the hint row says why).</summary>
+    /// it is a building piece Shaper knows, the box round its body when it is large, else a ring at its foot; gold when it can
+    /// be picked up, copied or placed again, warm when it can't (the hint row says why).</summary>
     internal static void DrawLook(KilnShaper.Preview.WorldCanvas draw, PropLook look, PropWallOutline[] walls, long now)
     {
         if (!double.IsFinite(look.Position.X) || !double.IsFinite(look.Position.Y) || !double.IsFinite(look.Position.Z)) return;
@@ -267,6 +268,13 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         {
             if (wall.Entity.Value != look.Entity) continue;
             DrawOutline(draw, wall.Position, wall.Rotation, wall.Size, colour, KilnShaper.Preview.TargetLook.PropLine);
+            return;
+        }
+        if (look.Body is { } body)
+        {
+            var middle = Vector3.Transform((body.Low + body.High) / 2, look.Rotation);
+            DrawOutline(draw, new(look.Position.X + middle.X, look.Position.Y + middle.Y, look.Position.Z + middle.Z), look.Rotation,
+                body.High - body.Low, colour, KilnShaper.Preview.TargetLook.PropLine);
             return;
         }
         double radius = .75 * (float.IsFinite(look.Size) && look.Size > 0 ? Math.Clamp(look.Size, .25f, 8f) : 1);

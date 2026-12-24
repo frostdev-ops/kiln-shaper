@@ -376,8 +376,36 @@ public sealed class PropWorldKilnTests
         Assert.False(world.Prepare());
     }
 
+    [Fact]
+    public void A_kind_s_shapes_are_read_once_and_only_when_the_game_s_data_is_there()
+    {
+        kiln.DataReady = false;
+        Assert.Null(world.BodyOf(PropsCatalogueTests.ChairId));
+        Assert.Equal(0, kiln.ShapeReads);
+        kiln.DataReady = true;
+        Assert.NotNull(world.BodyOf(PropsCatalogueTests.ChairId));
+        Assert.NotNull(world.BodyOf(PropsCatalogueTests.ChairId));
+        Assert.Null(world.BodyOf(new("00000000-0000-4000-8000-000000000099"))); // no shapes: Kiln throws
+        Assert.Null(world.BodyOf(new("00000000-0000-4000-8000-000000000099")));
+        Assert.Equal(2, kiln.ShapeReads);
+        world.Reset();
+        Assert.NotNull(world.BodyOf(PropsCatalogueTests.ChairId));
+        Assert.Equal(3, kiln.ShapeReads);
+    }
+
     private sealed class FakeKiln : IPropKiln
     {
+        public bool DataReady { get; set; } = true;
+        public int ShapeReads;
+        public System.Text.Json.Nodes.JsonNode? Shapes(Guid template)
+        {
+            ShapeReads++;
+            if (template != PropsCatalogueTests.ChairId) throw new KeyNotFoundException("no component ColliderResourceComponent");
+            return System.Text.Json.Nodes.JsonNode.Parse("""
+                {"path":"ColliderResourceComponent","value":{"colliders":[{"dataArray":[{"$type":"SphereColliderData","flags":{"isA":["Solid"]},
+                "offset":{"x":0,"y":0,"z":0},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":0.5}]}]}}
+                """);
+        }
         public readonly Dictionary<EntityId, PlacedProp> Live = [];
         public readonly List<BuildOptions> Writes = [];
         public uint PlacedItem;

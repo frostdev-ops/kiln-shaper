@@ -171,9 +171,9 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     {
         if (Shown is not null) { PickUp(); return true; }
         var grid = model.Snapshot;
-        var point = new WorldPosition(grid.Origin.X + (click.Cell.X + .5) * grid.CellSize,
-            grid.Origin.Y + (click.Cell.Y + .5) * grid.CellSize, grid.Origin.Z + (click.Cell.Z + .5) * grid.CellSize);
-        model.Send("props-select", new ShaperArgs().Set("aim", true).Set("x", point.X).Set("y", point.Y).Set("z", point.Z));
+        var (point, entity) = model.Aimed ?? (new WorldPosition(grid.Origin.X + (click.Cell.X + .5) * grid.CellSize,
+            grid.Origin.Y + (click.Cell.Y + .5) * grid.CellSize, grid.Origin.Z + (click.Cell.Z + .5) * grid.CellSize), 0u);
+        model.Send("props-select", PropAim.Ask(point, entity != 0));
         return true;
     }
 

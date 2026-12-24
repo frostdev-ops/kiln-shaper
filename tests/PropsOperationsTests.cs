@@ -481,7 +481,16 @@ internal sealed class PropsBackendFake : IPropWorld
     public PlacedProp? Get(EntityId e) => Live.GetValueOrDefault(e);
     /// <summary>PERF-5: the boxes the objects were asked for in.</summary>
     public readonly List<CellBox> Queries = [];
-    public IReadOnlyList<PlacedProp> Query(CellBox box) { Queries.Add(box); return Live.Values.ToArray(); }
+    public IReadOnlyList<PlacedProp> Query(CellBox box)
+    {
+        Queries.Add(box);
+        return Live.Values.Where(p => Within?.CellOf(p.Position) is not { } c || box.Contains(c)).ToArray();
+    }
+    /// <summary>Set: only the objects whose point is in the box are found, as Kiln does it.</summary>
+    public IShaperWorld? Within;
+    /// <summary>The solid shapes of each kind (missing: not known).</summary>
+    public readonly Dictionary<Guid, PropBody> Bodies = [];
+    public PropBody? BodyOf(Guid template) => Bodies.GetValueOrDefault(template);
     public IReadOnlyList<Kiln.PropGeometry> Geometry { get; set; } = [];
     public List<WorldAabb> OverlapQueries { get; } = [];
     public IReadOnlyList<Kiln.PropGeometry> Overlaps(WorldPosition min, WorldPosition max)

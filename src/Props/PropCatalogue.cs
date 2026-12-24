@@ -173,11 +173,13 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     // 1.5.1: the game's own landmark pieces, plain models with a collider and nothing else (kfc dump of 12-11, 19
     // templates): the crescent crown of every Elixir Well's entry tower (Elixir_Well_Prop), the statues and the lore
     // monolith. Their names start with no family above, so a copy skipped them without a word (player report 12-11).
+    // 1.11.2: the huge waterwheels, which no item places (player report 12-24). The game's other Animated_* are moving platforms and traps.
     private static readonly string[] WorldFamilies =
     [
         "Scatter_Loot_", "Loot_", "LootChest_", "LootPickup_", "Props_", "Buildings_", "Dummy_Prop_", "dungeons_",
         "Flower_Pot_", "Craftingstation_",
         "Elixir_Well_Prop", "Ancient_Deco_", "Ancients_Deco_", "Desert_Deco_", "Underworld_Deco_", "Ancients_Lore_Monolith_",
+        "Animated_Watermill_",
     ];
 
     /// <summary>s8-1218 (main, 12-04): the game's families (Kiln 32.18 <c>TemplateInfo.Family</c>) that are clearly not a

@@ -77,6 +77,9 @@ public interface IPropWorld
     PropActionResult MoveInPlace(EntityId entity, WorldPosition position, Quaternion rotation, float? scale, BuildOptions options) =>
         PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.no_move_in_place"));
 
+    /// <summary>What the crosshair meets of objects of this kind; null when it has nothing solid, or that isn't known.</summary>
+    PropBody? BodyOf(Guid template) => null;
+
     /// <summary>prop-hands: what players call the object (Kiln's never-empty <see cref="PlacedProp.DisplayName"/>).</summary>
     string NameOf(PlacedProp prop) => prop.DisplayName;
 }
@@ -119,6 +122,11 @@ internal interface IPropKiln
     bool RollsLoot(EntityId entity);
     bool TemplatesAvailable { get; }
     IReadOnlyList<TemplateInfo> Templates { get; }
+    /// <summary>The game's data can be read.</summary>
+    bool DataReady { get; }
+    /// <summary>A template's <c>ColliderResourceComponent</c> in the game's data; throws when it has none. Costs no look at the
+    /// objects in the world.</summary>
+    System.Text.Json.Nodes.JsonNode? Shapes(Guid template);
     /// <summary>The same list as long as the game's items stay the same (Kiln makes a new one when a mod or a data pack
     /// changes them).</summary>
     IReadOnlyList<ItemInfo> Items { get; }
@@ -176,6 +184,9 @@ internal sealed class PropKiln : IPropKiln
     public bool RollsLoot(EntityId entity) => World.Available && World.Has(entity, "RandomLoot") && World.Has(entity, "RandomLootContainer");
     public bool TemplatesAvailable => Spawn.Available;
     public IReadOnlyList<TemplateInfo> Templates => Spawn.Templates;
+    public bool DataReady => Content.GameDataAvailable && Content.Ready;
+    [RequiresCapability("kiln.gamedata")]
+    public System.Text.Json.Nodes.JsonNode? Shapes(Guid template) => Content.Templates.Get(template)?.GetJson("ColliderResourceComponent");
     public IReadOnlyList<ItemInfo> Items => Kiln.Items.Available ? Kiln.Items.All : [];
     public Guid? TemplateOf(uint item) => Build.TemplateOf(item);
 }
@@ -259,6 +270,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     {
         catalogue.Reset();
         bodies.Reset();
+        shapes.Clear();
         attachmentTold = false;
     }
 
@@ -332,6 +344,18 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     {
         try { return prop.DisplayName; }
         catch (KilnUnavailableException) { return Catalogue.ResolveObject(prop.Template)?.DisplayName ?? prop.TemplateName; }
+    }
+
+    // By kind, read when it is first asked for: a server has thousands of kinds, a base a few hundred.
+    private readonly Dictionary<Guid, PropBody?> shapes = [];
+
+    public PropBody? BodyOf(Guid template)
+    {
+        if (shapes.TryGetValue(template, out var known) || !kiln.DataReady) return known;
+        try { known = PropBody.Read(kiln.Shapes(template)); }
+        catch (KilnUnavailableException) { return null; }
+        catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException) { /* no body */ }
+        return shapes[template] = known;
     }
     public bool ScaleAvailable => kiln.ScaleAvailable;
     public PropIdentityState IdentityState(EntityId entity)

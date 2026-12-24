@@ -35,14 +35,20 @@ public enum PropHandKey
 /// <param name="Copy">Why it can't be copied, or null.</param>
 /// <param name="CopyBrief">The hint row's word for <paramref name="Copy"/>.</param>
 /// <param name="Place">Why Place more can't use it, or null.</param>
+/// <param name="Body">The box around the body of a large object, at its size and not turned, from its own point; null for one the
+/// ring shows well enough.</param>
 public sealed record PropLook(uint Entity, string Name, PropTemplate? Template, WorldPosition Position, Quaternion Rotation, float Size,
-    uint Icon, string? Move = null, string? MoveBrief = null, string? Copy = null, string? CopyBrief = null, string? Place = null)
+    uint Icon, string? Move = null, string? MoveBrief = null, string? Copy = null, string? CopyBrief = null, string? Place = null,
+    (Vector3 Low, Vector3 High)? Body = null)
 {
     /// <summary>The answer's key in <c>props-walls</c> data.</summary>
     public const string Key = "look";
 
     /// <summary>The request's keys: the crosshair's hit point.</summary>
     public const string X = "look.x", Y = "look.y", Z = "look.z";
+
+    /// <summary>The request's key: that point is on an object (<see cref="PropAim.OnObject"/>).</summary>
+    public const string OnObject = "look.object";
 
     /// <summary>It can be picked up.</summary>
     public bool CanMove => Move is null && Template is not null;
@@ -61,12 +67,12 @@ public sealed record PropLook(uint Entity, string Name, PropTemplate? Template, 
     public WorldPosition ClientPoint { get; init; }
 
     private sealed record Wire(uint E, string N, string? T, double[] P, float[] Q, float S, uint I, string? M, string? MB, string? C,
-        string? CB, string? PL);
+        string? CB, string? PL, float[]? B = null);
 
     /// <summary>One bounded value for the result.</summary>
     public string Encode() => JsonSerializer.Serialize(new Wire(Entity, Name, Template is null ? null : PropChoiceWire.Encode(Template),
         [Position.X, Position.Y, Position.Z], [Rotation.X, Rotation.Y, Rotation.Z, Rotation.W], Size, Icon, Move, MoveBrief, Copy,
-        CopyBrief, Place));
+        CopyBrief, Place, Body is { } b ? [b.Low.X, b.Low.Y, b.Low.Z, b.High.X, b.High.Y, b.High.Z] : null));
 
     /// <summary>The bounded value as one protocol value fits it (<see cref="ShaperProtocol.MaxText"/> UTF-8 bytes, and what
     /// <see cref="Decode"/> takes): long reasons and a long name are cut short first; null when even that doesn't fit.</summary>
@@ -96,7 +102,8 @@ public sealed record PropLook(uint Entity, string Name, PropTemplate? Template, 
             PropTemplate? template = null;
             if (w.T is not null && (template = PropChoiceWire.Decode(w.T)) is null) return null;
             static string? Words(string? s) => s is { Length: > 0 and <= 1024 } ? s : null;
-            return new(w.E, w.N, template, p, q, w.S, w.I, Words(w.M), Words(w.MB), Words(w.C), Words(w.CB), Words(w.PL));
+            (Vector3, Vector3)? body = w.B is { Length: 6 } b && b.All(n => Math.Abs(n) <= 1024) ? (new(b[0], b[1], b[2]), new(b[3], b[4], b[5])) : null;
+            return new(w.E, w.N, template, p, q, w.S, w.I, Words(w.M), Words(w.MB), Words(w.C), Words(w.CB), Words(w.PL), body);
         }
         catch (Exception e) when (e is JsonException or ArgumentException) { return null; }
     }
@@ -133,9 +140,6 @@ internal static class PropHands
 {
     /// <summary>How far from where the player stands an object may be picked up from, or put down (admins: no limit).</summary>
     public const double ReachMetres = 128;
-
-    /// <summary>How far from the crosshair's hit the aimed object's own point may be.</summary>
-    public const double LookMetres = 2;
 
     /// <summary>Why <paramref name="prop"/> can't be picked up (null: it can).</summary>
     public static string? MoveRefusal(OperationContext ctx, IPropWorld props, PlacedProp prop, out string? brief)
@@ -227,16 +231,11 @@ internal static class PropHands
             (along.LengthSquared() < 1e-6f || Vector3.Dot(Vector3.Normalize(direction), Vector3.Normalize(along)) >= .95f);
     }
 
-    /// <summary>The object nearest <paramref name="hit"/> that players can see (logic the world runs on is skipped), with the
-    /// answers for the hint row; null when there is none within <see cref="LookMetres"/>.</summary>
-    public static PropLook? Look(OperationContext ctx, IPropWorld props, WorldPosition hit)
+    /// <summary>The object at <paramref name="hit"/> (<see cref="PropAim.At"/>) that players can see (logic the world runs on is
+    /// skipped), with the answers for the hint row; null when there is none.</summary>
+    public static PropLook? Look(OperationContext ctx, IPropWorld props, WorldPosition hit, bool onObject = false)
     {
-        var a = ctx.World.CellOf(new(hit.X - LookMetres, hit.Y - LookMetres, hit.Z - LookMetres));
-        var b = ctx.World.CellOf(new(hit.X + LookMetres, hit.Y + LookMetres, hit.Z + LookMetres));
-        var prop = props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
-            .Where(p => Visible(props, p) && Distance(p.Position, hit) <= LookMetres * LookMetres * 3)
-            .OrderBy(p => Distance(p.Position, hit)).FirstOrDefault();
-        if (prop is null) return null;
+        if (PropAim.At(ctx.World, props, hit, onObject, p => Visible(props, p)) is not { } prop) return null;
         var template = (prop.Flags & PropFlags.Altar) != 0 ? null : props.Catalogue.ResolveObject(prop.Template);
         string name = props.NameOf(prop);
         if (name.Length > 256) name = name[..256];
@@ -244,7 +243,14 @@ internal static class PropHands
         string? copy = CopyRefusal(ctx, props, prop, out var copyBrief);
         return new(prop.Entity.Value, name, template, prop.Position, Quaternion.Normalize(prop.Rotation), PlaceSize(props, prop),
             template?.ItemId is { } item and not 0 ? item : prop.ItemId is not (0 or uint.MaxValue) ? prop.ItemId : 0,
-            move, moveBrief, copy, copyBrief, PlaceRefusal(ctx, props, prop));
+            move, moveBrief, copy, copyBrief, PlaceRefusal(ctx, props, prop), Large(props, prop));
+    }
+
+    // The box round the body of an object that reaches far from its own point, where the ring would be.
+    private static (Vector3, Vector3)? Large(IPropWorld props, PlacedProp prop)
+    {
+        float size = Math.Abs(prop.Scale.X);
+        return props.BodyOf(prop.Template) is { } body && body.Reach * size > PropAim.NearMetres ? (body.Low * size, body.High * size) : null;
     }
 
     /// <summary>What a hand does with an object, for the sentences that say it can't.</summary>
@@ -293,8 +299,6 @@ internal static class PropHands
     private static bool Visible(IPropWorld props, PlacedProp p) =>
         !props.Catalogue.IsLiving(p) && ((p.Flags & (PropFlags.Altar | PropFlags.Placed)) != 0 ||
             props.Catalogue.ResolveObject(p.Template) is not null || props.Catalogue.IsBlocked(p.Template));
-
-    private static double Distance(WorldPosition a, WorldPosition b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z);
 }
 
 /// <summary>prop-hands: the player put a held object back (Esc, another item, the mode ended): the server forgets that

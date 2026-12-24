@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- You can aim at big objects anywhere on them. Before, Shaper only found an object close to its own middle or foot, so a tall tree or a big wheel was hard to pick. A frame shows the whole object.
+- The huge waterwheels out in the world are objects for Shaper now: you can select, copy, move and remove them, and an area takes them when their axle is in it.
+- With several objects close together, Shaper takes the one the crosshair is on. Before, it was the one whose middle was nearest.
+
 ## 1.11.1 — The right button on the Props card
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

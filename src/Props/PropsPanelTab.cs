@@ -212,7 +212,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.select_aimed") + "##props.select.aim", beside: true))
             {
                 if (Crosshair.Available && Crosshair.TryGet(out var hit) && hit.Position is { } p)
-                    model.Send("props-select", new ShaperArgs().Set("aim", true).Set("x", p.X).Set("y", p.Y).Set("z", p.Z));
+                    model.Send("props-select", PropAim.Ask(p, hit.HasEntity));
                 else model.NothingAimed();
             }
             CardRows.Say(ui, kit, state.Selected == 1 ? ShaperLocale.Get("props.panel.selected_count_one", 1) : ShaperLocale.Get("props.panel.selected_count_other", state.Selected));

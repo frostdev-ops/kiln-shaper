@@ -115,6 +115,11 @@ public sealed class PropsClientModel : IDisposable
     /// <summary>prop-hands: the Props tab drew within the last half second.</summary>
     public bool TabShowing(long now) { lock (gate) return tabSeen != 0 && now - tabSeen < 500; }
 
+    /// <summary>What the crosshair (in Plan View the pointer) is on: the point, and the player's own game's entity there (0: none).
+    /// Null: on nothing in reach. Set each tick.</summary>
+    internal (WorldPosition Point, uint Entity)? Aimed { get { lock (gate) return aimed; } set { lock (gate) aimed = value; } }
+    private (WorldPosition Point, uint Entity)? aimed;
+
     /// <summary>prop-hands: forgets the aimed object (the crosshair left it).</summary>
     public void ClearLook() { lock (gate) if (state.Look is not null) state = state with { Look = null }; }
 
@@ -132,6 +137,7 @@ public sealed class PropsClientModel : IDisposable
         var args = new ShaperArgs();
         if (!walls) args.Set(NearbyWallsOperation.LookOnly, true);
         if (look is { } p) args.Set(PropLook.X, p.X).Set(PropLook.Y, p.Y).Set(PropLook.Z, p.Z);
+        if (look is not null && clientEntity != 0) args.Set(PropLook.OnObject, true);
         uint id = session.Send("props-walls", args);
         lock (gate)
         {

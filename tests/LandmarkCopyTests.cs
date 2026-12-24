@@ -52,6 +52,8 @@ public sealed class LandmarkCopyTests
     [InlineData("Desert_Deco_Statue_03_b", "Prop", true)]
     [InlineData("Underworld_Deco_Statue_02", "Prop", true)]
     [InlineData("Ancients_Lore_Monolith_01_a", "Prop", true)]
+    [InlineData("Animated_Watermill_03_AbsolutelyHuge", "Prop", true)]
+    [InlineData("Animated_Plattform_4m_round", "Switch", false)]
     [InlineData("LoreText_ancientLands_Ancients_Ministory_02_elixirCultivation_01", "Prop", false)]
     [InlineData("Teleport_Platform_SavePoint_Gameplay", "Teleporter", false)]
     public void The_games_landmark_pieces_are_world_objects(string name, string family, bool taken)
