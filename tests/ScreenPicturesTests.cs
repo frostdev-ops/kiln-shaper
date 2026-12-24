@@ -116,6 +116,14 @@ public sealed class ScreenPicturesTests
             ("15d-blueprint-delete", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.AskToDelete(); }),
             ("15e-blueprint-delete-korean", true, s => { s.Korean(); s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.AskToDelete(); }),
             ("15f-blueprint-stopped-delete", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.BlueprintStopped(); s.AskToDelete(); }),
+            // "Put it on the marked corner": beside Place it for a blueprint of this PC, your server copy and the server library; on the
+            // Paste page; and what stands in the world after it.
+            ("15g-blueprint-on-mark", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); }),
+            ("15h-blueprint-on-mark-copy", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); s.Run(900); s.ServerBlueprint(library: false); }),
+            ("15i-blueprint-on-mark-library", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); s.Run(900); s.ServerBlueprint(library: true); }),
+            ("15j-blueprint-on-mark-set-down", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); s.Run(600); s.BlueprintOnMark(); }),
+            ("13r-copy-on-mark-nothing", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Run(300); s.ClearArea(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); }),
+            ("13s-copy-on-mark-set-down", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); s.Run(300); s.Do(p => p.PasteOnMark()); s.Run(1500); }),
             ("16-props", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); }),
             ("16b-props-position", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
             ("16c-props-move", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
@@ -208,6 +216,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     private EventSubscription? frames, planFrames;
     private Preview.BlockGrid.Memory planGrid;
     private IDisposable? gallery;
+    private SharePanelActions? bridge;
     private CrosshairTargetSource.CrosshairSample? aim;
     public List<string> Broken { get; } = [];
 
@@ -290,7 +299,7 @@ internal sealed unsafe class ScreenStage : IDisposable
         client.Start();
         Panel = (ShaperPanel)typeof(ShaperClient).GetField("panel", ScreenLibrary.Any)!.GetValue(client)!;
         var actions = new SharePanelActions(client, new ShareGalleryClient(new HttpClient(new EmptyGallery())), Path.Combine(home, "schematics"), Path.Combine(home, "exports"), new NoDesktop());
-        gallery = ShaperSchematicActions.Register(actions);
+        gallery = ShaperSchematicActions.Register(bridge = actions);
         frames = Events.On<RenderFrameEvent>(client.OnFrame);
     }
 
@@ -913,6 +922,23 @@ internal sealed unsafe class ScreenStage : IDisposable
             ("ops.brush.label.smooth", 911, 22), ("ops.excavate.name", 2_048, 41), ("ops.set.name", 96, 64)];
         for (int i = 0; i < edits.Length; i++) server.World.HistoryList.Add(new(1008 - i, MadeUp.Text(edits[i].Name), edits[i].Cells, now.AddMinutes(-edits[i].Minutes)));
     }
+
+    /// <summary>"Put it on the marked corner" for the blueprint chosen on the card, its load ticked as the mod's tick does it.</summary>
+    public void BlueprintOnMark()
+    {
+        Do(p => p.PlaceOnMark());
+        for (int i = 0; i < 100 && On(() => Panel.ArmedTool) is null; i++) { On(() => bridge!.Tick()); Run(50); }
+        if (On(() => Panel.ArmedTool) is null) Broken.Add("the blueprint never came to the hand");
+        Run(1500);
+    }
+
+    /// <summary>A blueprint the server holds, chosen on the open card: the player's own copy there, or one of the server library.</summary>
+    public void ServerBlueprint(bool library) => Do(p =>
+    {
+        p.Blueprints.SetServer(library, [new("Old_mill", "Ada", 4_000, 1)]);
+        p.Blueprints.Tab = library ? BlueprintTab.ThisServer : BlueprintTab.Mine; // your own copy there counts as yours
+        p.Blueprints.Select((library ? "lib:" : "copy:") + "Old_mill");
+    });
 
     public void SaveBlueprints()
     {
