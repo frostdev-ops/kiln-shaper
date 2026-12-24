@@ -29,6 +29,41 @@ internal sealed class PropsAnswer
 /// <summary>What the Move &amp; copy page does with the props chosen.</summary>
 internal enum PropChange { Move, Turn, Copy, Remove }
 
+/// <summary>Which page of Props a preview belongs to. A preview has the card's foot, so its button must be the one the open page is
+/// about: a prop set down left "Place it" where the change page has "Preview removal", and a click there placed another one.</summary>
+internal static class PropsPages
+{
+    internal const int Choose = 0, Position = 1, Change = 2;
+
+    /// <summary>The server's name of a change.</summary>
+    internal static string Operation(PropChange change) => change switch
+    {
+        PropChange.Move => "prop-move",
+        PropChange.Turn => "prop-rotate",
+        PropChange.Copy => "prop-duplicate",
+        _ => "prop-delete",
+    };
+
+    /// <summary>The change page's preview it is; null: a new prop's or a held object's, or no prop's at all.</summary>
+    internal static PropChange? ChangeOf(PanelDraft draft)
+    {
+        if (draft.Parameters?.ContainsKey("held") == true) return null;
+        foreach (var change in Enum.GetValues<PropChange>()) if (Operation(change) == draft.Operation) return change;
+        return null;
+    }
+
+    /// <summary>The player went from the change page to one of the others, or to it. What was previewed or asked for there goes; the
+    /// prop stays in the hand.</summary>
+    internal static bool Left(int was, int page) => was == Change != (page == Change);
+
+    /// <summary>The page and the change to show with <paramref name="previewed"/>: the ones that are open, unless the card was opened
+    /// again with the preview of another page.</summary>
+    internal static (int Page, PropChange Change) With(PanelDraft? previewed, int page, PropChange change) =>
+        previewed is null || !previewed.Operation.StartsWith("prop-", StringComparison.Ordinal) ? (page, change)
+        : ChangeOf(previewed) is { } its ? (Change, its)
+        : (page == Change ? Position : page, change);
+}
+
 /// <summary>Discovered by M1/M3. Only intent is edited here; world changes are frozen panel drafts sent to the server.</summary>
 public sealed class PropsPanelTab : IShaperPanelTab
 {
@@ -83,13 +118,16 @@ public sealed class PropsPanelTab : IShaperPanelTab
         var frameTool = tool;
         bool offered = container.Anyway is { Offered: true };
         using var look = CardRows.Begin(ui, kit);
+        int was = page;
         if (CardRows.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page)) answer.Quiet(state);
+        if (PropsPages.Left(was, page)) container.Drop();
+        else (page, change) = PropsPages.With(container.Previewed, page, change);
         answer.See(state);
         switch (page)
         {
-            case 0: Choose(); break;
-            case 1: Position(); break;
-            case 2: Change(); break;
+            case PropsPages.Choose: Choose(); break;
+            case PropsPages.Position: Position(); break;
+            case PropsPages.Change: Change(); break;
             default: Hammer(); break;
         }
         // Only this frame's edits; never over a hands-on key's change at the same moment.
@@ -201,16 +239,16 @@ public sealed class PropsPanelTab : IShaperPanelTab
             else if (change == PropChange.Turn) Rotation(ofChosen: true);
             // Remove objects was easy to look for here: it is a tool of its own now
             else CardRows.Note(ui, kit, ShaperLocale.Get("props.panel.remove_all", ShaperLocale.Get("tools.fill.variants.objects"), ShaperLocale.Get("tools.fill.groups.clear")));
-            var (label, op) = change switch
+            string label = change switch
             {
-                PropChange.Move => (ShaperLocale.Get("props.panel.preview_move"), "prop-move"),
-                PropChange.Turn => (ShaperLocale.Get("props.panel.preview_turn"), "prop-rotate"),
-                PropChange.Copy => (ShaperLocale.Get("props.panel.preview_copy"), "prop-duplicate"),
-                _ => (ShaperLocale.Get("props.panel.preview_removal"), "prop-delete"),
+                PropChange.Move => ShaperLocale.Get("props.panel.preview_move"),
+                PropChange.Turn => ShaperLocale.Get("props.panel.preview_turn"),
+                PropChange.Copy => ShaperLocale.Get("props.panel.preview_copy"),
+                _ => ShaperLocale.Get("props.panel.preview_removal"),
             };
             if (offered) Anyway();
             string? why = state.Selected == 0 && context.Session.Selection.Selection is null ? ShaperLocale.Get("props.panel.select_first") : null;
-            if (container.Foot.Press(label + "##props.change", why, change == PropChange.Remove ? UiButtonKind.Destructive : UiButtonKind.Primary)) Stage(op);
+            if (container.Foot.Press(label + "##props.change", why, change == PropChange.Remove ? UiButtonKind.Destructive : UiButtonKind.Primary)) Stage(PropsPages.Operation(change));
             container.Foot.Say(state.Selected == 0 ? ShaperLocale.Get("props.panel.affects_area") : ShaperLocale.Get("props.panel.affects_selected"));
         }
 

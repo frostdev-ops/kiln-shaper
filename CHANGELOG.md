@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Props card: after you set down a prop, Remove no longer turns into "Place it". A preview now ends when you go to Move & copy or leave it. The prop stays in your hand.
+
 ## 1.11.0 — Line up your Blueprints
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

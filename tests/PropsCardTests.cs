@@ -150,6 +150,40 @@ public sealed class PropsCardTests
         }
     }
 
+    private static PanelDraft Asked(string operation, bool held = false) =>
+        new(operation, Parameters: held ? new Dictionary<string, string> { ["held"] = "1" } : new Dictionary<string, string>());
+
+    /// <summary>A prop was set down and Move &amp; copy, Remove was opened: "Place it" stood there and a click made another prop.</summary>
+    [Fact]
+    public void Going_to_the_change_page_or_from_it_ends_the_other_page_s_preview()
+    {
+        Assert.True(PropsPages.Left(PropsPages.Choose, PropsPages.Change));
+        Assert.True(PropsPages.Left(PropsPages.Position, PropsPages.Change));
+        Assert.True(PropsPages.Left(PropsPages.Change, PropsPages.Choose));
+        Assert.False(PropsPages.Left(PropsPages.Choose, PropsPages.Position)); // the prop is the same one on both
+        Assert.False(PropsPages.Left(PropsPages.Change, PropsPages.Change));
+    }
+
+    /// <summary>The card remembers its page: opened again with a preview from the world, it shows the page that one belongs to.</summary>
+    [Fact]
+    public void An_opened_card_shows_the_page_of_the_preview_that_has_its_foot()
+    {
+        foreach (var change in Enum.GetValues<PropChange>())
+        {
+            // a new prop, and what was picked up or copied by hand, is never one of the changes
+            foreach (var placed in new[] { Asked("prop-place"), Asked("prop-move", held: true), Asked("prop-duplicate", held: true) })
+            {
+                Assert.Equal((PropsPages.Position, change), PropsPages.With(placed, PropsPages.Change, change));
+                Assert.Equal((PropsPages.Choose, change), PropsPages.With(placed, PropsPages.Choose, change));
+            }
+            string operation = PropsPages.Operation(change);
+            Assert.Equal(change, PropsPages.ChangeOf(Asked(operation)));
+            Assert.Equal((PropsPages.Change, change), PropsPages.With(Asked(operation), PropsPages.Choose, PropChange.Move));
+            Assert.Equal((PropsPages.Change, change), PropsPages.With(null, PropsPages.Change, change));
+            Assert.Equal((PropsPages.Change, change), PropsPages.With(Asked("undo"), PropsPages.Change, change));
+        }
+    }
+
     /// <summary>Clockwise on the card and R do the same to a prop that is set down: it stays there and is shown turned.</summary>
     [Fact]
     public void Turning_on_the_card_keeps_a_prop_where_it_was_set_down()

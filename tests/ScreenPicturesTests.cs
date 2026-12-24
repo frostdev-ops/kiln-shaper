@@ -124,6 +124,9 @@ public sealed class ScreenPicturesTests
             ("16g-props-stopped-move", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); s.ZoneStops("prop-move"); }),
             ("16h-props-stopped-korean", true, s => { s.Korean(); s.ModeOn(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ZoneStops(); }),
             ("16i-props-stopped-move-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); s.ZoneStops("prop-move"); }),
+            ("16j-props-remove-after-preview", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.PropPreviewed(); s.ToRemove(); }),
+            ("16k-props-choose-after-removal", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.RemovalPreviewed(); s.ToChoose(); }),
+            ("16l-props-opened-with-preview", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.PropPreviewed(); }),
             ("16j-remove-stopped", true, s => { s.ModeOn(); s.MarkArea(); s.ZoneOver("prop-delete"); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.objects"); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("17b-area-grid-card", true, s => { s.ModeOn(); s.MarkArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.Open("area"); }),
@@ -783,6 +786,53 @@ internal sealed unsafe class ScreenStage : IDisposable
             ShaperLocale.In(language, "errors.protected.dir.north")));
         return new(r.Id, r.Op, RefusalCode.Protected, why + " " + typed + " " + ShaperLocale.In(language, "ops.history_step.stays"),
             Data: new ShaperArgs().Set(ShaperProtocol.AnywayKey, 1008).Set(ShaperProtocol.AnywayWhyKey, why).Set(ShaperProtocol.AnywayTypedKey, typed));
+    });
+
+    // ---- a preview has the foot of the Props card, so its page must be the open one (1920 × 1080, text at 100 %) ----
+
+    /// <summary>The prop in the hand is set down as a preview.</summary>
+    public void PropPreviewed()
+    {
+        Do(p => p.Stage(new("prop-place", Parameters: new Dictionary<string, string> { ["x"] = "1", ["y"] = "20", ["z"] = "12" })));
+        Run(300);
+        FirstInFoot("hand.make.place", Props.PropsPages.Position, Props.PropsPages.Choose);
+    }
+
+    public void RemovalPreviewed()
+    {
+        Do(p => p.Stage(new("prop-delete", Parameters: new Dictionary<string, string>())));
+        Run(300);
+        FirstInFoot("hand.make.objects", Props.PropsPages.Change);
+    }
+
+    /// <summary>The player's clicks: Move &amp; copy, then Remove.</summary>
+    public void ToRemove()
+    {
+        Tap(405, 325);
+        Tap(408, 449);
+        FirstInFoot("props.panel.preview_removal", Props.PropsPages.Change);
+    }
+
+    public void ToChoose()
+    {
+        Tap(183, 325);
+        FirstInFoot("panel.footer.world", Props.PropsPages.Choose);
+    }
+
+    private void Tap(float x, float y)
+    {
+        ScreenLibrary.Mouse(x, y, false); Run(100);
+        ScreenLibrary.Mouse(x, y, true); Run(60);
+        ScreenLibrary.Mouse(x, y, false); Run(300);
+    }
+
+    private void FirstInFoot(string key, params int[] pages) => On(() =>
+    {
+        var card = ShaperPanel.HostedTab(ShaperPanelTabs.All, ShaperTabs.Props)!;
+        int page = (int)card.GetType().GetField("page", ScreenLibrary.Any)!.GetValue(card)!;
+        string first = Panel.FooterLayout(672, 1, 1, new CardFooterTests.Font()).Buttons[0].Label.Split("##")[0], wanted = ShaperLocale.Get(key, "").Trim();
+        if (!first.StartsWith(wanted, StringComparison.Ordinal) && !first.EndsWith(wanted, StringComparison.Ordinal)) Broken.Add($"the first button says '{first}', not '{wanted}'");
+        if (!pages.Contains(page)) Broken.Add($"page {page} is open with '{first}'");
     });
 
     /// <summary>A prop picked from the pictures.</summary>
