@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The Area card has a **Show block grid** switch that draws block-sized squares, gold middle lines and a centre post inside the marked area (and while marking the second corner), with faint lines on the far walls.
+- The floor grid and centre post stay visible within 64 m after you leave Shaper mode so you can build by hand to the grid, and show in Plan View too.
+
 ## 1.9.1 — A Delete button for Blueprints
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
