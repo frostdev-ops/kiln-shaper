@@ -126,7 +126,7 @@ public sealed class ScreenPicturesTests
             ("16h-props-stopped-korean", true, s => { s.Korean(); s.ModeOn(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ZoneStops(); }),
             ("16i-props-stopped-move-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); s.ZoneStops("prop-move"); }),
             ("16j-remove-stopped", true, s => { s.ModeOn(); s.MarkArea(); s.ZoneOver("prop-delete"); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.objects"); }),
-            ("16k-props-remove-after-preview-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.PropPreviewed(); s.ToRemove(); }),
+            ("16k-props-remove-after-preview-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.ToChoose(); s.PropPreviewed(); s.BackToRemove(); }),
             ("16l-props-choose-after-removal-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.RemovalPreviewed(); s.ToChoose(); }),
             ("16m-props-opened-with-preview-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(s.PropPreview); s.PropShown(); }),
             ("16n-props-opened-when-stopped-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(() => s.ZoneStops()); s.PropStopped(); }),
@@ -843,6 +843,13 @@ internal sealed unsafe class ScreenStage : IDisposable
     {
         Tap(405, 325);
         Tap(408, 449);
+        FirstInFoot("props.panel.preview_removal", Props.PropsPages.Change);
+    }
+
+    /// <summary>Remove is still chosen from the last time: one click opens it.</summary>
+    public void BackToRemove()
+    {
+        Tap(405, 325);
         FirstInFoot("props.panel.preview_removal", Props.PropsPages.Change);
     }
 
