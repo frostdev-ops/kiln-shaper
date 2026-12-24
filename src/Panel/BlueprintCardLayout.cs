@@ -82,7 +82,10 @@ internal sealed class BlueprintDetailLayout
     public ShaperRect Fit { get; }
     /// <summary>The row under <see cref="Fit"/> with the switch "Line up with the last piece"; none (no height) for a blueprint that can't be placed.</summary>
     public ShaperRect LineUp { get; }
-    private readonly float actionTop, row, actionWidth, gap;
+    /// <summary>The small square button "Put it on the marked corner", at the right end of the first button's place ("Place it");
+    /// none without it.</summary>
+    public ShaperRect OnMark { get; }
+    private readonly float actionTop, row, actionWidth, gap, split;
     private readonly int columns;
     /// <summary>How much Kiln's Text size grows the name, action and metadata rows (UiKit.TextGrow, 1 to 1.4).</summary>
     public float Grow { get; }
@@ -97,7 +100,7 @@ internal sealed class BlueprintDetailLayout
     /// <summary>Kiln's compact switch in units, at every Text size. It has space round its words, so the first one starts right under the buttons.</summary>
     private const float SwitchUnits = 31;
     private static float SwitchesUnits(float grow) => 2 * SwitchUnits - (RowUnits - ButtonUnits) * grow;
-    public BlueprintDetailLayout(ShaperRect area, float unit, int actions, float grow = 1, int nameLines = 1, int metadataLines = 2, bool fit = false)
+    public BlueprintDetailLayout(ShaperRect area, float unit, int actions, float grow = 1, int nameLines = 1, int metadataLines = 2, bool fit = false, bool mark = false)
     {
         Area = area;
         Grow = Math.Max(1, grow);
@@ -118,6 +121,11 @@ internal sealed class BlueprintDetailLayout
         LineUp = new(area.X, Fit.Bottom, area.Width, switchHeight);
         Metadata = new(area.X, LineUp.Bottom, area.Width, MetadataLines * MetadataStep);
         Picture = new(area.X, Metadata.Bottom + 4 * Unit, area.Width, Math.Max(0, area.Bottom - Metadata.Bottom - 4 * Unit));
+        if (!mark) return;
+        // "Place it" gives it room from its own width, so no row is added and the picture keeps its room.
+        var first = Action(0);
+        OnMark = new(first.Right - first.Height, first.Y, first.Height, first.Height);
+        split = first.Height + 4 * Unit;
     }
     private static int ColumnsIn(int actions, float width, float unit) => actions > 2 && width >= 320 * unit ? 2 : 1;
     /// <summary>The units the name, the buttons and the metadata need at their own size.</summary>
@@ -126,7 +134,8 @@ internal sealed class BlueprintDetailLayout
         int columns = ColumnsIn(actions, width, unit);
         return (66 + (actions + columns - 1) / columns * RowUnits) * grow + (fit ? SwitchesUnits(grow) : 0);
     }
-    public ShaperRect Action(int index) => new(Area.X + index % columns * (actionWidth + gap), actionTop + index / columns * row, actionWidth, ButtonUnits * Grow * Unit);
+    public ShaperRect Action(int index) => new(Area.X + index % columns * (actionWidth + gap), actionTop + index / columns * row,
+        index == 0 ? Math.Max(1, actionWidth - split) : actionWidth, ButtonUnits * Grow * Unit);
 }
 
 /// <summary>A blueprint tile's picture and words in its box: the picture gives a long name a second and a third line, a short
@@ -170,7 +179,8 @@ internal sealed class BlueprintDetailText
     private readonly BlueprintFitter fit;
     private readonly float words, small;
 
-    public BlueprintDetailText(ShaperRect area, float scale, float textScale, int actions, string name, string from, string holds, BlueprintFitter fit, bool ground = false)
+    public BlueprintDetailText(ShaperRect area, float scale, float textScale, int actions, string name, string from, string holds, BlueprintFitter fit, bool ground = false,
+        bool mark = false)
     {
         this.fit = fit;
         float grow = Math.Max(1, textScale);
@@ -178,7 +188,7 @@ internal sealed class BlueprintDetailText
         float shrunk = new BlueprintDetailLayout(area, scale, actions, grow, fit: ground).Unit / scale;
         words = shrunk * textScale; small = shrunk * BlueprintTileLayout.Smallest;
         int first = Lines(from, GameTextStyle.UiSecondary, MetadataUnits, area.Width), second = Lines(holds, GameTextStyle.UiSecondary, MetadataUnits, area.Width);
-        Layout = new(area, scale, actions, grow, Lines(name, GameTextStyle.UiSubsection, NameUnits, area.Width), first + second, ground);
+        Layout = new(area, scale, actions, grow, Lines(name, GameTextStyle.UiSubsection, NameUnits, area.Width), first + second, ground, mark);
         Name = fit(name, GameTextStyle.UiSubsection, NameUnits * words, NameUnits * small, area.Width, float.MaxValue, Layout.NameLines);
         int above = Math.Clamp(Layout.MetadataLines - second, 1, Math.Max(1, Math.Min(first, Layout.MetadataLines - 1)));
         if (first > 0) From = fit(from, GameTextStyle.UiSecondary, MetadataUnits * words, MetadataUnits * small, area.Width, float.MaxValue, above);

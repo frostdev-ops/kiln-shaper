@@ -72,7 +72,7 @@ public sealed partial class ShaperPanel
         bool lineUp = session.LineUpPieces;
         if (Switch(ui, ChipLabel(ShaperLocale.Get("panel.copy.line_up"), "copy.line_up"), ref lineUp)) SetLineUpPieces(lineUp);
         if (Pointed(k, ui.LastItem)) Hint(ShaperLocale.Get("panel.copy.line_up_hint"));
-        DrawCopyActions(ui, k, CopiedAt);
+        DrawCopyActions(ui, k, CopiedAt, onMark: MayHaveCopy);
         DrawMoreOptions(ui, k, v);
     }
 

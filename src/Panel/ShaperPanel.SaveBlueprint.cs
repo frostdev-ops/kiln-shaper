@@ -145,18 +145,39 @@ public sealed partial class ShaperPanel
         });
     }
 
-    /// <summary>What else the Copy & Paste card does with a copy, in one row: "Back where it was copied" (where that is known) and
-    /// Save Blueprint, with its rows under it while it is open.</summary>
-    private void DrawCopyActions(UiDraw ui, UiKit k, CellPos? back)
+    /// <summary>What else the Copy & Paste card does with a copy, in one row: "Put it on the marked corner"
+    /// (<paramref name="onMark"/>: the Paste page), "Back where it was copied" (where that is known) and Save Blueprint, with its rows
+    /// under it while it is open.</summary>
+    private void DrawCopyActions(UiDraw ui, UiKit k, CellPos? back, bool onMark = false)
     {
         var actions = ActiveSchematicActions is { CanSave: true } can ? can : null;
         var save = new RowButton(ChipLabel(ShaperLocale.Get("panel.blueprints.pages.save"), "blueprint.save.open"), blueprintSaveOpen);
+        RowButton? mark = null;
+        if (onMark)
+        {
+            string? why = WhyNotOnMark();
+            mark = new(ChipLabel(ShaperLocale.Get("panel.copy.on_mark_button"), "copy.on_mark"), Disabled: why is not null,
+                Hint: why ?? OnMarkTip());
+        }
         bool open = false;
         if (back is { } from)
         {
             var place = new RowButton(ChipLabel(ShaperLocale.Get("panel.copy.where_copied"), "copy.back"));
-            int hit = actions is null ? ButtonRow(ui, k, "copy.back", [place]) : ButtonRow(ui, k, "copy.actions", [place, save]);
+            int hit = mark is { } first
+                ? actions is null ? ButtonRow(ui, k, "copy.mark_back", [first, place]) : ButtonRow(ui, k, "copy.mark_actions", [first, place, save])
+                : actions is null ? ButtonRow(ui, k, "copy.back", [place]) : ButtonRow(ui, k, "copy.actions", [place, save]);
+            if (mark is not null && hit >= 0)
+            {
+                if (hit == 0) PasteOnMark();
+                hit--; // the others count as without it
+            }
             if (hit == 0) PasteBack(from);
+            open = hit == 1;
+        }
+        else if (mark is { } only)
+        {
+            int hit = actions is null ? ButtonRow(ui, k, "copy.mark", [only]) : ButtonRow(ui, k, "copy.mark_save", [only, save]);
+            if (hit == 0) PasteOnMark();
             open = hit == 1;
         }
         else if (actions is not null) open = ButtonRow(ui, k, "copy.save", [save]) == 0;

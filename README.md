@@ -370,7 +370,10 @@ on top. Point farther away to place freely. After an undo, the piece before it c
 need **Include terrain** on when you save them: without it, a Blueprint is cut down to its building.
 
 **An exact spot.** `//sel`, `//shift`, `//expand` and `//contract` also say where the marked area starts, as `at=x,y,z`.
-Type that after `//paste`, and the lowest corner of your copy goes exactly there.
+Type that after `//paste`, and the lowest corner of your copy goes exactly there. Without typing: mark the corner and
+press **Put it on the marked corner** on the Paste page, and the preview stands with its lowest corner on it (on the
+lowest corner of a marked area). It stays there while you turn or lift it, so you can look from anywhere and press
+<kbd>Enter</kbd>.
 
 **It replaces** on the card says what a paste may overwrite: **What it touches**, **Its whole box** or **Nothing**.
 Every object keeps its spot, turn and size. An object belongs to the area when the point it stands on is inside; if a
@@ -388,8 +391,9 @@ copy**, and switch **Include terrain** or **Include objects** off if you don't w
 Blueprint of that name, it asks before it replaces it. `//bp save <name>` saves a copy on the server. It doesn't ask: it
 replaces your copy of the same name there and says "replaced".
 
-**Place:** **Place it** puts one in your hand, like your copy. Admins look after the server's library, and every builder
-can place what is in it.
+**Place:** **Place it** puts one in your hand, like your copy. The small button beside it sets it down on the marked
+corner, as **Put it on the marked corner** does for a copy: the way to place a big build piece by piece at exact spots.
+Admins look after the server's library, and every builder can place what is in it.
 
 **Delete:** under **On this PC**, **Delete** removes the Blueprint's file from your PC, and the copy the server made of it
 when you saved or placed it. Under **Your server copy** it removes just that copy; those also go when you leave. It asks

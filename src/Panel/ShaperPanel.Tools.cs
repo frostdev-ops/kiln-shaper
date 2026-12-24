@@ -195,6 +195,9 @@ public sealed partial class ShaperPanel : IPreviewHost
         private PlacedPiece? beside;
         private uint previewId;
         private (CellPos Spot, PanelDraft Draft, int Lift, CellBox? Box, bool OfCopy) shown;
+        // The marked corner its lowest corner stays on, through a lift, a turn and a mirror, until a click sets it down elsewhere, the
+        // wheel pushes it or it is picked up.
+        private CellPos? pinned;
         // The Thick line's first end, set by its first click.
         private CellPos? start;
         private bool IsLine => draft.Operation == "line";
@@ -374,6 +377,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                     return;
                 }
                 var at = Rule(draft.Parameters, offsetY, front, null).Anchor(click.Cell, click.Ray);
+                pinned = null; // set down by a click from here on
                 if (IsLine && start is null) start = Lifted(at);
                 else if (!IsLine || start != Lifted(at)) Stage(at, click.Cell); // the second half of a double click ends no line
             }
@@ -385,7 +389,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             lock (panel.gate)
             {
                 if (OwnPreviewShown) PickUp();
-                else { start = null; spot = null; }
+                else { start = null; spot = null; pinned = null; }
             }
             return true;
         }
@@ -411,7 +415,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 return start is null ? kept.First : kept.Second;
             }
         }
-        private void PickUp() { panel.Drop(); panel.ForgetChests(); spot = null; rebuildPending = false; }
+        private void PickUp() { panel.Drop(); panel.ForgetChests(); spot = null; pinned = null; rebuildPending = false; }
         /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="SetDownAt"/>.</summary>
         internal bool OwnPreviewShown => spot is not null && previewId != 0 && panel.State.PreviewId == previewId &&
             panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
@@ -460,7 +464,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             lock (panel.gate)
             {
                 if (panel.disposed || !OwnPreviewShown || panel.Job.Active || from == to || spot is not { } at) return;
-                spot = Along(at); aimed = Along(aimed);
+                spot = Along(at); aimed = Along(aimed); pinned = null;
                 Changed();
             }
             CellPos Along(CellPos p) => new(p.X + to.X - from.X, p.Y + to.Y - from.Y, p.Z + to.Z - from.Z);
@@ -486,13 +490,15 @@ public sealed partial class ShaperPanel : IPreviewHost
         /// added. <paramref name="stays"/>: it stood there already, though its preview is gone. Panel lock held.</summary>
         private bool Stage(CellPos at, CellPos click, bool chests = false, bool stays = false)
         {
-            if (Lifted(at) is not { } cell) return false;
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
             // Built again where it stands (a new size, a lift, a turn) it keeps the side it had toward the player, wherever they look
             // from by now.
             bool again = at == spot && (OwnPreviewShown || panel.askingChests || stays);
             var side = again ? front : Looks ? panel.SafeWedgeLook() : null;
-            var last = again ? beside : panel.LinesUpWith;
+            var last = pinned is not null ? null : again ? beside : panel.LinesUpWith; // the mark wins over lining up
+            // On the marked corner it stands there whatever its size is now.
+            if (pinned is { } mark) at = AnchorOn(mark, side);
+            if (Lifted(at) is not { } cell) return false;
             if (draft.Operation is "wedge" or "arch")
             {
                 // Face me is the side at the click.
@@ -527,6 +533,25 @@ public sealed partial class ShaperPanel : IPreviewHost
             shown = (at, draft, offsetY, rule.Shown(at) ?? new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1), rule.Copy is not null); rebuildPending = false;
             return true;
         }
+        /// <summary>Sets it down with its lowest corner on <paramref name="mark"/> (Q + wheel lifts it from there) and says
+        /// <paramref name="said"/>. Panel lock held.</summary>
+        internal void PutOnCorner(CellPos mark, string said)
+        {
+            if (panel.started && Environment.CurrentManagedThreadId != panel.clientThread)
+            {
+                // a card's click comes on the drawing thread: the preview is asked for on the client thread, as every other one
+                panel.incoming.Enqueue(() => { if (ReferenceEquals(panel.armedTool, this)) PutOnCorner(mark, said); });
+                return;
+            }
+            pinned = mark;
+            if (!Stage(mark, mark)) { pinned = null; return; }
+            panel.Message = said;
+            panel.Say?.Invoke(said);
+        }
+        /// <summary>The cell to set it down at (the lift not in it) for its lowest corner to be on the mark; the mark itself for a copy
+        /// whose size the server never said, whose low corner the server puts there.</summary>
+        private CellPos AnchorOn(CellPos mark, ShaperFace? side) =>
+            Rule(null, 0, side, null).Box(new(0, 0, 0)) is { } held ? new(mark.X - held.X, mark.Y, mark.Z - held.Z) : mark;
         private static int Thickness(IReadOnlyDictionary<string, string>? parameters) =>
             int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Thickness), NumberStyles.Integer, CultureInfo.InvariantCulture, out int t) ? Math.Clamp(t, 1, KernelArgs.NoMax) : 1;
         private static int ClearSize(IReadOnlyDictionary<string, string>? parameters) =>
