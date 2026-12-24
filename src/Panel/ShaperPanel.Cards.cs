@@ -197,7 +197,7 @@ public sealed partial class ShaperPanel
     /// <summary>The tools that only change what is there: an empty area gives them nothing to do.</summary>
     private static bool ChangesWhatIsThere(string op) => op is "replace" or "excavate" or "hollow" or "overlay" or "tapestry" or "smooth" or "lower";
 
-    // under: how many cells down the ground is (1: the area stands on it); null: none near, or not known.
+    // under: how many cells down the ground or a block is (1: the area stands on it); null: none near, or not known.
     private static string EmptyArea(int? under) => under switch
     {
         null => ShaperLocale.Get("panel.context.empty"),

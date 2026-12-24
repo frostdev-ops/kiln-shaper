@@ -411,7 +411,7 @@
       "clear": "Unmark",
       "no_area": "No area marked yet: left click one corner, right click the opposite corner.",
       "empty": "No ground or blocks in it.",
-      "empty_stands": "No ground or blocks in it. It stands on the ground.",
+      "empty_stands": "No ground or blocks in it. It stands on top of them.",
       "empty_hangs": "No ground or blocks in it. It hangs above the ground."
     },
     "row": {

@@ -7,7 +7,7 @@
 - "Place more" (E) takes the object's rotation as well now, so the next ones stand exactly like it.
 - Alt + wheel no longer moves your aim point, or resizes a shape or a copy with Shift, when what you hold can't use it.
 - A pink line round the marked area shows where it meets the ground and buildings.
-- The card says when the marked area holds no ground or blocks, and whether it stands on the ground or hangs above it.
+- The card says when the marked area holds no ground or blocks, and whether it stands on top of them or hangs above the ground.
 - When Replace would change nothing because the material lies just under the area, it says so and how to lower the area.
 - Shroud goo, lava, toxic goo and tar are called by name instead of "Cell 16". You can type `shroud_goo`, `lava`, `toxic_goo` and `tar` in commands too.
 - The material picker no longer offers Water to tools that can't use it.

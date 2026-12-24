@@ -211,6 +211,17 @@ public sealed class AreaGroundTests
     }
 
     [Fact]
+    public void An_area_on_a_roof_stands_on_the_blocks_not_on_the_ground_far_below()
+    {
+        Fill(0, 3, -1, -1, 0, 3, 200 | 255 << 8);
+        Fill(0, 3, -22, -20, 0, 3);
+        Mark(new(0, 0, 0), new(3, 3, 3));
+        var g = Ask();
+        Assert.False(g.Inside);
+        Assert.Equal(1, g.Under); // the card's word for it names both
+    }
+
+    [Fact]
     public void A_mound_that_reaches_no_side_still_counts_as_inside()
     {
         Fill(3, 4, 0, 1, 3, 4);
