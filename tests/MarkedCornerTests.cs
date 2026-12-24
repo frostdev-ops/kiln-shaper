@@ -38,7 +38,7 @@ public sealed class MarkedCornerTests : IDisposable
     {
         public readonly PanelSessionTests.Session Session;
         public readonly ShaperPanel Panel;
-        public readonly List<string> Said = [];
+        public readonly List<string> Said = [], Refused = [];
         public long Now = 1_000;
         public ShaperFace Look = ShaperFace.South;
         public Rig(CellBox? copy, ShaperSelectionState? marked = null, bool lineUp = false, ISchematicPanelActions? bridge = null, string? library = null,
@@ -49,8 +49,8 @@ public sealed class MarkedCornerTests : IDisposable
             Session.Selection = marked ?? One(Corner);
             Panel = new(Session)
             {
-                Clock = () => Now, EscapeToast = _ => { }, WedgeLook = () => Look, SideMenuOpen = () => false, MenuOpen = () => false,
-                BlueprintActionsOverride = bridge, Say = Said.Add,
+                Clock = () => Now, EscapeToast = Said.Add, WedgeLook = () => Look, SideMenuOpen = () => false, MenuOpen = () => false,
+                BlueprintActionsOverride = bridge, Say = Refused.Add,
             };
             Panel.SetGrid(.5, default);
             if (library is not null) Panel.SetLibraryDirectory(library);
@@ -113,6 +113,7 @@ public sealed class MarkedCornerTests : IDisposable
         OnTheMark(rig, Corner, copy);
         Assert.False(rig.Panel.State.Open); // the card closed
         Assert.Contains(ShaperText.Cell(Corner), Assert.Single(rig.Said));
+        Assert.Empty(rig.Refused); // it worked: not in the refusals' red
     }
 
     [Fact]

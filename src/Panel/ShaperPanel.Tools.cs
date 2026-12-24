@@ -546,7 +546,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             pinned = mark;
             if (!Stage(mark, mark)) { pinned = null; return; }
             panel.Message = said;
-            panel.Say?.Invoke(said);
+            panel.EscapeToast(said); // good news: Say is the refusals' toast
         }
         /// <summary>The cell to set it down at (the lift not in it) for its lowest corner to be on the mark; the mark itself for a copy
         /// whose size the server never said, whose low corner the server puts there.</summary>
