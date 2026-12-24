@@ -89,9 +89,19 @@ public sealed class BlueprintCardLayoutTests
             var layout = Card(w, left, scale, ts);
             var tile = new BlueprintGridLayout(layout.Browser, scale, BlueprintBrowser.PageSize).Tile(0);
             Assert.True(tile.Height >= (BlueprintTileLayout.WordUnits(ts) + 48) * scale - .1f, $"text {ts}, {left} left: a tile is {tile.Height} high");
-            var detail = new BlueprintDetailLayout(layout.Detail, scale, 3, ts, fit: true);
+            foreach (int actions in new[] { 3, 4 })
+            {
+                var detail = new BlueprintDetailLayout(layout.Detail, scale, actions, ts, fit: true);
+                Assert.Equal(scale, detail.Unit, 3);
+                Assert.True(detail.Picture.Height >= 40 * scale, $"{actions} actions, text {ts}, {left} left: the picture is {detail.Picture.Height} high");
+            }
+        }
+        // Even at intermediate heights where the browser fits without scrolling, 4 actions must not shrink the detail pane.
+        foreach (float ts in new[] { 1f, 1.4f })
+        foreach (float left in new[] { 200f * scale, 240f * scale, 260f * scale, 300f * scale })
+        {
+            var detail = new BlueprintDetailLayout(Card(w, left, scale, ts).Detail, scale, 4, ts, fit: true);
             Assert.Equal(scale, detail.Unit, 3);
-            Assert.True(detail.Picture.Height >= 40 * scale, $"text {ts}, {left} left: the picture is {detail.Picture.Height} high");
         }
     }
 

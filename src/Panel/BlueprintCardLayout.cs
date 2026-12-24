@@ -29,7 +29,7 @@ internal sealed class BlueprintCardLayout
         return available >= Need(0) ? available : Need(PictureUnits);
     }
     private const float PictureUnits = 48;
-    private const int MostActions = 3;
+    private const int MostActions = 4;
 
     public ShaperRect Browser { get; }
     public ShaperRect Detail { get; }
@@ -70,7 +70,7 @@ internal sealed class BlueprintGridLayout
 
 /// <summary>Actions are pinned immediately below the name, before metadata or artwork. Only the remaining space belongs
 /// to the picture/confirmation. Short cards shrink the visual rhythm (not the hit-test positions) instead of scrolling
-/// the three main actions out of view. No hand-drawn content needs ImGui to grow either child.</summary>
+/// the main actions out of view. No hand-drawn content needs ImGui to grow either child.</summary>
 internal sealed class BlueprintDetailLayout
 {
     public ShaperRect Area { get; }
