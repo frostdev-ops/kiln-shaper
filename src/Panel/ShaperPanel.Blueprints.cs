@@ -43,7 +43,9 @@ public sealed partial class ShaperPanel
     private ShareGalleryEntry? lookupEntry;
     private long gallerySearchAt = -1;
     private bool galleryLoading, lookupLoading, galleryTools;
-    private (BlueprintAction Action, string Key)? blueprintConfirm;
+    private sealed record BlueprintConfirmation(BlueprintAction Action, string Key, SchematicLibraryEntry? File = null, string? Sha256 = null);
+    private BlueprintConfirmation? blueprintConfirm;
+    private int deletingBlueprints;
     private sealed record BlueprintVersionConflict(
         BlueprintCard Card,
         ShareGalleryEntry? Remote,
@@ -68,7 +70,7 @@ public sealed partial class ShaperPanel
     private const long BlueprintLoadWaitMs = 30_000; // as the share bridge waits for its answers
     // this PC's library: read, hashed and unpacked by a worker, never by the tick or a frame
     private Dictionary<string, BlueprintLocalFileInfo?>? libraryFiles;
-    private bool libraryReading, libraryReadAgain;
+    private bool libraryReading, libraryReadAgain, libraryForceRead;
 
     /// <summary>Runs the library's file work off the game's threads (tests hold it back).</summary>
     internal Func<Action, Task> LibraryWork { get; init; } = work => Task.Run(work);
@@ -86,6 +88,7 @@ public sealed partial class ShaperPanel
     internal void RefreshBlueprints()
     {
         if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(RefreshBlueprints); return; }
+        blueprintConfirm = null;
         RefreshOwnBlueprints();
         RefreshGallery();
     }
@@ -100,36 +103,36 @@ public sealed partial class ShaperPanel
     /// <summary>Reads this PC's blueprint folder again and shows what is in it. A new or changed file is hashed and unpacked
     /// whole (50 ms for 66 files on a fast PC), so a worker does that and the tick only takes the result. One read at a time,
     /// and one more after it when something asked meanwhile.</summary>
-    private void ReadLibrary()
+    private void ReadLibrary(bool force = false)
     {
         if (library is not { } lib) { RefreshLocal(); return; }
-        if (libraryReading) { libraryReadAgain = true; return; }
+        if (libraryReading) { libraryReadAgain = true; libraryForceRead |= force; return; }
         libraryReading = true;
         var stop = blueprintLife.Token;
         _ = LibraryWork(() =>
         {
             Dictionary<string, BlueprintLocalFileInfo?>? files = null;
-            try { files = ReadLibraryFiles(lib, localBlueprintIndex, stop); }
+            try { files = ReadLibraryFiles(lib, localBlueprintIndex, stop, force); }
             catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { }
             finally
             {
                 incoming.Enqueue(() =>
                 {
                     libraryReading = false;
-                    bool again = libraryReadAgain;
-                    libraryReadAgain = false;
+                    bool again = libraryReadAgain, forceAgain = libraryForceRead;
+                    libraryReadAgain = libraryForceRead = false;
                     // the folder changed since this read began: what it found only counts while there is nothing else to show
                     if (!again || libraryFiles is null) { if (files is not null) libraryFiles = files; RefreshLocal(); }
-                    if (again) ReadLibrary();
+                    if (again) ReadLibrary(forceAgain);
                 });
             }
         });
     }
 
     /// <summary>The folder's files with their hash, terrain and origin. A worker's job: it reads the disk.</summary>
-    private static Dictionary<string, BlueprintLocalFileInfo?> ReadLibraryFiles(SchematicLibrary lib, BlueprintLocalIndex index, CancellationToken stop)
+    private static Dictionary<string, BlueprintLocalFileInfo?> ReadLibraryFiles(SchematicLibrary lib, BlueprintLocalIndex index, CancellationToken stop, bool force = false)
     {
-        lib.Rescan();
+        lib.Rescan(force);
         var files = new Dictionary<string, BlueprintLocalFileInfo?>(StringComparer.Ordinal);
         foreach (var entry in lib.Entries)
         {
@@ -143,6 +146,14 @@ public sealed partial class ShaperPanel
     {
         blueprints.SetLocal(library?.Search(maxCells: session.Grant.MaxCells) ?? [], localBlueprintIndex, libraryFiles);
         blueprintNames++;
+        sideBlueprintsAt = SideNever;
+        if (blueprintConfirm is { Action: BlueprintAction.Delete, File: { } confirmed } ask)
+        {
+            var now = blueprints.Mine.FirstOrDefault(c => c.Key == ask.Key);
+            if (now?.Local is not { } cur || cur.FileLength != confirmed.FileLength || cur.ModifiedUtc != confirmed.ModifiedUtc ||
+                ask.Sha256 is { Length: 64 } sha && !string.Equals(now.Sha256, sha, StringComparison.OrdinalIgnoreCase))
+                blueprintConfirm = null;
+        }
     }
 
     private void RefreshServerBlueprints()
@@ -1355,23 +1366,25 @@ public sealed partial class ShaperPanel
             if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.fit_ground"), "blueprint.fit"), ref fit)) SetBlueprintFit(fit);
             if (ui.LastItem.Hovered) Hint(ShaperLocale.Get("panel.blueprints.fit_ground_hint"));
         }
-        bool asks = blueprintConfirm is { } open && open.Key == card.Key; // the question has the room of these lines and the picture
+        bool hasConflict = blueprintConflict is { } conflict && conflict.Card.Key == card.Key;
+        bool asks = !hasConflict && blueprintConfirm is { } open && open.Key == card.Key; // the question has the room of these lines and the picture
         if (!asks && words.From is { } from) BlueprintTexts.Draw(k, from, layout.Metadata.X, layout.Metadata.Y, GameTextStyle.UiSecondary, UiToken.Sub, layout.MetadataStep);
         if (!asks && words.Holds is { } holds) BlueprintTexts.Draw(k, holds, layout.Metadata.X, words.HoldsTop, GameTextStyle.UiSecondary, step: layout.MetadataStep);
-        if (blueprintConflict is { } conflict && conflict.Card.Key == card.Key)
+        if (hasConflict)
         {
+            var pendingConflict = blueprintConflict!;
             PanelLayout.For(ui, k).MoveTo(layout.Picture.X, layout.Picture.Y);
             PanelLayout.PlainRegion(ui, "##blueprint.conflict", layout.Picture.Width, Math.Max(1, layout.Picture.Height), () =>
             {
                 using var look = CardRows.Begin(ui, k);
-                CardRows.Note(ui, k, conflict.Kind == BlueprintLocalMatchKind.LocallyEdited
+                CardRows.Note(ui, k, pendingConflict.Kind == BlueprintLocalMatchKind.LocallyEdited
                     ? ShaperLocale.Get("panel.blueprints.conflict_local_edited", card.Name)
                     : ShaperLocale.Get("panel.blueprints.conflict_remote_changed", card.Name));
                 if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.conflict_use_local"), "blueprint.conflict.local")))
                     ResolveBlueprintConflict(BlueprintImportConflictMode.KeepLocal);
                 if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.conflict_save_new"), "blueprint.conflict.new"), beside: true))
                     ResolveBlueprintConflict(BlueprintImportConflictMode.SaveAsNewCopy);
-                string replaceLabel = conflict.Kind == BlueprintLocalMatchKind.LocallyEdited
+                string replaceLabel = pendingConflict.Kind == BlueprintLocalMatchKind.LocallyEdited
                     ? ShaperLocale.Get("panel.blueprints.conflict_replace")
                     : ShaperLocale.Get("panel.blueprints.conflict_update");
                 if (CardRows.Button(ui, k, ChipLabel(replaceLabel, "blueprint.conflict.replace"), beside: true))
@@ -1398,23 +1411,25 @@ public sealed partial class ShaperPanel
 
     private string? BlueprintActionUnavailable(BlueprintAction action, BlueprintCard card, ISchematicPanelActions? actions) => action switch
     {
-        BlueprintAction.Place when placeStep != PlaceStep.None || blueprintLoadId != 0 || pendingImportTask is not null => ShaperLocale.Get("panel.blueprints.why.loading"),
+        BlueprintAction.Place when placeStep != PlaceStep.None || blueprintLoadId != 0 || pendingImportTask is not null || deletingBlueprints > 0 => ShaperLocale.Get("panel.blueprints.why.loading"),
         BlueprintAction.Place when card.IsUnavailable => ShaperLocale.Get("panel.blueprints.why.unavailable_crucible"),
         BlueprintAction.Place when !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
         BlueprintAction.Place when !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0 => ShaperLocale.Get("panel.blueprints.why.no_place"),
         BlueprintAction.Place when card.Source is BlueprintSource.ThisPc or BlueprintSource.Gallery && !session.Grant.Import => ShaperLocale.Get("panel.blueprints.why.no_import"),
         BlueprintAction.Place when card.Source is BlueprintSource.ServerCopy or BlueprintSource.ServerLibrary => null,
         BlueprintAction.Share when !session.Grant.Share => ShaperLocale.Get("panel.blueprints.why.no_share"),
+        BlueprintAction.Share or BlueprintAction.DataPack when deletingBlueprints > 0 => ShaperLocale.Get("panel.blueprints.why.loading"),
         BlueprintAction.SaveToPc when pendingImportTask is not null => ShaperLocale.Get("panel.blueprints.why.loading"),
         BlueprintAction.SaveToPc when card.Source == BlueprintSource.Gallery && card.IsUnavailable => ShaperLocale.Get("panel.blueprints.why.unavailable_crucible"),
         BlueprintAction.SaveToPc when card.Source is BlueprintSource.ServerCopy or BlueprintSource.ServerLibrary && !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
         BlueprintAction.CopyCode when card.Code is not null => null,
         BlueprintAction.CopyCode => ShaperLocale.Get("panel.blueprints.why.no_code"),
-        BlueprintAction.Delete when placeStep != PlaceStep.None || pendingImportTask is not null => ShaperLocale.Get("panel.blueprints.why.loading"),
+        BlueprintAction.Delete when placeStep != PlaceStep.None || pendingImportTask is not null || deletingBlueprints > 0 => ShaperLocale.Get("panel.blueprints.why.loading"),
         // the share bridge would drop it with nothing to show for it (a gallery save has its own path); its file isn't deleted under it
         _ when !(action == BlueprintAction.SaveToPc && card.Code is not null) && BridgeBusy(actions) => ShaperLocale.Get("share.panel.wait"),
         BlueprintAction.DataPack when SchematicExportRequested is not null => null,
         BlueprintAction.Delete => null, // needs no server
+        BlueprintAction.Remove when !session.Grant.Admin => ShaperLocale.Get("errors.no_permission", BlueprintBrowser.Label(action)),
         BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
         BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when actions is not SharePanelActions => ShaperLocale.Get("panel.blueprints.why.library_not_ready"),
         _ => actions?.Available == true ? null : ShaperLocale.Get("panel.blueprints.why.not_ready"),
@@ -1444,9 +1459,10 @@ public sealed partial class ShaperPanel
     {
         if (BlueprintActionUnavailable(action, card, actions) is { } why) { blueprintStatus = why; return; }
         blueprintStatus = "";
+        blueprintConfirm = null;
         blueprintConflict = null;
         // the file goes out as it is now: never under the name and picture of the one it replaced
-        if (action is BlueprintAction.Place or BlueprintAction.Share or BlueprintAction.DataPack && card.Local is { } file && ChangedSinceRead(file))
+        if (action is BlueprintAction.Place or BlueprintAction.Share or BlueprintAction.DataPack or BlueprintAction.Delete && card.Local is { } file && ChangedSinceRead(file))
         {
             ReadLibrary();
             string changed = ShaperLocale.Get("panel.blueprints.file_changed", card.Name);
@@ -1536,8 +1552,10 @@ public sealed partial class ShaperPanel
                 else if (card.ServerName is { } serverName) { share?.Pull(serverName, card.Source == BlueprintSource.ServerLibrary); refreshAfter = share?.Completion; }
                 break;
             case BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when card.ServerName is not null:
+                blueprintConfirm = new(action, card.Key);
+                break;
             case BlueprintAction.Delete when card.Local is not null:
-                blueprintConfirm = (action, card.Key);
+                blueprintConfirm = new(action, card.Key, card.Local, card.Sha256);
                 break;
             case BlueprintAction.CopyCode when card.Code is { } copied:
                 _ = Kiln.Client.CopyToClipboard(copied);
@@ -1562,12 +1580,13 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (blueprintConfirm is not { } ask || blueprints.Selected is not { } card || card.Key != ask.Key) return;
+            if (ask.Action == BlueprintAction.Remove && !session.Grant.Admin) { blueprintConfirm = null; return; }
             var actions = ActiveSchematicActions;
             if (BlueprintActionUnavailable(ask.Action, card, actions) is { } why) { blueprintStatus = why; return; }
             blueprintConfirm = null;
             if (ask.Action == BlueprintAction.Delete)
             {
-                if (card.Local is { } file) DeleteOwnBlueprint(file, card.Name);
+                if (ask.File is { } file) DeleteOwnBlueprint(file, card.Name, ask.Sha256);
                 return;
             }
             (actions as SharePanelActions)?.ChangeServerLibrary(ask.Action == BlueprintAction.Remove ? "delete" : "save", card.ServerName!, confirm: true);
@@ -1577,33 +1596,59 @@ public sealed partial class ShaperPanel
 
     /// <summary>Deletes a blueprint's file on this PC and the note of where it came from; then the folder is read again. A worker's
     /// job. A file that isn't the one on the card any more stays. A blueprint in the hand is the server's copy: it stays too.</summary>
-    private void DeleteOwnBlueprint(SchematicLibraryEntry file, string name)
+    private void DeleteOwnBlueprint(SchematicLibraryEntry file, string name, string? expectedSha256)
     {
+        deletingBlueprints++;
         _ = LibraryWork(() =>
         {
-            string said;
+            string said = ShaperLocale.Get("panel.blueprints.not_deleted", name);
+            bool forceRead = false;
             try
             {
-                if (File.Exists(file.Path) && ChangedSinceRead(file)) said = ShaperLocale.Get("panel.blueprints.file_changed", name);
+                bool exists = PathExists(file.Path);
+                bool metaChanged = exists && ChangedSinceRead(file);
+                bool hashChanged = exists && !metaChanged && HashChanged(file.Path, expectedSha256);
+                if (metaChanged || hashChanged)
+                {
+                    if (hashChanged) { localBlueprintIndex.Invalidate(file.Path); forceRead = true; }
+                    said = ShaperLocale.Get("panel.blueprints.file_changed", name);
+                }
                 else
                 {
                     File.Delete(file.Path);
+                    localBlueprintIndex.Invalidate(file.Path);
                     // left behind, it would tell where the next blueprint of this name came from; the blueprint itself is gone all the same
-                    try { File.Delete(BlueprintProvenance.SidecarPath(file.Path)); }
+                    try
+                    {
+                        string sidecar = BlueprintProvenance.SidecarPath(file.Path);
+                        if (File.Exists(sidecar) && (File.GetAttributes(sidecar) & FileAttributes.ReparsePoint) == 0)
+                            File.Delete(sidecar);
+                    }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                     said = ShaperLocale.Get("panel.blueprints.deleted", name);
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { said = ShaperLocale.Get("panel.blueprints.not_deleted", name); }
-            incoming.Enqueue(() => { blueprintStatus = said; ReadLibrary(); });
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { said = ShaperLocale.Get("panel.blueprints.not_deleted", name); }
+            finally
+            {
+                bool force = forceRead;
+                incoming.Enqueue(() => { deletingBlueprints = Math.Max(0, deletingBlueprints - 1); blueprintStatus = said; ReadLibrary(force); });
+            }
         });
     }
+
+    private static bool PathExists(string path) => File.Exists(path) || new FileInfo(path).LinkTarget is not null;
+
+    private static bool HashChanged(string path, string? expectedSha256) =>
+        expectedSha256 is { Length: 64 } && BlueprintProvenance.TryHashFile(path) is { } actual &&
+        !string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A file of this PC that was replaced, edited or deleted since the library was read. No file is opened.</summary>
     private static bool ChangedSinceRead(SchematicLibraryEntry entry)
     {
         var file = new FileInfo(entry.Path);
-        return file.Exists ? file.Length != entry.FileLength || file.LastWriteTimeUtc != entry.ModifiedUtc
+        if (file.LinkTarget is not null) return true;
+        return file.Exists ? (file.Attributes & FileAttributes.ReparsePoint) != 0 || file.Length != entry.FileLength || file.LastWriteTimeUtc != entry.ModifiedUtc
             : Path.GetDirectoryName(entry.Path) is { Length: > 0 } folder && Directory.Exists(folder);
     }
 

@@ -169,7 +169,7 @@ public sealed partial class ShaperPanel
         {
             if (disposed || ShaperJobs.ById(id) is not { } j || !Allowed(j)) return false;
             Palette.Escape(); flyoutOpen = moreVariants = siteSupportSlot = false;
-            if (job != j) { job = j; moreOpen = false; }
+            if (job != j) { job = j; moreOpen = false; blueprintConfirm = null; }
             if (j.Id != "blueprints") blueprintProtected = false;
             OpenPanel();
             switch (j.Id)

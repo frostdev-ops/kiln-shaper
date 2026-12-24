@@ -175,7 +175,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     {
         lock (gate)
         {
-            State.Close(); Palette.Escape(); flyoutOpen = false; siteSupportSlot = false;
+            State.Close(); Palette.Escape(); flyoutOpen = false; siteSupportSlot = false; blueprintConfirm = null;
             if (card is { Open: true }) card.Open = false;
             if (flyout is { Open: true }) flyout.Open = false;
             if (paletteWindow is { Open: true }) paletteWindow.Open = false;
@@ -416,7 +416,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (!g.CanUse) { Close(); return; }
         // Only admins have the switch, and the server turns down every change that carries it from anyone else.
         if (!g.Admin && (includeProtected || alsoChests)) { includeProtected = protectedForBrush = false; ForgetChests(); OptionsChanged(); }
-        if (!g.Admin) { blueprintStopped = blueprintProtected = false; BlueprintInHand?.NotProtected(); }
+        if (!g.Admin) { blueprintStopped = blueprintProtected = false; BlueprintInHand?.NotProtected(); if (blueprintConfirm?.Action == BlueprintAction.Remove) blueprintConfirm = null; }
         if (started) RequestCatalog();
         if (!g.Admin) ForgetStep();
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).

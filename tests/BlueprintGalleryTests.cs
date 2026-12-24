@@ -1713,6 +1713,186 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Equal(ShaperLocale.Get("panel.blueprints.file_changed", "Shed"), panel.BlueprintStatus);
     }
 
+    [Fact]
+    public async Task Delete_leaves_a_file_changed_with_same_size_and_timestamp_or_across_refresh()
+    {
+        string shed = Path.Combine(root, "shed.kschem");
+        byte[] orig = MakeSchematicBytes("Harbor AA", "Mina", withTerrain: false, blockMaterial: 140);
+        byte[] sameLen = MakeSchematicBytes("Harbor BB", "Mina", withTerrain: false, blockMaterial: 141);
+        Assert.Equal(orig.Length, sameLen.Length);
+        DateTime fixedMtime = new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        File.WriteAllBytes(shed, orig);
+        File.SetLastWriteTimeUtc(shed, fixedMtime);
+
+        using var panel = new ShaperPanel(new PanelSessionTests.Session());
+        panel.SetLibraryDirectory(root);
+        panel.RefreshBlueprints();
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && !panel.LibraryReading);
+        panel.ShowABlueprint();
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+
+        // Same byte length and identical UTC mtime: content hash still catches the change
+        File.WriteAllBytes(shed, sameLen);
+        File.SetLastWriteTimeUtc(shed, fixedMtime);
+        panel.ConfirmBlueprintAction();
+        await WaitUntilAsync(panel, () => panel.BlueprintStatus == ShaperLocale.Get("panel.blueprints.file_changed", "Harbor AA") && !panel.LibraryReading);
+        Assert.Equal(sameLen, File.ReadAllBytes(shed));
+        Assert.Equal("Harbor BB", Assert.Single(panel.Blueprints.Items).Name);
+
+        // File replaced on disk and library refreshed before clicking "Yes, do it": the stale question is cleared and the new file stays
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        Assert.NotNull(panel.BlueprintAsks);
+        byte[] replaced = MakeSchematicBytes("Castle keep", "PlayerOne", withTerrain: true);
+        File.WriteAllBytes(shed, replaced);
+        panel.RefreshBlueprints();
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && panel.Blueprints.Items[0].Name == "Castle keep" && !panel.LibraryReading);
+        Assert.Null(panel.BlueprintAsks);
+        panel.ConfirmBlueprintAction();
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        panel.Tick();
+        Assert.Equal(replaced, File.ReadAllBytes(shed));
+
+        // Already changed on disk before clicking Delete: refreshes instead of asking to delete the old name
+        byte[] newer = MakeSchematicBytes("Stone lighthouse", "PlayerOne", withTerrain: false);
+        File.WriteAllBytes(shed, newer);
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        Assert.Null(panel.BlueprintAsks);
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.file_changed", "Castle keep"), panel.BlueprintStatus);
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && panel.Blueprints.Items[0].Name == "Stone lighthouse" && !panel.LibraryReading);
+    }
+
+    [Fact]
+    public async Task Delete_blocks_concurrent_actions_and_confirmation_clears_on_other_actions_and_close()
+    {
+        string shed = Path.Combine(root, "shed.kschem"), barn = Path.Combine(root, "barn.kschem");
+        File.WriteAllBytes(shed, MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        File.WriteAllBytes(barn, MakeSchematicBytes("Barn", "PlayerOne", withTerrain: false));
+        bool holdNext = false;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var panel = new ShaperPanel(new PanelSessionTests.Session())
+        {
+            LibraryWork = work =>
+            {
+                if (!holdNext) return Task.Run(work);
+                holdNext = false;
+                return Task.Run(async () =>
+                {
+                    started.TrySetResult();
+                    await release.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    work();
+                });
+            },
+        };
+        panel.SchematicExportRequested += _ => { };
+        panel.SetLibraryDirectory(root);
+        panel.RefreshBlueprints();
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 2 && !panel.LibraryReading);
+        panel.Blueprints.Select(panel.Blueprints.Items.Single(c => c.Name == "Shed").Key);
+
+        // Another action or closing the panel dismisses an open Delete question
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        Assert.NotNull(panel.BlueprintAsks);
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.DataPack));
+        Assert.Null(panel.BlueprintAsks);
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        Assert.NotNull(panel.BlueprintAsks);
+        panel.Close();
+        Assert.Null(panel.BlueprintAsks);
+
+        // While a delete worker is in flight, local actions wait instead of racing it
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+        holdNext = true;
+        panel.ConfirmBlueprintAction();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(panel.RunBlueprintAction(BlueprintAction.Delete));
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.why.loading"), panel.BlueprintStatus);
+        Assert.False(panel.RunBlueprintAction(BlueprintAction.Place));
+        release.TrySetResult();
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && !panel.LibraryReading);
+        Assert.False(File.Exists(shed));
+        Assert.True(File.Exists(barn));
+    }
+
+    [Fact]
+    public async Task Server_library_remove_and_add_still_confirm_and_remove_stops_when_admin_is_lost()
+    {
+        var session = new PanelSessionTests.Session();
+        session.Grant = session.Grant with { Admin = true };
+        using var http = new HttpClient(new AsyncHttp((_, _) => Task.FromResult(JsonResponse(HttpStatusCode.NotFound, "{}"))));
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.Blueprints.SetServer(false, [new("village_well", "PlayerOne", 512, 10)]);
+        panel.Blueprints.SetServer(true, [new("arch_bridge", "Admin", 1024, 20)]);
+
+        // Add to server library confirms and sends share.library save with confirm=true
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        panel.Blueprints.Select("copy:village_well");
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.AddToServerLibrary));
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.confirm_add", "village well"), panel.BlueprintAsks);
+        panel.ConfirmBlueprintAction();
+        Assert.Null(panel.BlueprintAsks);
+        await WaitUntilAsync(panel, () => { actions.Tick(); return session.Sent.Any(s => s.Op == "share.library" && s.Args.GetString("action") == "save"); });
+        var addReq = session.Sent.Last(s => s.Op == "share.library");
+        Assert.True(addReq.Args.GetBool("confirm"));
+        Assert.Equal("village_well", addReq.Args.GetString("name"));
+        session.AnswerWith(addReq.Id, "share.library", "Saved", new());
+        await WaitUntilAsync(panel, () => { actions.Tick(); return actions.Completion.IsCompleted; });
+
+        // Remove from server library: losing admin clears the open question and sends nothing
+        panel.Blueprints.Tab = BlueprintTab.ThisServer;
+        panel.Blueprints.Select("lib:arch_bridge");
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Remove));
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.confirm_remove", "arch bridge"), panel.BlueprintAsks);
+        session.Grant = session.Grant with { Admin = false };
+        session.GrantChange();
+        panel.Tick();
+        Assert.Null(panel.BlueprintAsks);
+        int sentBefore = session.Sent.Count;
+        panel.ConfirmBlueprintAction();
+        actions.Tick();
+        Assert.Equal(sentBefore, session.Sent.Count);
+
+        // Restoring admin lets Remove confirm and send share.library delete with confirm=true
+        session.Grant = session.Grant with { Admin = true };
+        session.GrantChange();
+        panel.Tick();
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Remove));
+        panel.ConfirmBlueprintAction();
+        Assert.Null(panel.BlueprintAsks);
+        await WaitUntilAsync(panel, () => { actions.Tick(); return session.Sent.Any(s => s.Op == "share.library" && s.Args.GetString("action") == "delete"); });
+        var delReq = session.Sent.Last(s => s.Op == "share.library");
+        Assert.True(delReq.Args.GetBool("confirm"));
+        Assert.Equal("arch_bridge", delReq.Args.GetString("name"));
+        session.AnswerWith(delReq.Id, "share.library", "Removed", new());
+        await WaitUntilAsync(panel, () => { actions.Tick(); return actions.Completion.IsCompleted; });
+    }
+
+    [Fact]
+    public async Task Delete_reports_not_deleted_and_keeps_sidecar_when_removal_fails()
+    {
+        string shed = Path.Combine(root, "shed.kschem");
+        File.WriteAllBytes(shed, MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        BlueprintProvenance.Write(shed, new("KS-7H2K-9M3P", null, "Mina", "u-mina", "River Mill", BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+        using var panel = new ShaperPanel(new PanelSessionTests.Session { Connected = false });
+        panel.SetLibraryDirectory(root);
+        panel.RefreshBlueprints();
+        panel.Blueprints.Tab = BlueprintTab.Mine;
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && !panel.LibraryReading);
+        panel.ShowABlueprint();
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Delete));
+
+        // Replacing the file with a directory makes File.Delete fail with UnauthorizedAccessException on every OS.
+        File.Delete(shed);
+        Directory.CreateDirectory(shed);
+        panel.ConfirmBlueprintAction();
+        await WaitUntilAsync(panel, () => panel.BlueprintStatus == ShaperLocale.Get("panel.blueprints.not_deleted", "Shed") && !panel.LibraryReading);
+        Assert.True(Directory.Exists(shed));
+        Assert.True(File.Exists(BlueprintProvenance.SidecarPath(shed)));
+    }
+
     /// <summary>What the share bridge says goes to the footer's line once: another message there isn't written over every frame.</summary>
     [Fact]
     public void The_card_s_words_go_to_the_footer_s_line_once_and_leave_it_when_they_are_over()
