@@ -2045,7 +2045,7 @@
     },
     "props_walls": {
       "name": "소품",
-      "usage": "props-walls [look.x look.y look.z] [aimed]"
+      "usage": "props-walls [look.x look.y look.z look.object] [aimed]"
     },
     "pyramid": {
       "name": "피라미드",

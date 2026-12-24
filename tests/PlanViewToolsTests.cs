@@ -39,6 +39,28 @@ public sealed partial class PlanViewTests
     }
 
     [Fact]
+    public void Right_click_in_Plan_View_asks_about_the_pointer_s_spot()
+    {
+        using var rig = LaggyRig();
+        rig.Session.DeferReplies = false;
+        rig.Feature.Register();
+        var cell = new CellPos(6, 0, 4);
+        rig.StepPick(PixelOf(rig, cell));
+        rig.StepPick(PixelOf(rig, cell));
+        using var model = new PropsClientModel(rig.Session, a => a());
+        model.Aimed = (new(50, 1, 50), 5); // from an earlier tick
+        var tool = new PropsPlacementTool(model, rig.Session, _ => true);
+        Assert.True(PlanViewClientFeature.TryPointed(rig.Session, out var on));
+        Assert.True(tool.Secondary(new(cell, false, KeyMods.None, false)));
+        var sent = rig.Session.Sent[^1].Args;
+        Assert.Equal((on!.Value.Point.X, on.Value.Point.Z, false), (sent.GetDouble("x"), sent.GetDouble("z"), sent.GetBool(PropAim.OnObject)));
+
+        rig.Feature.Exit();
+        Assert.True(tool.Secondary(new(cell, false, KeyMods.None, false)));
+        Assert.Equal(50, rig.Session.Sent[^1].Args.GetDouble("x")); // the crosshair again
+    }
+
+    [Fact]
     public void Plan_Views_point_follows_the_props_grid_surface_and_height()
     {
         var origin = new WorldPosition(0, 0, 0);

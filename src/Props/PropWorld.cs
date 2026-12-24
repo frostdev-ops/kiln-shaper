@@ -354,7 +354,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
         if (shapes.TryGetValue(template, out var known) || !kiln.DataReady) return known;
         try { known = PropBody.Read(kiln.Shapes(template)); }
         catch (KilnUnavailableException) { return null; }
-        catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException) { /* no body */ }
+        catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException or System.Text.Json.JsonException) { /* no body */ }
         return shapes[template] = known;
     }
     public bool ScaleAvailable => kiln.ScaleAvailable;

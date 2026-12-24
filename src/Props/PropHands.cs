@@ -235,7 +235,7 @@ internal static class PropHands
     /// skipped), with the answers for the hint row; null when there is none.</summary>
     public static PropLook? Look(OperationContext ctx, IPropWorld props, WorldPosition hit, bool onObject = false)
     {
-        if (PropAim.At(ctx.World, props, hit, onObject, p => Visible(props, p)) is not { } prop) return null;
+        if (PropAim.At(ctx.World, props, hit, onObject) is not { } prop) return null;
         var template = (prop.Flags & PropFlags.Altar) != 0 ? null : props.Catalogue.ResolveObject(prop.Template);
         string name = props.NameOf(prop);
         if (name.Length > 256) name = name[..256];
@@ -249,8 +249,8 @@ internal static class PropHands
     // The box round the body of an object that reaches far from its own point, where the ring would be.
     private static (Vector3, Vector3)? Large(IPropWorld props, PlacedProp prop)
     {
-        float size = Math.Abs(prop.Scale.X);
-        return props.BodyOf(prop.Template) is { } body && body.Reach * size > PropAim.NearMetres ? (body.Low * size, body.High * size) : null;
+        float size = prop.Scale.X;
+        return props.BodyOf(prop.Template) is { } body && body.Reach * Math.Abs(size) > PropAim.NearMetres ? (body.Low * size, body.High * size) : null;
     }
 
     /// <summary>What a hand does with an object, for the sentences that say it can't.</summary>
@@ -296,7 +296,8 @@ internal static class PropHands
         return ShaperLocale.In(language, "props.hands.resized");
     }
 
-    private static bool Visible(IPropWorld props, PlacedProp p) =>
+    /// <summary>An object, not the logic the world runs on or something living.</summary>
+    internal static bool Visible(IPropWorld props, PlacedProp p) =>
         !props.Catalogue.IsLiving(p) && ((p.Flags & (PropFlags.Altar | PropFlags.Placed)) != 0 ||
             props.Catalogue.ResolveObject(p.Template) is not null || props.Catalogue.IsBlocked(p.Template));
 }

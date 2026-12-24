@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- You can aim at big objects anywhere on them. Before, Shaper only found an object close to its own middle or foot, so a tall tree or a big wheel was hard to pick. A frame shows the whole object.
-- The huge waterwheels out in the world are objects for Shaper now: you can select, copy, move and remove them, and an area takes them when their axle is in it.
+- You can put the crosshair anywhere on a big object to aim at it. Before, Shaper only found an object close to its own middle or foot, so a tall tree or a big wheel was hard to pick. A frame around a big object shows which one you aim at.
+- Some of the huge waterwheels out in the world were missing from Shaper's list of objects. You can select, copy, move and remove those too now, and an area takes them when their axle is in it.
 - With several objects close together, Shaper takes the one the crosshair is on. Before, it was the one whose middle was nearest.
 
 ## 1.11.1 — The right button on the Props card

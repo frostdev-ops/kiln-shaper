@@ -117,8 +117,8 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
             if (along.LengthSquared() > 64 * 64 || direction.LengthSquared() < 1e-6f ||
                 Vector3.Dot(Vector3.Normalize(direction), Vector3.Normalize(along)) < .95f)
                 return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "props.refusals.aim_nearby")));
-            selected = PropAim.At(context.World, Props, hit, context.Args.GetBool(PropAim.OnObject),
-                p => (p.Flags & PropFlags.Altar) == 0 && Props.Catalogue.ResolveObject(p.Template) is not null) is { } aimed ? [aimed] : [];
+            selected = PropAim.At(context.World, Props, hit, context.Args.GetBool(PropAim.OnObject)) is { } aimed &&
+                (aimed.Flags & PropFlags.Altar) == 0 && Props.Catalogue.ResolveObject(aimed.Template) is not null ? [aimed] : [];
         }
         else if (context.Selection is { } selection)
         {

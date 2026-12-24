@@ -33,7 +33,9 @@ public sealed class PropBody
             Vector3 x = Vector3.Transform(Vector3.UnitX, s.Turn), y = Vector3.Transform(Vector3.UnitY, s.Turn);
             var z = Vector3.Transform(Vector3.UnitZ, s.Turn);
             var middle = s.At + y * (s.Length / 2);
-            var half = s.Radius > 0 ? Vector3.Abs(y * (s.Length / 2)) + new Vector3(s.Radius)
+            // A cylinder's flat ends don't reach past its length: a round carpet is no ball.
+            var round = s.Flat ? Vector3.SquareRoot(Vector3.Max(Vector3.One - y * y, Vector3.Zero)) : Vector3.One;
+            var half = s.Radius > 0 ? Vector3.Abs(y * (s.Length / 2)) + round * s.Radius
                 : Vector3.Abs(x * s.Half.X) + Vector3.Abs(y * s.Half.Y) + Vector3.Abs(z * s.Half.Z);
             Low = Vector3.Min(Low, middle - half);
             High = Vector3.Max(High, middle + half);
@@ -45,15 +47,15 @@ public sealed class PropBody
     /// outside.</summary>
     public double Off(PlacedProp prop, WorldPosition point)
     {
-        // The game sizes a body by the X scale alone.
-        float size = Math.Abs(prop.Scale.X);
-        if (!float.IsFinite(size) || size < 1e-3f) return double.PositiveInfinity;
+        // The game sizes a body by the X scale alone, with its sign.
+        float size = prop.Scale.X;
+        if (!float.IsFinite(size) || Math.Abs(size) < 1e-3f) return double.PositiveInfinity;
         var away = new Vector3((float)(point.X - prop.Position.X), (float)(point.Y - prop.Position.Y), (float)(point.Z - prop.Position.Z));
         var p = Vector3.Transform(away, Quaternion.Conjugate(Quaternion.Normalize(prop.Rotation))) / size;
         float least = float.PositiveInfinity;
         // Shapes run into each other: the least is negative wherever the point is inside any of them.
         foreach (var s in shapes) least = Math.Min(least, Off(s, Vector3.Transform(p - s.At, Quaternion.Conjugate(s.Turn))));
-        return float.IsNaN(least) ? double.PositiveInfinity : Math.Abs(least) * size;
+        return float.IsNaN(least) ? double.PositiveInfinity : Math.Abs(least * size);
     }
 
     // Negative inside.
@@ -68,13 +70,14 @@ public sealed class PropBody
     }
 
     /// <summary>The body in a template's <c>ColliderResourceComponent</c> as Kiln gives it; null when it has nothing solid. A shape that can't
-    /// be read is left out.</summary>
+    /// be read or is switched off is left out.</summary>
     public static PropBody? Read(JsonNode? component)
     {
         var shapes = new List<Shape>();
         foreach (var mode in List(Field(component, "value"), "colliders"))
             foreach (var data in List(mode, "dataArray"))
-                if (List(Field(data, "flags"), "isA").Any(f => Text(f) == "Solid") && One(data) is { } shape)
+                if (List(Field(data, "flags"), "isA").Any(f => Text(f) == "Solid") && Field(data, "enabled")?.GetValueKind() != JsonValueKind.False &&
+                    One(data) is { } shape)
                     shapes.Add(shape);
         return shapes.Count == 0 ? null : new([.. shapes]);
     }

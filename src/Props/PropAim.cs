@@ -16,6 +16,10 @@ internal static class PropAim
     /// <summary>How far off the own point of an object may be whose body the crosshair is on. A few kinds reach farther still.</summary>
     public const double FarMetres = 32;
 
+    /// <summary>How near the crosshair's hit the own point of a thing without a solid body may be (a flower, a loose pickup): the crosshair
+    /// goes through it and meets what it stands on.</summary>
+    public const double LooseMetres = .3;
+
     /// <summary>The request of "Select aimed prop" for a point under the crosshair.</summary>
     public static ShaperArgs Ask(WorldPosition point, bool onObject)
     {
@@ -24,11 +28,10 @@ internal static class PropAim
     }
 
     /// <summary>The object at <paramref name="hit"/>: the one whose body the crosshair is on, else the one whose own point is nearest and
-    /// near. Null when there is none.</summary>
+    /// near. Null when there is none. It may be one that can't be selected or picked up (an altar): what stands beside it isn't meant.</summary>
     /// <param name="onObject">The crosshair is on an object (<see cref="OnObject"/>). On the ground nothing far off is looked for: that
     /// costs a second look at the server's objects.</param>
-    /// <param name="counts">The objects that are asked about.</param>
-    public static PlacedProp? At(IShaperWorld world, IPropWorld props, WorldPosition hit, bool onObject, Func<PlacedProp, bool> counts)
+    public static PlacedProp? At(IShaperWorld world, IPropWorld props, WorldPosition hit, bool onObject)
     {
         var near = Around(NearMetres);
         if (onObject && (Touched(near) ?? Touched(Around(FarMetres))) is { } touched) return touched;
@@ -38,15 +41,16 @@ internal static class PropAim
         {
             var a = world.CellOf(new(hit.X - metres, hit.Y - metres, hit.Z - metres));
             var b = world.CellOf(new(hit.X + metres, hit.Y + metres, hit.Z + metres));
-            return [.. props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1)).Where(counts)];
+            return [.. props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1)).Where(p => PropHands.Visible(props, p))];
         }
 
         double Away(PlacedProp p) => SelectPropsOperation.DistanceSquared(p.Position, hit);
 
-        // The player's game and the server hold an object's turn a little differently, and that counts for more far out on a large body.
+        // The game turns a waterwheel on the player's side only, so its rim is up to 0.3 m off here. That counts for more far out on a large body.
         PlacedProp? Touched(PlacedProp[] objects) => objects.Select(p => (Prop: p, Off: Off(p)))
-            .Where(o => o.Off <= .05 + .01 * Math.Sqrt(Away(o.Prop))).OrderBy(o => o.Off).Select(o => o.Prop).FirstOrDefault();
+            .Where(o => o.Off <= Math.Min(.04 + .026 * Math.Sqrt(Away(o.Prop)), .5)).OrderBy(o => o.Off).ThenBy(o => Away(o.Prop)).Select(o => o.Prop).FirstOrDefault();
 
-        double Off(PlacedProp p) => props.BodyOf(p.Template)?.Off(p, hit) ?? double.PositiveInfinity;
+        double Off(PlacedProp p) => props.BodyOf(p.Template) is { } body ? body.Off(p, hit)
+            : Away(p) <= LooseMetres * LooseMetres && props.Catalogue.ResolveObject(p.Template) is not null ? 0 : double.PositiveInfinity;
     }
 }

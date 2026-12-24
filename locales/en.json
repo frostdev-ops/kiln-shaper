@@ -2450,7 +2450,7 @@
     },
     "props_walls": {
       "name": "Props",
-      "usage": "props-walls [look.x look.y look.z] [aimed]"
+      "usage": "props-walls [look.x look.y look.z look.object] [aimed]"
     },
     "pyramid": {
       "name": "Pyramid",

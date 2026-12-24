@@ -171,7 +171,10 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     {
         if (Shown is not null) { PickUp(); return true; }
         var grid = model.Snapshot;
-        var (point, entity) = model.Aimed ?? (new WorldPosition(grid.Origin.X + (click.Cell.X + .5) * grid.CellSize,
+        var aimed = model.Aimed;
+        // Plan View: this click's own spot, not the last tick's.
+        if (PlanView.PlanViewClientFeature.TryPointed(session, out var pointed)) aimed = pointed is { InAir: false } on ? (on.Point, 0u) : null;
+        var (point, entity) = aimed ?? (new WorldPosition(grid.Origin.X + (click.Cell.X + .5) * grid.CellSize,
             grid.Origin.Y + (click.Cell.Y + .5) * grid.CellSize, grid.Origin.Z + (click.Cell.Z + .5) * grid.CellSize), 0u);
         model.Send("props-select", PropAim.Ask(point, entity != 0));
         return true;

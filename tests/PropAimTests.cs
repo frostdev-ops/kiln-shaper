@@ -61,7 +61,7 @@ public sealed class PropAimTests
         return f;
     }
 
-    private static uint? At(PropsFixture f, WorldPosition hit, bool onObject = true) => PropAim.At(f.World, f.Props, hit, onObject, _ => true)?.Entity.Value;
+    private static uint? At(PropsFixture f, WorldPosition hit, bool onObject = true) => PropAim.At(f.World, f.Props, hit, onObject)?.Entity.Value;
 
     [Fact]
     public void The_wheel_is_found_wherever_the_crosshair_is_on_it()
@@ -97,12 +97,7 @@ public sealed class PropAimTests
     public async Task Select_aimed_prop_and_the_ring_take_the_same_object_and_the_ring_gets_its_size()
     {
         var f = World(out var player);
-        var settings = new ShaperServerSettings();
-        var services = new ShaperServices(f.World, new FakeGuard(), player, () => settings, new());
-        var ctx = f.Context("props-select", PropAim.Ask(new(100.5, 10, 97), onObject: true));
-        ctx = new(ctx.Caller, ctx.Request, ctx.State, f.World, ctx.Grant, null, null, null, default, services) { Edit = ctx.Edit };
-        Assert.Equal(1, (await new SelectPropsOperation(f.Props).RunAsync(ctx)).Data!.GetInt("count"));
-        Assert.Equal(Wheel, Assert.Single(PropSelection.Get(ctx.State)!).Entity);
+        Assert.Equal(Wheel, Assert.Single(await Select(f, player, new(100.5, 10, 97))));
 
         var asked = new ShaperArgs().Set(PropLook.X, 100.5).Set(PropLook.Y, 10.0).Set(PropLook.Z, 97.0).Set(PropLook.OnObject, true);
         var answer = await new NearbyWallsOperation(f.Props, player).RunAsync(f.Context("props-walls", asked));
@@ -112,6 +107,73 @@ public sealed class PropAimTests
         Assert.InRange(look.Body!.Value.High.Y, 15, 15.3f);
         Assert.InRange(look.Body.Value.Low.Z, -5.4f, -5.3f);
         Assert.Null(PropHands.Look(f.Context("props-walls", asked), f.Props, new(101, 6.5, 95.7), onObject: true)!.Body); // the chair: a ring
+    }
+
+    private static async Task<EntityId[]> Select(PropsFixture f, FakeLocator player, WorldPosition hit)
+    {
+        var settings = new ShaperServerSettings();
+        var services = new ShaperServices(f.World, new FakeGuard(), player, () => settings, new());
+        var ctx = f.Context("props-select", PropAim.Ask(hit, onObject: true));
+        ctx = new(ctx.Caller, ctx.Request, ctx.State, f.World, ctx.Grant, null, null, null, default, services) { Edit = ctx.Edit };
+        int count = (await new SelectPropsOperation(f.Props).RunAsync(ctx)).Data!.GetInt("count");
+        var selected = PropSelection.Get(ctx.State)?.Select(p => p.Entity).ToArray() ?? [];
+        Assert.Equal(selected.Length, count);
+        return selected;
+    }
+
+    [Fact]
+    public async Task What_can_t_be_selected_isn_t_swapped_for_what_stands_beside_it()
+    {
+        var f = World(out var player);
+        player.Positions[7] = new(100, 7, 85);
+        var hit = new WorldPosition(100.4, 6.5, 95.9); // on the altar's side, 0.8 m from the chair's point
+        var altar = PropsFixture.Chair(new(12), new(100.1, 6, 96)) with { Flags = PropFlags.Altar };
+        f.Props.Live[altar.Entity] = altar;
+        Assert.Equal(12u, PropHands.Look(f.Context("props-walls", new()), f.Props, hit, onObject: true)!.Entity);
+        Assert.Empty(await Select(f, player, hit));
+        Assert.Equal(Chair, Assert.Single(await Select(f, player, new(101, 6.5, 95.7))));
+    }
+
+    [Fact]
+    public void A_thing_with_nothing_solid_is_meant_right_at_its_point()
+    {
+        var f = World(out _);
+        // A cup on the chair's seat, one kind Shaper knows and whose body it doesn't.
+        var cup = new PropTemplate(new("00000000-0000-4000-8000-000000000031"), "Prop_Cup", "Cup", "Decorations");
+        f.Props.Catalogue = new([PropsCatalogueTests.Chair, cup], () => []);
+        f.Props.Live[new(13)] = new(new(13), cup.Id, cup.Name, new(100.9, 7, 96), Quaternion.Identity, Vector3.One, 0, TemplateKind.Prop, PropFlags.Placed);
+        Assert.Equal(13u, At(f, new(101, 7, 96.1)));
+        Assert.Equal(10u, At(f, new(101.25, 7, 96.1)));  // the seat, farther from it
+        Assert.Equal(10u, At(f, new(101, 6.5, 95.7)));   // the chair's front
+        // An effect the server keeps to itself can't be seen, so it isn't meant.
+        f.Props.Catalogue = new([PropsCatalogueTests.Chair, cup], () => ["Prop_Cup"]);
+        Assert.Equal(10u, At(f, new(101, 7, 96.1)));
+    }
+
+    [Fact]
+    public void A_wheel_the_player_s_game_has_turned_is_found_at_its_rim()
+    {
+        var f = World(out _);
+        // The corner of a beam, the farthest out: 0.3 m outside the wheel where the server's beams meet.
+        for (double turn = 0; turn < 23; turn += .5)
+        {
+            var (sin, cos) = Math.SinCos(turn * Math.PI / 180);
+            Assert.Equal(50u, At(f, new(100 + 3 * cos - 15.04 * sin, 20 + 3 * sin + 15.04 * cos, 98)));
+        }
+        Assert.Null(At(f, new(100, 35.7, 98)));
+    }
+
+    [Fact]
+    public void A_round_carpet_gets_the_ring_and_not_a_high_frame()
+    {
+        var f = World(out _);
+        var carpet = PropBody.Read(Shapes(Shape("CylinderColliderData", new JsonObject { ["radius"] = 1.4, ["length"] = .035 })))!;
+        Assert.Equal((-1.4f, 0f, 1.4f, .035f), (carpet.Low.X, carpet.Low.Y, carpet.High.Z, carpet.High.Y));
+        f.Props.Bodies[PropsCatalogueTests.ChairId] = carpet;
+        Assert.Null(PropHands.Look(f.Context("props-walls", new()), f.Props, new(102, 6.03, 96), onObject: true)!.Body);
+        // On its side the round part stands up.
+        var side = PropBody.Read(Shapes(Shape("CylinderColliderData", new JsonObject { ["radius"] = 1.4, ["length"] = 4 }, turn: 90)))!;
+        Assert.Equal((-4d, 0d, -1.4, 1.4), (Math.Round(side.Low.X, 2), Math.Round(side.High.X, 2), Math.Round(side.Low.Y, 2), Math.Round(side.High.Y, 2)));
     }
 
     [Fact]
@@ -125,6 +187,10 @@ public sealed class PropAimTests
         Assert.InRange(body.Off(half, new(5002.5, 25, 7000)), .99, 1.01);
         Assert.InRange(body.Off(half, new(5000.5, 25, 7000)), .99, 1.01); // a metre inside
         Assert.Equal(double.PositiveInfinity, body.Off(half with { Scale = default }, new(5000, 20, 7000)));
+        // A size below zero mirrors it, as the game does.
+        var ball = PropBody.Read(Shapes(Shape("SphereColliderData", JsonValue.Create(.5), new(1, 0, 0))))!;
+        Assert.Equal(0, ball.Off(Placed(default, size: -2), new(-3, 0, 0)), 3);
+        Assert.Equal(4, ball.Off(Placed(default, size: -2), new(3, 0, 0)), 3);
     }
 
     [Fact]
@@ -145,6 +211,9 @@ public sealed class PropAimTests
         var read = PropBody.Read(Shapes(Shape("CapsuleColliderData", trunk.DeepClone()), Shape("SphereColliderData", JsonValue.Create(30.0), kind: "Interaction"), new JsonObject()))!;
         Assert.Equal(new Vector3(.5f, 8.5f, .5f), read.High);
         Assert.Null(PropBody.Read(Shapes(Shape("SphereColliderData", JsonValue.Create(2.0), kind: "Steering"))));
+        var off = Shape("SphereColliderData", JsonValue.Create(2.0));
+        off["enabled"] = false;
+        Assert.Null(PropBody.Read(Shapes(off)));
         Assert.Null(PropBody.Read(null));
         Assert.Null(PropBody.Read(new JsonObject { ["value"] = 5 }));
     }
