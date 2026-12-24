@@ -155,6 +155,11 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
     public int Band { get; init; } = 1;
     /// <summary>The copy's cells.</summary>
     public CellBox? Copy { get; init; }
+    /// <summary>The piece placed last, when "Line up with the last piece" is on (<see cref="AimShapeKind.Held"/> with <see cref="Copy"/>).</summary>
+    public CellBox? AlignTo { get; init; }
+    /// <summary>Q+wheel cells above (below) <see cref="AlignTo"/> when lining up with it (counted from the lift used to place it,
+    /// so that lift is never counted twice).</summary>
+    public int AlignLift { get; init; }
     /// <summary>A line's first end, once it is set.</summary>
     public CellPos? Start { get; init; }
     /// <summary>The marked corners, for a line on a server that isn't told its two ends (<see cref="Ends"/>).</summary>
@@ -179,9 +184,12 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
             marked.Pos2 is { } z && b.Contains(z) ? z : new(b.X + b.SizeX - 1, b.Y + b.SizeY - 1, b.Z + b.SizeZ - 1));
     }
 
-    /// <summary>The copy, <paramref name="size"/> cells, held by the side toward the player. Null size: the server never said it.</summary>
-    public static AimShape OfCopy(CellBox? size, Selections.ShaperFace? front, int lift) => size is not { } copy ? new(AimShapeKind.Point, Lift: lift)
-        : new(AimShapeKind.Held, Lift: lift) { Copy = copy, Front = front ?? WedgeOperation.FallbackFacing };
+    /// <summary>The copy, <paramref name="size"/> cells, held by the side toward the player. Null size: the server never said it.
+    /// <paramref name="alignTo"/>: the piece placed last when "Line up with the last piece" is on, with <paramref name="alignLift"/>
+    /// counted from the lift used to place it.</summary>
+    public static AimShape OfCopy(CellBox? size, Selections.ShaperFace? front, int lift, CellBox? alignTo = null, int alignLift = 0) =>
+        size is not { } copy ? new(AimShapeKind.Point, Lift: lift)
+        : new(AimShapeKind.Held, Lift: lift) { Copy = copy, Front = front ?? WedgeOperation.FallbackFacing, AlignTo = alignTo, AlignLift = alignLift };
 
     /// <summary>The footprint rule of <paramref name="operation"/> with <paramref name="parameters"/> and a Q+wheel
     /// <paramref name="lift"/> (cells). <paramref name="look"/>: the side toward the camera, for a Face-me wedge.</summary>
@@ -250,10 +258,21 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
 
     /// <summary>The cells the tool would cover when clicked at <paramref name="aim"/> (lift applied), or null for a point
     /// or a box past the world's cell range.</summary>
-    public CellBox? Box(CellPos aim)
+    public CellBox? Box(CellPos aim) => Box(aim, out _);
+
+    /// <summary>The cells the tool would cover when clicked at <paramref name="aim"/>, and which side of <see cref="AlignTo"/> it lined
+    /// up with (null when free or when aligning is off).</summary>
+    public CellBox? Box(CellPos aim, out Selections.ShaperFace? alignedSide)
     {
+        alignedSide = null;
         try
         {
+            if (Kind == AimShapeKind.Held && Copy is { } copy && AlignTo is { } last &&
+                TryAlign(aim, copy, last, AlignLift, out var aligned, out alignedSide))
+            {
+                _ = (checked(aligned.X + aligned.SizeX), checked(aligned.Y + aligned.SizeY), checked(aligned.Z + aligned.SizeZ));
+                return aligned;
+            }
             var at = new CellPos(aim.X, checked(aim.Y + Lift), aim.Z);
             CellBox? box = Kind switch
             {
@@ -262,7 +281,7 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
                 AimShapeKind.Column => new CellBox(checked(at.X - Radius), at.Y, checked(at.Z - Radius),
                     checked(2 * Radius + 1), Height, checked(2 * Radius + 1)),
                 AimShapeKind.ClearCube => ClearCubeOperation.CubeBox(at, Size, Size, Centered),
-                AimShapeKind.Held when Copy is { } copy => HeldBox(at, copy.SizeX, copy.SizeY, copy.SizeZ),
+                AimShapeKind.Held when Copy is { } heldCopy => HeldBox(at, heldCopy.SizeX, heldCopy.SizeY, heldCopy.SizeZ),
                 AimShapeKind.Held => AcrossX ? HeldBox(at, checked(2 * Radius + 1), Height, Depth) : HeldBox(at, Depth, Height, checked(2 * Radius + 1)),
                 AimShapeKind.Line => CellBox.FromCorners(Start ?? at, at),
                 _ => null,
@@ -271,7 +290,67 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
             if (box is { } b) _ = (checked(b.X + b.SizeX), checked(b.Y + b.SizeY), checked(b.Z + b.SizeZ));
             return box;
         }
-        catch (OverflowException) { return null; }
+        catch (OverflowException) { alignedSide = null; return null; }
+    }
+
+    /// <summary>Lines a held copy up beside or on top of <paramref name="last"/> from the aimed cell alone: beside on one level
+    /// axis within its size plus two cells (any height), or on top when within both level axes at or above <paramref name="last"/>'s
+    /// bottom. False anywhere else (including diagonals).</summary>
+    private static bool TryAlign(CellPos aim, CellBox copy, CellBox last, int lift, out CellBox box, out Selections.ShaperFace? side)
+    {
+        if (copy.SizeX <= 0 || copy.SizeY <= 0 || copy.SizeZ <= 0 || last.SizeX <= 0 || last.SizeY <= 0 || last.SizeZ <= 0)
+        {
+            box = default; side = null;
+            return false;
+        }
+        long ax = aim.X, ay = aim.Y, az = aim.Z;
+        long lx0 = last.X, ly0 = last.Y, lz0 = last.Z;
+        long lx1 = lx0 + last.SizeX, ly1 = ly0 + last.SizeY, lz1 = lz0 + last.SizeZ;
+        int sx = copy.SizeX, sy = copy.SizeY, sz = copy.SizeZ;
+        bool inX = ax >= lx0 && ax < lx1, inZ = az >= lz0 && az < lz1;
+
+        long x, y, z;
+        if (inZ && ax < lx0 && lx0 - ax <= sx + 2L)
+        {
+            side = Selections.ShaperFace.West;
+            x = lx0 - sx; y = ly0 + lift; z = SnapAlong(az, lz0, last.SizeZ, sz);
+        }
+        else if (inZ && ax >= lx1 && ax - lx1 < sx + 2L)
+        {
+            side = Selections.ShaperFace.East;
+            x = lx1; y = ly0 + lift; z = SnapAlong(az, lz0, last.SizeZ, sz);
+        }
+        else if (inX && az < lz0 && lz0 - az <= sz + 2L)
+        {
+            side = Selections.ShaperFace.South;
+            x = SnapAlong(ax, lx0, last.SizeX, sx); y = ly0 + lift; z = lz0 - sz;
+        }
+        else if (inX && az >= lz1 && az - lz1 < sz + 2L)
+        {
+            side = Selections.ShaperFace.North;
+            x = SnapAlong(ax, lx0, last.SizeX, sx); y = ly0 + lift; z = lz1;
+        }
+        else if (inX && inZ && ay >= ly0)
+        {
+            side = Selections.ShaperFace.Up;
+            x = SnapAlong(ax, lx0, last.SizeX, sx); y = ly1 + lift; z = SnapAlong(az, lz0, last.SizeZ, sz);
+        }
+        else
+        {
+            box = default; side = null;
+            return false;
+        }
+        box = checked(new CellBox((int)x, (int)y, (int)z, sx, sy, sz));
+        return true;
+    }
+
+    // Along a shared side: snap to the nearer end (low on low, high on high) if at most half of s from the centred placement, else free.
+    private static long SnapAlong(long aim, long l0, long lSize, int s)
+    {
+        long free = aim - (s - 1) / 2;
+        long lo = l0, hi = l0 + lSize - s;
+        long dLo = Math.Abs(free - lo), dHi = Math.Abs(free - hi);
+        return Math.Min(dLo, dHi) <= s / 2 ? (dLo <= dHi ? lo : hi) : free;
     }
 
     /// <summary>It stands across X: its front looks north or south.</summary>

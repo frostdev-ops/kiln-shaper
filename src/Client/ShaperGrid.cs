@@ -380,6 +380,11 @@ public sealed class ShaperClientSettings
     [Comment("Show a grid of blocks in the marked area, with its middle in gold. It stays while you build by hand nearby.")]
     public bool ShowBlockGrid { get; set; }
 
+    /// <summary>Line up the next copy or blueprint with the one placed last (Copy &amp; paste and Blueprints cards' "Line up with
+    /// the last piece").</summary>
+    [Comment("Put the next copy or blueprint right beside or on top of the one you placed last.")]
+    public bool LineUpPieces { get; set; }
+
     /// <summary>Show the outlines of the walls nearby all the time, not only with the Props tool (the Settings and Props cards'
     /// "Always show wall outlines").</summary>
     [Comment("Always show the outlines of the walls near you, not only while you use the Props tool.")]

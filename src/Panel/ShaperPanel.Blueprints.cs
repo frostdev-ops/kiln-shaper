@@ -1365,6 +1365,10 @@ public sealed partial class ShaperPanel
             bool fit = siteFit;
             if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.fit_ground"), "blueprint.fit"), ref fit)) SetBlueprintFit(fit);
             if (ui.LastItem.Hovered) Hint(ShaperLocale.Get("panel.blueprints.fit_ground_hint"));
+            PanelLayout.MoveTo(k, layout.LineUp.X, layout.LineUp.Y);
+            bool lineUp = session.LineUpPieces;
+            if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.copy.line_up"), "blueprint.line_up"), ref lineUp)) SetLineUpPieces(lineUp);
+            if (ui.LastItem.Hovered) Hint(ShaperLocale.Get("panel.copy.line_up_hint"));
         }
         bool hasConflict = blueprintConflict is { } conflict && conflict.Card.Key == card.Key;
         bool asks = !hasConflict && blueprintConfirm is { } open && open.Key == card.Key; // the question has the room of these lines and the picture

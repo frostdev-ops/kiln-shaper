@@ -142,6 +142,7 @@ public sealed partial class ShaperPanel
         if (!same)
         {
             renderer.Begin(r.Id);
+            if (previewBox is { } b) ShowPreviewBox(b);
             foreach (var colour in colours)
                 if (!renderer.Add(colour)) { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_too_big")); return true; }
             Marker = marker;

@@ -184,6 +184,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 }
             }
         }
+        internal readonly int ToolId = ++panel.nextToolId;
         private PanelDraft draft = WithAimed(original);
         private int offsetY;
         // Where the player set it down (the cell it starts at, the lift not in it, and the cell that was aimed at), the side that was
@@ -193,6 +194,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         private ShaperFace? front;
         private uint previewId;
         private (CellPos Spot, PanelDraft Draft, int Lift, CellBox? Box) shown;
+        private CellBox? shownPasteBox;
         // The Thick line's first end, set by its first click.
         private CellPos? start;
         private bool IsLine => draft.Operation == "line";
@@ -213,7 +215,12 @@ public sealed partial class ShaperPanel : IPreviewHost
         /// the player.</summary>
         private KilnShaper.Preview.AimShape Rule(IReadOnlyDictionary<string, string>? parameters, int lift, ShaperFace? look)
         {
-            if (draft.Operation == "paste") return KilnShaper.Preview.AimShape.OfCopy(panel.session.Copy, look, lift);
+            if (draft.Operation == "paste")
+            {
+                var last = panel.ActiveLastPiece();
+                int alignLift = last is { } p && p.ToolId == ToolId ? lift - p.ToolLift : lift;
+                return KilnShaper.Preview.AimShape.OfCopy(panel.session.Copy, look, lift, last?.Box, alignLift);
+            }
             var rule = KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift, look);
             if (IsLine) rule = rule with { Start = start };
             return panel.AimsShapes ? rule : rule.OnOldServer(panel.session.Selection.Pos1, panel.session.Selection.Pos2);
@@ -377,7 +384,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             lock (panel.gate)
             {
                 if (OwnPreviewShown) PickUp();
-                else { start = null; spot = null; }
+                else { start = null; spot = null; shownPasteBox = null; }
             }
             return true;
         }
@@ -403,7 +410,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 return start is null ? kept.First : kept.Second;
             }
         }
-        private void PickUp() { panel.Drop(); panel.ForgetChests(); spot = null; rebuildPending = false; }
+        private void PickUp() { panel.Drop(); panel.ForgetChests(); spot = null; shownPasteBox = null; rebuildPending = false; }
         /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="SetDownAt"/>.</summary>
         internal bool OwnPreviewShown => spot is not null && previewId != 0 && panel.State.PreviewId == previewId &&
             panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
@@ -411,6 +418,10 @@ public sealed partial class ShaperPanel : IPreviewHost
         internal CellPos? SetDownAt => spot is null ? null : aimed;
         /// <summary>The cells its preview covers.</summary>
         internal CellBox? Box => spot is null ? null : shown.Box;
+        /// <summary>The current Q+wheel lift (cells).</summary>
+        internal int Lift => offsetY;
+        /// <summary>The real box of a set-down copy or blueprint (null when size wasn't known or for other tools).</summary>
+        internal CellBox? PasteBox => spot is null ? null : shownPasteBox;
         /// <summary>The preview on screen is out of date and its rebuild has not been asked for yet.</summary>
         internal bool RebuildPending => rebuildPending && OwnPreviewShown;
         /// <summary>The clipboard was turned or mirrored: this tool's paste preview is built again at the same spot, and stays this
@@ -469,7 +480,13 @@ public sealed partial class ShaperPanel : IPreviewHost
         /// added. <paramref name="stays"/>: it stood there already, though its preview is gone. Panel lock held.</summary>
         private bool Stage(CellPos at, CellPos click, bool chests = false, bool stays = false)
         {
-            if (Lifted(at) is not { } cell) return false;
+            bool paste = draft.Operation == "paste";
+            CellPos cell = default;
+            if (!paste)
+            {
+                if (Lifted(at) is not { } lifted) return false;
+                cell = lifted;
+            }
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
             // Built again where it stands (a new size, a lift, a turn) it keeps the side it had toward the player, wherever they look
             // from by now.
@@ -483,17 +500,38 @@ public sealed partial class ShaperPanel : IPreviewHost
                 else panel.ResolveWedgeAtClick(parameters);
             }
             SelectionWire? footprint = null;
-            // The ghost's own rule (the lift is in the cell already), so what is sent is what the player saw.
-            var rule = Rule(parameters, 0, side);
+            // The ghost's own rule: paste takes the unlifted aim and offsetY (so aligning against the last piece sees the real aim
+            // and separates added lift from the lift already baked into the last piece); other tools already lifted cell.
+            var rule = paste ? Rule(parameters, offsetY, side) : Rule(parameters, 0, side);
             // An arch's box and its front go together, also where the camera isn't known.
             if (draft.Operation == "arch") parameters[ShaperToolIds.Facing] = KilnShaper.Operations.ShaperText.Face(rule.Front);
-            var corner = cell;
-            if (rule.Kind != KilnShaper.Preview.AimShapeKind.Point)
+            CellPos corner;
+            CellBox? pasteBox = null, shownBox;
+            if (paste)
             {
-                if (rule.Box(cell) is not { } box) return false;
-                // The server puts the copy's low corner at the cell it gets.
-                if (draft.Operation == "paste") corner = box.Min;
-                else footprint = new(SelectionShape.Cuboid, box, 1, []);
+                if (rule.Kind == KilnShaper.Preview.AimShapeKind.Point)
+                {
+                    if (Lifted(at) is not { } lifted) return false;
+                    corner = lifted;
+                    shownBox = new CellBox(lifted.X, lifted.Y, lifted.Z, 1, 1, 1);
+                }
+                else
+                {
+                    if (rule.Box(at) is not { } box) return false;
+                    // The server puts the copy's low corner at the cell it gets.
+                    corner = box.Min;
+                    pasteBox = shownBox = box;
+                }
+            }
+            else
+            {
+                corner = cell;
+                if (rule.Kind != KilnShaper.Preview.AimShapeKind.Point)
+                {
+                    if (rule.Box(cell) is not { } box) return false;
+                    footprint = new(SelectionShape.Cuboid, box, 1, []);
+                }
+                shownBox = rule.Shown(cell) ?? new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1);
             }
             parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(corner);
             if (IsLine && start is { } first)
@@ -502,11 +540,12 @@ public sealed partial class ShaperPanel : IPreviewHost
                 parameters[ShaperToolIds.End] = ShaperArgs.FormatCell(cell);
             }
             var asked = draft with { Parameters = parameters };
-            if (!panel.StageAt(chests ? WithChests(asked) : asked, footprint)) return false;
+            if (!panel.StageAt(chests ? WithChests(asked) : asked, footprint, box: pasteBox)) return false;
             spot = at; aimed = click; front = side; previewId = panel.State.PreviewId;
             if (blueprint) panel.blueprintPreview = previewId;
             shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing);
-            shown = (at, draft, offsetY, rule.Shown(cell) ?? new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1)); rebuildPending = false;
+            shownPasteBox = pasteBox;
+            shown = (at, draft, offsetY, shownBox); rebuildPending = false;
             return true;
         }
         private static int Thickness(IReadOnlyDictionary<string, string>? parameters) =>

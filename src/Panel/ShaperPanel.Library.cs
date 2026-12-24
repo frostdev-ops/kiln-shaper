@@ -183,6 +183,7 @@ public sealed partial class ShaperPanel
                     historyOffset = next;
                     historyId = session.Send("history", new ShaperArgs().Set("offset", next).Set("limit", 12));
                 }
+                else placedPieces.Sync(History.Entries);
             }
             // The list itself says how many there are, and the card says once that a restart empties it.
             if (!result.Ok) Message = result.Text;

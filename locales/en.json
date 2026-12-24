@@ -559,6 +559,8 @@
       "with_key": "{0} ({1})",
       "lands": "When it lands",
       "fit_ground": "Fit it to the ground",
+      "line_up": "Line up with the last piece",
+      "line_up_hint": "Point beside the last piece to set the next one right next to it, or at it to set it on top.",
       "bring_props": "Bring its objects along",
       "where_copied": "Back where it was copied",
       "in_a_row": "{0} in a row, with the original.",

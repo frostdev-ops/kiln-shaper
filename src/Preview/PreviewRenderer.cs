@@ -84,7 +84,7 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
         }
     }
 
-    private sealed record Outline(WorldPosition Min, WorldPosition Max, Color Colour);
+    private sealed record Outline(WorldPosition Min, WorldPosition Max, Color Colour, Color Corners, bool WithCorners);
 
     private readonly Func<long> clock = clock ?? (static () => Environment.TickCount64);
     private volatile Layer[] layers = []; // in the order of their colours; replaced whole
@@ -110,7 +110,13 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
     {
         Clear(); Id = id;
     }
-    public void ShowBox(WorldPosition min, WorldPosition max, Color colour) => box = new(min, max, colour);
+    /// <summary>Whether the preview currently draws a box with marked corners (a set-down copy or blueprint).</summary>
+    internal bool HasCorners => box is { WithCorners: true };
+
+    public void ShowBox(WorldPosition min, WorldPosition max, Color colour) => box = new(min, max, colour, default, false);
+
+    /// <summary>Shows the preview's box with marked corners (a copy or blueprint).</summary>
+    public void ShowBox(WorldPosition min, WorldPosition max, Color colour, Color corners) => box = new(min, max, colour, corners, true);
     public bool Add(ShaperPreview preview)
     {
         double size = preview.CellSize;
@@ -220,9 +226,15 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
 
     internal void Draw(WorldCanvas world, bool hudShown)
     {
-        if (box is { } b && hudShown) world.Box(b.Min, b.Max, b.Colour);
         if (world.Overhead) DrawOverhead(world, hudShown);
         else DrawFallback(world, static (canvas, face, origin) => canvas.Fill(face, origin), hudShown);
+        if (box is { } b && hudShown)
+        {
+            if (b.WithCorners)
+                AimDrawer.CopyBox(world, b.Min, b.Max, b.Colour, b.Corners, TargetLook.PreviewBoxLine,
+                    AimDrawer.CopyBracketThickness(b.Min, b.Max), AimDrawer.CopyBig(b.Min, b.Max) ? TargetLook.CopyCornerDot : 0);
+            else world.Box(b.Min, b.Max, b.Colour);
+        }
     }
 
     // ---- over Plan View's picture ----

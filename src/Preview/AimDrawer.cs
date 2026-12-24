@@ -51,7 +51,12 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         if (f.Tool.Brush is { } brush) NoteBrush(brush, f.Now);
         else lastBrush = null;
         if (marker != AimMarker.BrushFootprint) { brushCentre.Reset(); brushTilt.Reset(); ringRadius.Reset(); }
-        if (marker != AimMarker.AimedGhost) aimedGhost.Reset();
+        if (marker != AimMarker.AimedGhost)
+        {
+            aimedGhost.Reset();
+            if (!f.OwnMarker && !f.Sampling && f.Tool is { Kind: AimToolKind.Aimed, Shape: { Kind: AimShapeKind.Held, Copy: not null, AlignTo: { } last } })
+                DrawLastPiece(w, f.Grid, last, side: null);
+        }
         if (marker != AimMarker.CornerGhost) { cornerGhost.Reset(); sphereRadius.Reset(); }
         if (f.Target is not { } t) return;
         switch (marker)
@@ -156,18 +161,30 @@ internal sealed class AimDrawer(GroundRings? ground = null)
     private void Aimed(WorldCanvas w, in AimFrame f, ShaperTarget t)
     {
         var shape = f.Tool.Shape ?? new AimShape(AimShapeKind.Point);
+        CellBox? lastBox = shape.Kind == AimShapeKind.Held && shape.Copy is not null ? shape.AlignTo : null;
         if (f.Tool.Down is { } down)
         {
-            // Set down: until its preview is there the ghost stands where it will be. With the crosshair on it nothing else shows.
-            if (f.Tool.Building) Ghost(w, f, down.Shape, down.At, TargetLook.Fade(TargetLook.Gold, TargetLook.BuildingAlpha), glide: false);
-            if (f.Tool.OnPreview) { aimedGhost.Reset(); return; }
+            // Set down: until its preview is there the ghost stands where it will be (copies draw their box with the preview).
+            if (f.Tool.Building && down.Shape.Copy is null) Ghost(w, f, down.Shape, down.At, TargetLook.Fade(TargetLook.Gold, TargetLook.BuildingAlpha), glide: false);
+            if (f.Tool.OnPreview)
+            {
+                if (lastBox is { } kept) DrawLastPiece(w, f.Grid, kept, side: null);
+                aimedGhost.Reset();
+                return;
+            }
         }
         long refusedAge = f.Now - f.RefusedAt;
         float refused = f.RefusedAt > 0 && refusedAge >= 0 && refusedAge < TargetLook.RefusedFlashMs
             ? 1 - (float)refusedAge / TargetLook.RefusedFlashMs : 0;
         var colour = TargetLook.Mix(TargetLook.Gold, TargetLook.Warm, refused);
         if (t.InAir) colour = TargetLook.Fade(colour, TargetLook.AimedAirAlpha);
-        Ghost(w, f, shape, shape.Anchor(t.Cell, t.Ray), colour, glide: true);
+        var anchor = shape.Anchor(t.Cell, t.Ray);
+        if (lastBox is { } last)
+        {
+            shape.Box(anchor, out var alignedSide);
+            DrawLastPiece(w, f.Grid, last, alignedSide);
+        }
+        Ghost(w, f, shape, anchor, colour, glide: true);
     }
 
     private void Ghost(WorldCanvas w, in AimFrame f, in AimShape shape, CellPos cell, Color colour, bool glide)
@@ -184,9 +201,18 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         var (min, max) = g.Corners(box);
         // A line's far end moves across its near one: a gliding box would turn inside out.
         var (from, to) = glide && shape.Figure != AimFigure.Line ? aimedGhost.Update(min, max, f.Now, TargetLook.AimedFollowTauMs) : (min, max);
-        Figure(w, g, shape, cell, box, from, to, colour);
-        // The grid cells it will really take: crisp corner brackets on the snapped box, the ghost glides into them.
-        if (shape.Figure != AimFigure.Line) Brackets(w, min, max, shape.Figure is AimFigure.Box or AimFigure.Walls ? colour : TargetLook.Fade(colour, TargetLook.FigureBracket));
+        if (shape.Copy is not null)
+        {
+            // Held copy or blueprint: its box glides into corners that grow with big builds (small copies stay as before).
+            w.Box(from, to, TargetLook.Fade(colour, .55f), TargetLook.AimedLine);
+            CopyCorners(w, min, max, colour, CopyBracketThickness(min, max), CopyBig(min, max) ? TargetLook.CopyCornerDot : 0);
+        }
+        else
+        {
+            Figure(w, g, shape, cell, box, from, to, colour);
+            // The grid cells it will really take: crisp corner brackets on the snapped box, the ghost glides into them.
+            if (shape.Figure != AimFigure.Line) Brackets(w, min, max, shape.Figure is AimFigure.Box or AimFigure.Walls ? colour : TargetLook.Fade(colour, TargetLook.FigureBracket));
+        }
         w.Marker(g.CenterOf(shape.Lifted(cell)), colour, TargetLook.AimDot, MarkerShape.Diamond);
         // The strip says how big it is.
         if (!shape.SizeOnStrip) w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Fade(Color.White, .85f));
@@ -325,15 +351,75 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         double shortest = Math.Min(max.X - min.X, Math.Min(max.Y - min.Y, max.Z - min.Z));
         double l = Math.Min(shortest * TargetLook.BracketShare, TargetLook.BracketMaxMetres);
         if (!(l > 0)) return;
+        DrawCornerBrackets(w, min, max, l, l, l, colour, TargetLook.BracketLine, 0);
+    }
+
+    /// <summary>A copy or blueprint's box with corners that scale up for big builds (small copies keep <see cref="TargetLook.BracketMaxMetres"/>).
+    /// No allocations: called every frame on the render thread.</summary>
+    internal static void CopyBox(WorldCanvas w, WorldPosition min, WorldPosition max, Color edge, Color corners, float edgeLine, float cornerLine, float cornerDot)
+    {
+        w.Box(min, max, edge, edgeLine);
+        CopyCorners(w, min, max, corners, cornerLine, cornerDot);
+    }
+
+    internal static bool CopyBig(WorldPosition min, WorldPosition max) =>
+        Math.Max(max.X - min.X, Math.Max(max.Y - min.Y, max.Z - min.Z)) >= TargetLook.CopyBigMetres;
+
+    internal static float CopyBracketThickness(WorldPosition min, WorldPosition max) =>
+        CopyBig(min, max) ? TargetLook.CopyBracketLine : TargetLook.BracketLine;
+
+    /// <summary>Corner arm lengths of a copy or blueprint along each axis, in metres: identical to <see cref="Brackets"/> on small
+    /// boxes and growing with each edge up to <see cref="TargetLook.CopyBracketMaxMetres"/> on big ones.</summary>
+    internal static (double X, double Y, double Z) CopyBracketLengths(WorldPosition min, WorldPosition max)
+    {
+        double dx = max.X - min.X, dy = max.Y - min.Y, dz = max.Z - min.Z;
+        double shortest = Math.Min(dx, Math.Min(dy, dz));
+        if (!(shortest > 0)) return default;
+        double small = Math.Min(shortest * TargetLook.BracketShare, TargetLook.BracketMaxMetres);
+        if (!CopyBig(min, max)) return (small, small, small);
+        double Arm(double side) => Math.Min(side * TargetLook.BracketShare, Math.Max(small, Math.Min(side * TargetLook.CopyBracketShare, TargetLook.CopyBracketMaxMetres)));
+        return (Arm(dx), Arm(dy), Arm(dz));
+    }
+
+    private static void CopyCorners(WorldCanvas w, WorldPosition min, WorldPosition max, Color colour, float thickness, float dot)
+    {
+        var (lx, ly, lz) = CopyBracketLengths(min, max);
+        if (!(lx > 0 && ly > 0 && lz > 0)) return;
+        DrawCornerBrackets(w, min, max, lx, ly, lz, colour, thickness, dot);
+    }
+
+    private static void DrawCornerBrackets(WorldCanvas w, WorldPosition min, WorldPosition max, double lx, double ly, double lz, Color colour, float thickness, float dot)
+    {
         for (int i = 0; i < 8; i++)
         {
             double x = (i & 1) != 0 ? max.X : min.X, y = (i & 2) != 0 ? max.Y : min.Y, z = (i & 4) != 0 ? max.Z : min.Z;
-            double sx = (i & 1) != 0 ? -l : l, sy = (i & 2) != 0 ? -l : l, sz = (i & 4) != 0 ? -l : l;
+            double sx = (i & 1) != 0 ? -lx : lx, sy = (i & 2) != 0 ? -ly : ly, sz = (i & 4) != 0 ? -lz : lz;
             var p = new WorldPosition(x, y, z);
-            w.Line(p, new WorldPosition(x + sx, y, z), colour, TargetLook.BracketLine);
-            w.Line(p, new WorldPosition(x, y + sy, z), colour, TargetLook.BracketLine);
-            w.Line(p, new WorldPosition(x, y, z + sz), colour, TargetLook.BracketLine);
+            w.Line(p, new WorldPosition(x + sx, y, z), colour, thickness);
+            w.Line(p, new WorldPosition(x, y + sy, z), colour, thickness);
+            w.Line(p, new WorldPosition(x, y, z + sz), colour, thickness);
+            if (dot > 0) w.Marker(p, colour, dot, MarkerShape.Square);
         }
+    }
+
+    // The piece placed last (quiet cool outline + corners) and, when the next piece lines up with it, its shared face drawn brighter.
+    private static void DrawLastPiece(WorldCanvas w, ShaperGrid g, CellBox last, ShaperFace? side)
+    {
+        var (min, max) = g.Corners(last);
+        CopyBox(w, min, max, TargetLook.Fade(TargetLook.LastPiece, TargetLook.LastPieceEdgeShare),
+            TargetLook.Fade(TargetLook.LastPiece, TargetLook.LastPieceCornerShare), TargetLook.LastPieceLine, TargetLook.LastPieceCornerLine,
+            CopyBig(min, max) ? TargetLook.LastPieceCornerDot : 0);
+        if (side is not { } face) return;
+        var step = face.Step();
+        var corner = new WorldPosition(step.X > 0 ? max.X : min.X, step.Y > 0 ? max.Y : min.Y, step.Z > 0 ? max.Z : min.Z);
+        Vector3 vx = new((float)(max.X - min.X), 0, 0), vy = new(0, (float)(max.Y - min.Y), 0), vz = new(0, 0, (float)(max.Z - min.Z));
+        var (u, v) = step.X != 0 ? (vy, vz) : step.Y != 0 ? (vz, vx) : (vx, vy);
+        w.Fill(new WorldFace(Vector3.Zero, u, v, TargetLook.LineUpFaceFill), corner);
+        WorldPosition At(Vector3 by) => new(corner.X + by.X, corner.Y + by.Y, corner.Z + by.Z);
+        w.Line(corner, At(u), TargetLook.LineUpFace, TargetLook.LineUpFaceLine);
+        w.Line(At(u), At(u + v), TargetLook.LineUpFace, TargetLook.LineUpFaceLine);
+        w.Line(At(u + v), At(v), TargetLook.LineUpFace, TargetLook.LineUpFaceLine);
+        w.Line(At(v), corner, TargetLook.LineUpFace, TargetLook.LineUpFaceLine);
     }
 
     // ---- corners ----

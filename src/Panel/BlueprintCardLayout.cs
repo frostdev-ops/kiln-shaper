@@ -80,6 +80,8 @@ internal sealed class BlueprintDetailLayout
     public ShaperRect Picture { get; }
     /// <summary>The row under the buttons with the switch "Fit it to the ground"; none (no height) for a blueprint that can't be placed.</summary>
     public ShaperRect Fit { get; }
+    /// <summary>The row under <see cref="Fit"/> with the switch "Line up with the last piece"; none (no height) for a blueprint that can't be placed.</summary>
+    public ShaperRect LineUp { get; }
     private readonly float actionTop, row, actionWidth, gap;
     private readonly int columns;
     /// <summary>How much Kiln's Text size grows the name, action and metadata rows (UiKit.TextGrow, 1 to 1.4).</summary>
@@ -90,8 +92,10 @@ internal sealed class BlueprintDetailLayout
     /// <summary>A line of the name and of the metadata, in pixels.</summary>
     public float NameStep => 26 * Grow * Unit;
     public float MetadataStep => 16 * Grow * Unit;
-    /// <summary>The fit row's height in units: Kiln's small switch and the space under it.</summary>
-    private const float FitUnits = 36;
+    /// <summary>One switch row's height in units (Kiln's compact switch grows with Text size), plus a short gap before metadata.</summary>
+    private static float SwitchUnits(float grow) => Math.Max(26, 22 * grow);
+    private const float SwitchGapUnits = 4;
+    private static float SwitchesUnits(float grow) => 2 * SwitchUnits(grow) + SwitchGapUnits;
     public BlueprintDetailLayout(ShaperRect area, float unit, int actions, float grow = 1, int nameLines = 1, int metadataLines = 2, bool fit = false)
     {
         Area = area;
@@ -108,8 +112,10 @@ internal sealed class BlueprintDetailLayout
         MetadataLines = 2 + Math.Clamp((int)(spare / MetadataStep), 0, Math.Max(0, metadataLines - 2));
         Name = new(area.X, area.Y, area.Width, NameLines * NameStep);
         actionTop = Name.Bottom + 4 * Unit; row = 40 * Grow * Unit;
-        Fit = new(area.X, actionTop + rows * row, area.Width, fit ? FitUnits * Unit : 0);
-        Metadata = new(area.X, Fit.Bottom, area.Width, MetadataLines * MetadataStep);
+        float switchHeight = fit ? SwitchUnits(Grow) * Unit : 0;
+        Fit = new(area.X, actionTop + rows * row, area.Width, switchHeight);
+        LineUp = new(area.X, Fit.Bottom, area.Width, switchHeight);
+        Metadata = new(area.X, LineUp.Bottom + (fit ? SwitchGapUnits * Unit : 0), area.Width, MetadataLines * MetadataStep);
         Picture = new(area.X, Metadata.Bottom + 4 * Unit, area.Width, Math.Max(0, area.Bottom - Metadata.Bottom - 4 * Unit));
     }
     private static int ColumnsIn(int actions, float width, float unit) => actions > 2 && width >= 320 * unit ? 2 : 1;
@@ -117,7 +123,7 @@ internal sealed class BlueprintDetailLayout
     public static float WordUnits(int actions, float width, float unit, float grow, bool fit = false)
     {
         int columns = ColumnsIn(actions, width, unit);
-        return (66 + (actions + columns - 1) / columns * 40) * grow + (fit ? FitUnits : 0);
+        return (66 + (actions + columns - 1) / columns * 40) * grow + (fit ? SwitchesUnits(grow) : 0);
     }
     public ShaperRect Action(int index) => new(Area.X + index % columns * (actionWidth + gap), actionTop + index / columns * row, actionWidth, 34 * Grow * Unit);
 }
