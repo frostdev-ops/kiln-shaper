@@ -355,6 +355,65 @@ public sealed partial class PlanViewTests
         Assert.True(each <= 800, $"{each} bytes a frame"); // the canvas and the camera's answer, nothing per line drawn
     }
 
+    [Fact]
+    public void Plan_View_draws_the_block_grid_without_walls_and_skips_it_for_a_curve()
+    {
+        using var rig = LaggyRig();
+        rig.Session.DeferReplies = false;
+        rig.Session.Send("pos1", new ShaperArgs().Set("pos", new CellPos(-3, 0, -2)));
+        rig.Session.Send("pos2", new ShaperArgs().Set("pos", new CellPos(3, 3, 2))); // 7 x 4 x 5 box
+        var pointer = PixelOf(rig, new(6, 0, 4));
+
+        var withoutGrid = DrawPlan(rig, pointer);
+        rig.Session.ShowBlockGrid = true;
+        var withGrid = DrawPlan(rig, pointer);
+
+        var box = rig.Session.Selection.Selection!.Bounds;
+        int expectedGridLines = BlockGrid.LineCount(box, 1, WallSides.None, snapToFace: false);
+        Assert.Equal(withoutGrid.Lines.Count + expectedGridLines, withGrid.Lines.Count);
+        // Gold middle lines + post (2 X middle + 2 Z middle + 1 post = 5 gold lines) and centre diamond (2 polygons: rim + fill)
+        var goldMiddle = TargetLook.Fade(TargetLook.Gold, TargetLook.GridMiddleAlpha);
+        Assert.Equal(4, withGrid.Lines.Count(l => l.Color == goldMiddle));
+        Assert.Equal(1, withGrid.Lines.Count(l => l.Color == TargetLook.Fade(TargetLook.Gold, TargetLook.GridPostAlpha)));
+        Assert.Contains(withGrid.Polygons, p => p.Color == TargetLook.Gold);
+        // No wall lines in Plan View
+        Assert.DoesNotContain(withGrid.Lines, l => l.Color == TargetLook.Fade(TargetLook.GridBlue, TargetLook.GridWallAlpha));
+        Assert.DoesNotContain(withGrid.Lines, l => l.Color == TargetLook.Fade(TargetLook.Gold, TargetLook.GridWallMiddleAlpha));
+
+        // Curve selection gets no block grid even with the switch on
+        var curveWire = new SelectionWire(SelectionShape.Curve, new CellBox(0, 0, 0, 6, 3, 6), 1, [],
+            new CurveWire(0, false, 2, 1, 1, [(new(0, 0, 0), 0), (new(5, 0, 5), 0)]));
+        var curveSel = new ShaperSelectionState(2, curveWire, null, null, 20);
+        var curveDisplay = CurveDisplay.Of(curveWire, 20, Grid);
+        var view = rig.Camera.Visual.Snapshot!;
+        var curveOff = new RecordingDrawSink();
+        var curveOn = new RecordingDrawSink();
+        PlanViewRenderer.DrawSelection(CanvasOf(curveOff, view), curveOff, Grid, curveSel, curveDisplay, 1, showBlockGrid: false);
+        PlanViewRenderer.DrawSelection(CanvasOf(curveOn, view), curveOn, Grid, curveSel, curveDisplay, 1, showBlockGrid: true);
+        Assert.Equal(curveOff.Lines.Count, curveOn.Lines.Count);
+        Assert.Equal(curveOff.Polygons.Count, curveOn.Polygons.Count);
+    }
+
+    [Fact]
+    public void A_frame_of_Plan_View_with_the_block_grid_makes_next_to_no_garbage()
+    {
+        using var rig = LaggyRig();
+        rig.Session.DeferReplies = false;
+        rig.Session.ShowBlockGrid = true;
+        rig.Session.Send("pos1", new ShaperArgs().Set("pos", new CellPos(-8, 0, -8)));
+        rig.Session.Send("pos2", new ShaperArgs().Set("pos", new CellPos(8, 5, 8)));
+        var at = PixelOf(rig, new(6, 0, 4));
+        rig.StepPick(at);
+        rig.StepPick(at);
+        var sink = new SilentSink();
+        for (int i = 0; i < 60; i++) rig.Feature.RenderFrame(sink, 1920, 1080, 1, true);
+        Assert.True(sink.Calls > 60 * 50);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) rig.Feature.RenderFrame(sink, 1920, 1080, 1, true);
+        long each = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+        Assert.True(each <= 800, $"{each} bytes a frame");
+    }
+
     // ---- words ----
 
     private sealed class Spoken(string language) : ITextSource

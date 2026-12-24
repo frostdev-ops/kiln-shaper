@@ -213,6 +213,7 @@ public sealed partial class PlanViewTests
         public ShaperSelectionState Selection => selection;
         public AreaView Area { get; set; } = AreaView.Default;
         public bool Temporary { get; set; }
+        public bool ShowBlockGrid { get; set; }
         public IShaperTargetSource? TargetSource { get; set; }
         public ShaperTarget? LastTarget { get; set; }
         public ShaperTarget? Target => LastTarget;

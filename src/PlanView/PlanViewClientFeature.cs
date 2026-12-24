@@ -68,6 +68,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private static readonly ToolShown NoTool = new(default, null);
     private volatile ToolShown tool = NoTool;
     private readonly AimDrawer aimDrawer = new();
+    private BlockGrid.StepMemory gridStep;
     private readonly PlanPill pill = new();
     private (SelectionWire Wire, ShaperGrid Grid, CurveDisplay? Path)? curveShown;
 
@@ -698,7 +699,8 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         var moments = aimDrawer.Moments;
         moments.Observe(selection, now);
         var path = CurvePath(selection);
-        PlanViewRenderer.DrawSelection(world, sink, grid, selection, path, u, aimDrawer.CornerPop(moments.Pos1At, now), aimDrawer.CornerPop(moments.Pos2At, now));
+        PlanViewRenderer.DrawSelection(world, sink, grid, selection, path, u, aimDrawer.CornerPop(moments.Pos1At, now), aimDrawer.CornerPop(moments.Pos2At, now),
+            session.ShowBlockGrid, snapToFace, ref gridStep);
         if (pausedForPanel) return;
         if (path is not null) world.Label(path.Top, path.Label);
         else if (selection.Selection is { } area)
@@ -720,8 +722,10 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         var aimed = target.IsBlocked ? null : target.ToShaperTarget();
         var marker = AimRules.Marker(shown.State.Kind, aimed, AimRules.OneCorner(selection, aimed?.Cell, grid.CellSize), sampling: false, ownMarker: false);
         bool ghost = marker is AimMarker.BrushFootprint or AimMarker.AimedGhost or AimMarker.CornerGhost or AimMarker.OutlineGhost;
+        world.Eye(out var eye);
         aimDrawer.DrawWorld(world, new AimFrame(clock(), grid, aimed, shown.State, selection, Sampling: false, OwnMarker: !ghost,
-            Stroke: IsPrimaryWorldHeld, DabAt: 0, RefusedAt: 0, Reason: null, ReasonAt: 0, Hologram: null));
+            Stroke: IsPrimaryWorldHeld, DabAt: 0, RefusedAt: 0, Reason: null, ReasonAt: 0, Hologram: null,
+            ShowBlockGrid: session.ShowBlockGrid, SnapToFace: snapToFace, Eye: eye));
         if (marker != AimMarker.BrushFootprint && !shown.State.OnPreview) PlanViewRenderer.DrawTargetCell(world, sink, grid, target, u);
         if (shown.Sweep is { Count: > 1 } sweep) PlanViewRenderer.DrawSweep(world, grid, sweep, u);
     }

@@ -376,6 +376,10 @@ public sealed class ShaperClientSettings
     [Comment("Show a see-through preview of what your Shaper Brush would do where you aim it.")]
     public bool ShowBrushHologram { get; set; } = true;
 
+    /// <summary>Draw a block grid and gold middle lines inside the marked area (stays while building by hand nearby).</summary>
+    [Comment("Draw a block grid and gold middle lines inside the marked area (stays while you build by hand nearby).")]
+    public bool ShowBlockGrid { get; set; }
+
     /// <summary>Show the outlines of the walls nearby all the time, not only with the Props tool (the Settings and Props cards'
     /// "Always show wall outlines").</summary>
     [Comment("Always show the outlines of the walls near you, not only while you use the Props tool.")]

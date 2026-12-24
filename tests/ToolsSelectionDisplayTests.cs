@@ -87,4 +87,26 @@ public sealed class ToolsSelectionDisplayTests
             Assert.Equal(12, config.Value.AirDistance);
         });
     }
+
+    [Theory]
+    // mode, wand, brush, cardOpen, cardCovers, menu, captured, hud, gridOn, inRange -> area, targeting, grid
+    [InlineData(true, false, false, false, false, false, false, true, false, true, SelectionStyle.Bright, true, BlockGridStyle.Hidden)]       // switch off in mode
+    [InlineData(false, false, false, false, false, false, false, true, false, true, SelectionStyle.Hidden, false, BlockGridStyle.Hidden)]     // switch off out of mode
+    [InlineData(true, false, false, false, false, false, false, true, true, true, SelectionStyle.Bright, true, BlockGridStyle.WithWalls)]     // mode on, near: with walls
+    [InlineData(true, false, false, false, false, false, false, true, true, false, SelectionStyle.Bright, true, BlockGridStyle.WithWalls)]    // mode on, far (>64 m): still with walls
+    [InlineData(false, true, false, false, false, false, false, true, true, false, SelectionStyle.Bright, true, BlockGridStyle.WithWalls)]    // wand in hand: with walls
+    [InlineData(true, false, false, true, false, false, true, true, true, true, SelectionStyle.Bright, false, BlockGridStyle.WithWalls)]      // Area card open: grid shows behind it
+    [InlineData(true, false, false, true, true, false, true, true, true, true, SelectionStyle.Hidden, false, BlockGridStyle.Hidden)]          // covering card open: hidden
+    [InlineData(false, false, false, false, false, false, false, true, true, true, SelectionStyle.Hidden, false, BlockGridStyle.FloorOnly)]   // building by hand within 64 m: floor only
+    [InlineData(false, false, false, false, false, false, false, true, true, false, SelectionStyle.Hidden, false, BlockGridStyle.Hidden)]     // building by hand beyond 64 m: hidden
+    [InlineData(false, false, true, false, false, false, false, true, true, true, SelectionStyle.Hidden, true, BlockGridStyle.FloorOnly)]     // held brush within 64 m: footprint + floor grid
+    [InlineData(false, false, false, false, false, true, false, true, true, true, SelectionStyle.Hidden, false, BlockGridStyle.Hidden)]       // Kiln menu out of mode: hidden
+    [InlineData(false, false, false, false, false, false, true, true, true, true, SelectionStyle.Hidden, false, BlockGridStyle.Hidden)]       // captured overlay / menu out of mode: hidden
+    [InlineData(false, false, false, false, false, false, false, false, true, true, SelectionStyle.Hidden, false, BlockGridStyle.Hidden)]      // no play HUD out of mode: hidden
+    [InlineData(true, false, false, false, false, true, false, true, true, true, SelectionStyle.Hidden, false, BlockGridStyle.Hidden)]        // Kiln menu in mode: hidden
+    [InlineData(true, false, false, false, false, false, false, false, true, true, SelectionStyle.Hidden, false, BlockGridStyle.Hidden)]      // no play HUD in mode: hidden
+    public void The_block_grid_follows_its_display_rules(bool mode, bool wand, bool brush, bool cardOpen, bool cardCovers, bool menu,
+        bool captured, bool hud, bool gridOn, bool inRange, SelectionStyle area, bool targeting, BlockGridStyle grid) =>
+        Assert.Equal(new SelectionFrame(area, targeting, grid),
+            SelectionDisplay.Frame(mode, wand, brush, cardOpen, cardCovers, menu, captured, hud, gridOn, inRange));
 }

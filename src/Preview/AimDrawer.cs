@@ -21,7 +21,7 @@ namespace KilnShaper.Preview;
 /// <param name="Hologram">The held brush hologram's ring (the server's own landing), if one shows.</param>
 internal readonly record struct AimFrame(long Now, ShaperGrid Grid, ShaperTarget? Target, AimToolState Tool, ShaperSelectionState Selection,
     bool Sampling, bool OwnMarker, bool Stroke, long DabAt, long RefusedAt, string? Reason, long ReasonAt, HologramRing? Hologram,
-    bool ShowArea = true);
+    bool ShowArea = true, bool ShowBlockGrid = false, bool SnapToFace = false, WorldPosition Eye = default);
 
 /// <summary>Draws what the player is aiming with in the world (brush footprint, corner ghost, aimed ghost, aim dot,
 /// eyedropper) and the crosshair ring, with time-based motion. Render thread only: all its state is its own.</summary>
@@ -31,6 +31,7 @@ internal sealed class AimDrawer(GroundRings? ground = null)
     private readonly EasedNumber ringRadius = new(), crossRadius = new(), sphereRadius = new();
     private readonly EasedBox brushCentre = new(), aimedGhost = new(), cornerGhost = new();
     private readonly BrushTilt brushTilt = new();
+    private BlockGrid.StepMemory cornerGridStep;
     private BrushLook? lastBrush;
     private long sizeChangedAt;
     private string? sizeLabel;
@@ -51,7 +52,7 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         else lastBrush = null;
         if (marker != AimMarker.BrushFootprint) { brushCentre.Reset(); brushTilt.Reset(); ringRadius.Reset(); }
         if (marker != AimMarker.AimedGhost) aimedGhost.Reset();
-        if (marker != AimMarker.CornerGhost) { cornerGhost.Reset(); sphereRadius.Reset(); }
+        if (marker != AimMarker.CornerGhost) { cornerGhost.Reset(); sphereRadius.Reset(); cornerGridStep.Reset(); }
         if (f.Target is not { } t) return;
         switch (marker)
         {
@@ -352,6 +353,12 @@ internal sealed class AimDrawer(GroundRings? ground = null)
         }
         var box = ghost.Box;
         var (min, max) = g.Corners(box);
+        if (f.ShowBlockGrid)
+        {
+            var eye = w.Eye(out var overheadEye) ? overheadEye : f.Eye;
+            BlockGrid.Draw(w, g, box, eye, walls: !w.Overhead, snapToFace: f.SnapToFace, ref cornerGridStep);
+        }
+        else cornerGridStep.Reset();
         // The far side glides after the aim; the corner already set stays put (it is a cell the player chose).
         var eased = cornerGhost.Update(min, max, f.Now, TargetLook.GhostFollowTauMs);
         if (ghost.Shape == GhostShape.Box) w.Box(eased.Min, eased.Max, TargetLook.CornerGhost, TargetLook.GhostLine);

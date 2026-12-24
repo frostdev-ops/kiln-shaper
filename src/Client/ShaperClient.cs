@@ -80,6 +80,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private volatile string? reasonText;
     private readonly KilnShaper.Preview.GroundRings groundRings;
     private readonly KilnShaper.Preview.AimDrawer aimDrawer;
+    private KilnShaper.Preview.BlockGrid.StepMemory gridStep;
+    private int blockGridChoice = -1; // -1: read settings, 0: off, 1: on (immediate effect before tick-thread save)
     private KilnShaper.Preview.BrushHologram? hologram;
     /// <summary>Optional target source override (plan view #35 or tests). When active, it owns targeting instead of the crosshair.</summary>
     internal IShaperTargetSource? TargetSource { get; set; }
@@ -223,6 +225,20 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public ShaperSelectionState Selection => selection;
 
     public bool Temporary { get; set; }
+
+    /// <inheritdoc/>
+    public bool ShowBlockGrid
+    {
+        get
+        {
+            bool saved = settings.Value.ShowBlockGrid;
+            int pick = Volatile.Read(ref blockGridChoice);
+            if (pick < 0) return saved;
+            if ((pick == 1) == saved) Interlocked.CompareExchange(ref blockGridChoice, -1, pick);
+            return pick == 1;
+        }
+        set => Volatile.Write(ref blockGridChoice, value ? 1 : 0);
+    }
 
     /// <inheritdoc/>
     public bool ClipboardTurnPending => turnRequests.Count > 0 || rebuildDue is not null;
@@ -758,6 +774,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         brushInHand = 0;
         grant = ShaperGrant.None;
         selection = Empty;
+        gridStep.Reset();
         tallerFrom = null;
         markedRow = null;
         copy = null;
@@ -1504,24 +1521,37 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             return;
         }
         bool wand = wandActive, active = modeOn || wand || brushActive;
-        // The area, its corners and points and the next corner's ghost show in Shaper mode, and out of it only with the Shaper
-        // Wand in hand; so do the tools' own targeting (brush, aimed and paste ghosts). The card, a game menu or no play HUD hide both.
-        var shown = Tools.SelectionDisplay.Frame(modeOn, wand, brushActive, panel?.IsOpen == true, panel?.CoversArea == true,
-            e.MenuOpen, OverlayOpen(), e.PlayHudShown);
-        var style = shown.Area;
         var g = grid;
+        var s = selection;
+        bool showGrid = ShowBlockGrid;
+        bool gridInRange = false;
+        if (showGrid && s.Selection is { Shape: not SelectionShape.Curve } areaSel)
+        {
+            var (gMin, gMax) = g.Corners(areaSel.Bounds);
+            gridInRange = KilnShaper.Preview.BlockGrid.InOutOfModeRange(e.Camera.Position, gMin, gMax);
+        }
+        // The area, its corners and points and the next corner's ghost show in Shaper mode, and out of it only with the Shaper
+        // Wand in hand; so do the tools' own targeting (brush, aimed and paste ghosts). The block grid also stays outside the
+        // mode within 64 m without its walls. A covering card, a game menu or no play HUD hide them all.
+        var shown = Tools.SelectionDisplay.Frame(modeOn, wand, brushActive, panel?.IsOpen == true, panel?.CoversArea == true,
+            e.MenuOpen, OverlayOpen(), e.PlayHudShown, showGrid, gridInRange);
+        var style = shown.Area;
         SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height, e.Scale, e.Capturing, e.MenuOpen, e.Frame) : null);
         bool ownMarker = SourceDrawsOwnMarker(ActiveTargetSource()) || CurrentTarget()?.DrawsOwnMarker == true;
         long now = Environment.TickCount64;
-        var s = selection;
         aimDrawer.Moments.Observe(s, now);
-        if (ownMarker) return;
+        if (ownMarker) { gridStep.Reset(); return; }
+        if (shown.Grid != Tools.BlockGridStyle.Hidden && s.Selection is { Shape: not SelectionShape.Curve } gridArea)
+            KilnShaper.Preview.BlockGrid.Draw(e.World, g, gridArea.Bounds, e.Camera.Position,
+                walls: shown.Grid == Tools.BlockGridStyle.WithWalls, snapToFace: settings.Value.SnapToFace, ref gridStep);
+        else gridStep.Reset();
         if (style != Tools.SelectionStyle.Hidden) DrawSelection(e, g, s, style, now);
         if (!shown.Targeting) return;
         var tool = aimTool.State;
         aimDrawer.DrawWorld(e.World, new KilnShaper.Preview.AimFrame(now, g, CurrentTarget(), tool, s, aimSampling, ownMarker, aimStroke,
             Volatile.Read(ref lastDabAt), Volatile.Read(ref aimedRefusedAt), reasonText, Volatile.Read(ref reasonAt),
-            tool.Kind == KilnShaper.Preview.AimToolKind.Brush ? hologram?.Ring : null, ShowArea: style != Tools.SelectionStyle.Hidden));
+            tool.Kind == KilnShaper.Preview.AimToolKind.Brush ? hologram?.Ring : null, ShowArea: style != Tools.SelectionStyle.Hidden,
+            ShowBlockGrid: showGrid, SnapToFace: settings.Value.SnapToFace, Eye: e.Camera.Position));
     }
 
     private void DrawSelection(RenderFrameEvent e, ShaperGrid g, ShaperSelectionState s, Tools.SelectionStyle style, long now)

@@ -27,6 +27,8 @@ public sealed partial class ShaperPanel
             {
                 if (!AreaMarked(area, s)) DrawAreaGuide(ui, k, area, s);
                 if (s.Selection is not null) DrawMarkedArea(ui, k);
+                bool grid = BlockGridShown;
+                if (Switch(ui, ChipLabel(ShaperLocale.Get("panel.area.block_grid"), "area.grid"), ref grid)) SetBlockGrid(grid);
                 DrawAreaButtons(ui, k, area);
             }
         }
@@ -43,6 +45,21 @@ public sealed partial class ShaperPanel
 
     /// <summary>How far Grow, Shrink and Move go: the card's own number, not Raise's or Move's.</summary>
     private int resizeBy = 1;
+
+    private bool? showBlockGrid;
+
+    /// <summary>Whether the marked area draws its block grid (<see cref="Client.ShaperClientSettings.ShowBlockGrid"/>).</summary>
+    internal bool BlockGridShown =>
+        showBlockGrid ??= Config.Find("kiln-shaper-client") is ModConfig<Client.ShaperClientSettings> c ? c.Value.ShowBlockGrid : session.ShowBlockGrid;
+
+    /// <summary>Turns the block grid on or off at once and saves the switch on Kiln's tick thread.</summary>
+    internal void SetBlockGrid(bool show)
+    {
+        showBlockGrid = show;
+        session.ShowBlockGrid = show;
+        SaveOnTick((out string error) => Preview.BlockGrid.SaveSetting(Config.Find("kiln-shaper-client"), show, out error),
+            ShaperLocale.Get("panel.settings.not_saved"));
+    }
 
     /// <inheritdoc/>
     public bool CoversArea => State.Open && (Palette.Open || job?.Id != "area" && sideShown is null); // read by the frame, without the lock

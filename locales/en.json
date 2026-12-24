@@ -587,6 +587,8 @@
       "undo_point": "Remove the last point",
       "corner1": "Corner 1 where I aim",
       "corner2": "Corner 2 where I aim",
+      // switch on the Area card: draws cell lines and the gold middle inside the marked area
+      "block_grid": "Show block grid",
       // the Area card's steps for the chosen shape; {0} {1} are the buttons in the player's words (left, right, shift_left, or their own keys)
       "guide": {
         // the guide's first line: where the area shows (Shaper mode, and out of it only with the wand in hand)

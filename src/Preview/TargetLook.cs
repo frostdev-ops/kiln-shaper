@@ -99,6 +99,33 @@ internal static class TargetLook
     public static readonly Color WheelSideFill = new(255, 214, 120, 62);
     public const float WheelSideLine = 2.2f, WheelArrowLine = 3f, WheelArrowShare = .5f, WheelArrowMin = .6f, WheelArrowMax = 1.6f;
 
+    // ---- block grid ----
+
+    /// <summary>The block grid's base blue (the marked area's blue; alpha is scaled per line role).</summary>
+    public static readonly Color GridBlue = new(120, 200, 255, 255);
+    /// <summary>Level grid line alpha: regular cells, every 8th cell (4 m), and the level grid's border.</summary>
+    public const float GridLevelAlpha = .35f, GridMajorAlpha = .60f, GridBorderAlpha = .55f;
+    /// <summary>Middle-line and centre-post alpha, as shares of <see cref="Gold"/>.</summary>
+    public const float GridMiddleAlpha = .95f, GridPostAlpha = .85f;
+    /// <summary>Far-wall line alpha: regular cells, every 8th cell, and the upright gold middle lines.</summary>
+    public const float GridWallAlpha = .18f, GridWallMajorAlpha = .28f, GridWallMiddleAlpha = .38f;
+    /// <summary>Line thicknesses (pixels): regular level, every-8th/border, gold middle, centre post, walls, wall middle.</summary>
+    public const float GridLine = 1f, GridMajorLine = 1.3f, GridMiddleLine = 1.5f, GridPostLine = 1.6f, GridWallLine = 1f, GridWallMiddleLine = 1.2f;
+    /// <summary>The small gold diamond on the centre post (pixels).</summary>
+    public const float GridCentreDiamond = 5f;
+    /// <summary>Every Nth cell counted outward from the middle is drawn stronger while the step is smaller (8 cells = 4 m).</summary>
+    public const int GridMajorEvery = 8;
+    /// <summary>Maximum lines the whole grid (with its walls) may draw in one frame.</summary>
+    public const int GridMaxLines = 400;
+    /// <summary>Minimum approximate screen size of one grid square at the area's nearest point (pixels at 1080p).</summary>
+    public const float GridMinPixels = 7f;
+    /// <summary>Approximate screen pixels of 1 m at 1 m distance at 1080p (one 0.5 m cell is 7 px at 60 m).</summary>
+    public const double GridPixelsAtOneMetre = 840;
+    /// <summary>Hysteresis margin before stepping back down to a finer grid (prevents flickering at a distance limit).</summary>
+    public const double GridStepHysteresis = .15;
+    /// <summary>Maximum distance (metres) from the area at which the grid stays shown outside Shaper mode.</summary>
+    public const double GridOutOfModeRange = 64;
+
     // ---- a preview over Plan View's picture ----
 
     /// <summary>How strong its faces are there, as a share of a preview's usual alpha (the ground behind them is far away and flat), and what

@@ -25,6 +25,9 @@ public interface IShaperSession
     /// <summary>New edits are temporary (the player's Kept/Temporary switch; starts at the server's default).</summary>
     bool Temporary { get; set; }
 
+    /// <summary>Whether the marked area draws its block grid (<see cref="ShaperClientSettings.ShowBlockGrid"/>). Any thread.</summary>
+    bool ShowBlockGrid { get => false; set { } }
+
     /// <summary>Sends a request; returns its id (0 when it could not be sent). <see cref="RequestFlags.Temporary"/> is added
     /// when <see cref="Temporary"/> is on.</summary>
     uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null,
