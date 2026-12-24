@@ -793,6 +793,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     /// <summary>The prop in the hand is set down as a preview.</summary>
     public void PropPreviewed()
     {
+        Previews("prop-place");
         Do(p => p.Stage(new("prop-place", Parameters: new Dictionary<string, string> { ["x"] = "1", ["y"] = "20", ["z"] = "12" })));
         Run(300);
         FirstInFoot("hand.make.place", Props.PropsPages.Position, Props.PropsPages.Choose);
@@ -800,6 +801,7 @@ internal sealed unsafe class ScreenStage : IDisposable
 
     public void RemovalPreviewed()
     {
+        Previews("prop-delete");
         Do(p => p.Stage(new("prop-delete", Parameters: new Dictionary<string, string>())));
         Run(300);
         FirstInFoot("hand.make.objects", Props.PropsPages.Change);
@@ -818,6 +820,10 @@ internal sealed unsafe class ScreenStage : IDisposable
         Tap(183, 325);
         FirstInFoot("panel.footer.world", Props.PropsPages.Choose);
     }
+
+    // The made-up world has no objects: the server only says that the preview is ready (in the marked area's box).
+    private void Previews(string op) => server.Script = r => r.Op == op && r.Flags.HasFlag(RequestFlags.Preview)
+        ? new ShaperResult(r.Id, r.Op, true, 0, 0, "", new ShaperArgs().Set("parts", 1)) : MadeUp.Answer(r);
 
     private void Tap(float x, float y)
     {
