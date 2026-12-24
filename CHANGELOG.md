@@ -6,6 +6,11 @@
 - With a prop in your hand, Alt + wheel turns it 5° a notch, and Alt + Shift + wheel 1°. It works in Plan View too.
 - "Place more" (E) takes the object's rotation as well now, so the next ones stand exactly like it.
 - Alt + wheel no longer moves your aim point, or resizes a shape or a copy with Shift, when what you hold can't use it.
+- A pink line round the marked area shows where it meets the ground and buildings.
+- The card says when the marked area holds no ground or blocks, and whether it stands on the ground or hangs above it.
+- When Replace would change nothing because the material lies just under the area, it says so and how to lower the area.
+- Shroud goo, lava, toxic goo and tar are called by name instead of "Cell 16". You can type `shroud_goo`, `lava`, `toxic_goo` and `tar` in commands too.
+- The material picker no longer offers Water to tools that can't use it.
 - Deleting a Blueprint on your PC also takes the copy the server made of it. Before, that copy stayed in the list, without a Delete button.
 - Blueprints under "Your server copy" have a Delete button too.
 - In a world you host, those copies go when you close the world. Before, they stayed until you closed the game.
