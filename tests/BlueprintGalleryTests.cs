@@ -1738,7 +1738,7 @@ public sealed class BlueprintGalleryTests : IDisposable
         int Lists() => session.Sent.Count(s => s.Op == "share.transfer" && s.Args.GetString("phase") == "list");
     }
 
-    /// <summary>A server before 1.11.3 doesn't know the question: the file is gone, and nothing says it failed.</summary>
+    /// <summary>An older server doesn't know the question: the file is gone, and nothing says it failed.</summary>
     [Fact]
     public async Task An_older_servers_refusal_after_Delete_says_nothing()
     {

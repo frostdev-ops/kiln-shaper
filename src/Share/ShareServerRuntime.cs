@@ -61,7 +61,7 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
         ? SharePullOperation.Phase(request.Args) == "list" ? OperationTraits.Read : OperationTraits.Free
         : request.Args.GetString("action") == ForgetAction ? OperationTraits.Free : Traits;
     /// <summary>The player drops a copy of theirs: <c>name</c>, or every one that is the file with this <c>sha256</c> and
-    /// <c>length</c> (they deleted it on their PC). Unknown to servers before 1.11.3, which refuse it.</summary>
+    /// <c>length</c> (they deleted it on their PC). Older servers don't know it and refuse.</summary>
     internal const string ForgetAction = "forget";
     public override async Task<OperationOutcome> RunAsync(OperationContext context)
     {
