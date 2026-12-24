@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.9.1 — A Delete button for Blueprints
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
 - Blueprints under "On this PC" have a Delete button. It asks before it deletes the file.
 - Admins: when something protected stops a blueprint, the Blueprints card now has the switch "Include protected objects and zones". The message named "More options", which that card doesn't have.
