@@ -1969,7 +1969,7 @@
     },
     "paste": {
       "name": "붙여넣기",
-      "usage": "paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]"
+      "usage": "paste [merge=yes] [air=yes] [props=no] [at=<x,y,z 칸> | x=<미터> y=<미터> z=<미터>] [dx=0 dy=0 dz=0]"
     },
     "polygon": {
       "name": "외곽선",

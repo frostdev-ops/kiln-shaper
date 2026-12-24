@@ -370,7 +370,8 @@ on top. Point farther away to place freely. After an undo, the piece before it c
 need **Include terrain** on when you save them: without it, a Blueprint is cut down to its building.
 
 **An exact spot.** `//sel`, `//shift`, `//expand` and `//contract` also say where the marked area starts, as `at=x,y,z`.
-Type that after `//paste`, and the lowest corner of your copy goes exactly there. Without typing: mark the corner and
+Type that after `//paste`, and the lowest corner of your copy goes exactly there. `at=` counts cells, two to a metre; for a
+place in metres, from a map for example, type `x= y= z=` instead. Without typing: mark the corner and
 press **Put it on the marked corner** on the Paste page, and the preview stands with its lowest corner on it (on the
 lowest corner of a marked area). It stays there while you turn or lift it, so you can look from anywhere and press
 <kbd>Enter</kbd>.
@@ -426,7 +427,7 @@ A mix gives weights: `stone:3,dirt:1`. **Masks** pick which cells change: `mask=
 | **Ground** | `//smooth [strength 0.01-1] [fragments=yes]` · `//flatten [height]` · `//raise [cells] [material=]` · `//lower [cells]` · `//path <material or mix> [width=] [depth=] [clear=]` (along your Curve) |
 | **Water** | `//set water` (your area) · `//replace <from material> water` · `//fill water [radius] [depth]` (the hole around you) · `//drain [radius]` (your area, or a circle around you). `//set air` leaves water alone |
 | **Brushes** | `//brush [new] <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` (the size is the radius in cells; it sets up the Shaper Brush you hold, `new` gives you another) |
-| **Copy** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [site=yes] [at=x,y,z] [dx= dy= dz=]` · `//site` ([its own page](docs/SITE-PLACEMENT.md#commands)) · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction] [props=no]` · `//move <cells> [direction] [props=no] [confirm]` |
+| **Copy** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [site=yes] [at=x,y,z in cells or x= y= z= in metres] [dx= dy= dz=]` · `//site` ([its own page](docs/SITE-PLACEMENT.md#commands)) · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction] [props=no]` · `//move <cells> [direction] [props=no] [confirm]` |
 | **Blueprints** | `//bp list` · `//bp save <name> [terrain=no] [props=no]` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server's library). `//blueprint` and `//schem` work too |
 | **Props** | `//prop-place` · `//prop-move`, `//prop-rotate`, `//prop-delete [confirm]` · `//prop-duplicate` · `//props-select` · `//props-walls`. The Props card is the easy way |
 | **Zones** | `//zone action=set\|edit\|remove key=<name> source=selection\|altar noBuilding=on noTerraforming=on noGlider=on noRespawn=on visitorsOnly=on groups=<a;b>` · `//altar uncounted=on hidden=on noTeleport=on` (aim at a Flame Altar). Add `confirm` to apply |

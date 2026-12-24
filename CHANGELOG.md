@@ -9,6 +9,7 @@
 - Deleting a Blueprint on your PC also takes the copy the server made of it. Before, that copy stayed in the list, without a Delete button.
 - Blueprints under "Your server copy" have a Delete button too.
 - In a world you host, those copies go when you close the world. Before, they stayed until you closed the game.
+- The help line of `//paste` says that `at=x,y,z` counts cells and that `x= y= z=` takes metres, as a map shows them.
 
 ## 1.11.2 — Aim at big objects
 

@@ -56,7 +56,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     {
         "rotate" => "rotate <90|180|270>", "flip" => "flip [east-west|north-south|up-down]",
         "stack" => "stack <count> [direction] [props=no]", "move" => "move <cells> [direction] [props=no] [confirm]",
-        "paste" => "paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]", "cut" => "cut [props=no] [confirm]", _ => Id + " [props=no]",
+        "paste" => "paste [merge=yes] [air=yes] [props=no] [at=<x,y,z in cells> | x=<metres> y=<metres> z=<metres>] [dx=0 dy=0 dz=0]", "cut" => "cut [props=no] [confirm]", _ => Id + " [props=no]",
     };
     public override bool SupportsPreview => true;
     public override OperationTraits Traits => Id is "copy" or "rotate" or "flip" ? OperationTraits.Read :

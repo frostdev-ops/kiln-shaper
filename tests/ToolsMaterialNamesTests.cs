@@ -185,7 +185,7 @@ public sealed class ToolsMaterialNamesTests : IDisposable
         Assert.Equal(["ground", "blocks", "all", "props=no", "confirm", "noprops"],
             ShaperCommandTree.OptionWords("excavate [ground|blocks|all] [mask=...] [props=no] [confirm]"));
         Assert.Equal(["merge=yes", "air=yes", "props=no", "noprops"],
-            ShaperCommandTree.OptionWords("paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]"));
+            ShaperCommandTree.OptionWords("paste [merge=yes] [air=yes] [props=no] [at=<x,y,z in cells> | x=<metres> y=<metres> z=<metres>] [dx=0 dy=0 dz=0]"));
         Assert.Empty(ShaperCommandTree.OptionWords("hollow [wall thickness in cells]"));
         Assert.Empty(ShaperCommandTree.OptionWords("flip [east-west|north-south|up-down]"));
     }

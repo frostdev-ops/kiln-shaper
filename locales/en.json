@@ -2374,7 +2374,7 @@
     },
     "paste": {
       "name": "Paste",
-      "usage": "paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]"
+      "usage": "paste [merge=yes] [air=yes] [props=no] [at=<x,y,z in cells> | x=<metres> y=<metres> z=<metres>] [dx=0 dy=0 dz=0]"
     },
     "polygon": {
       "name": "Outline",
