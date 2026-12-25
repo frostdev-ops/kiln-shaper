@@ -279,8 +279,9 @@ upright axis, with <kbd>Shift</kbd> 1°: wheel up is counterclockwise, and it wo
 **Place more** (<kbd>E</kbd>) takes over the turn of the object you aim at, so the next ones stand exactly like it; the
 turn you had set yourself comes back with another kind of prop. For exact angles and for tilting open **Props**,
 **Position**: choose **Yaw**, **Pitch** or **Roll**, set the angle, or pick 1°, 5°, 15°, 45° or 90° under
-**Degrees per click** and press **Clockwise** or **Counterclockwise**. Objects you chose in the world turn the same way
-under **Move & copy**, **Turn**. **Turn freely** allows angles between the 15° marks; turn it off to snap to them again.
+**Degrees per click** and press **Clockwise** or **Counterclockwise**. Objects you chose in the world, or with nothing
+chosen the one you aim at, turn the same way under **Move & copy**, **Turn**. **Turn freely** allows angles between the
+15° marks; turn it off to snap to them again.
 What you copied turns by quarter turns only.
 
 ### Invisible walls and floors
