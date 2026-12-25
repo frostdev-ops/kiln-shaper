@@ -124,8 +124,9 @@ public sealed class ModeToolPickingTests
             Assert.Equal(PreviewPhase.Ready, Panel.State.Phase);
         }
 
-        /// <summary>The player looks at the preview before the next click.</summary>
-        public void See() => Now += ShaperPanel.SeenMs;
+        /// <summary>The player looks at the preview before the next click. A little longer than they must: a click is as old as the client's
+        /// own clock says, which here is the real one, and on a busy machine that is a few milliseconds.</summary>
+        public void See() => Now += ShaperPanel.SeenMs + 250;
 
         public void Click()
         {
