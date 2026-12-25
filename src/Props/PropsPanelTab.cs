@@ -217,9 +217,10 @@ public sealed class PropsPanelTab : IShaperPanelTab
             Rotation(ofChosen: false);
             bool may = context.Session.Grant.Admin || context.Session.Grant.PropsRefund, refund = tool.Refund && may;
             // an invisible piece has no item to give back, and its sizes take the room
-            if (may && !tool.IsPiece) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
+            bool gives = may && !tool.IsPiece;
+            if (gives) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
             tool = tool with { Refund = refund };
-            InHand();
+            InHand(beside: gives);
         }
 
         // What is in the world already: with the hands, or everything chosen at once.
@@ -295,18 +296,19 @@ public sealed class PropsPanelTab : IShaperPanelTab
         }
 
         // After something protected stopped a change: the switch the tools' cards have under More options, for that change alone.
-        void Anyway()
+        void Anyway(bool beside = false)
         {
             var way = container.Anyway!;
             bool on = way.On;
-            if (CardRows.Switch(ui, kit, ShaperLocale.Get("panel.options.include_protected") + "##props.anyway", ref on, disabled: way.Waits)) way.On = on;
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get("panel.options.include_protected") + "##props.anyway", ref on, disabled: way.Waits, beside: beside)) way.On = on;
         }
 
         // What is in hand; the button that shows it in the world is in the foot, beside the way back there (or what is still missing).
-        void InHand()
+        // beside: another switch is the last thing drawn, and the page has no row to spare.
+        void InHand(bool beside = false)
         {
             var held = model.Held;
-            if (offered) Anyway(); // in the place of the line that names what is in hand
+            if (offered) Anyway(beside); // in the place of the line that names what is in hand
             if (held is null && tool.Template is null) return;
             var spot = Spot(state.Aim, held);
             string? why = spot is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings")) : null;

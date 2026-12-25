@@ -146,7 +146,7 @@ public static class CurveSelections
 /// <item><c>radius=</c>, <c>width=</c>, <c>height=</c> (cells) with any of them or alone; <c>curve thicker [n]</c> /
 /// <c>thinner [n]</c>.</item>
 /// <item><c>size=150</c> (percent; <c>+10</c>/<c>-10</c> to change it) tapers the point you name with <c>point=n</c>, the one
-/// nearest <c>pos=</c>, or the last one.</item>
+/// nearest <c>pos=</c>, <c>at=</c> or <c>x= y= z=</c>, or the last one.</item>
 /// <item><c>curve clear</c> removes every point.</item>
 /// </list>
 /// A selection edit like <c>pos1</c>: no world change and no edit budget, but paced by the brush-stroke rate. Curves far bigger than the player may change at once are
@@ -190,6 +190,8 @@ public sealed class CurveOperation : ShaperOperation
         }
         if (!Thickness(ctx.Args, ref settings, ctx.Language, out string? bad)) return No(RefusalCode.BadArguments, bad!);
         bool thicknessGiven = ctx.Args.Has("radius") || ctx.Args.Has("width") || ctx.Args.Has("height");
+        // a place alone is a point to add, as for polygon; with size= it names the point to size
+        if (word is null && !ctx.Args.Has("size") && OperationArgs.NamesPlace(ctx.Args)) word = "add";
         switch (word)
         {
             case null when !thicknessGiven && !ctx.Args.Has("size") && !ctx.Args.Has(CurveSelections.PointsKey):
@@ -350,7 +352,7 @@ public sealed class CurveOperation : ShaperOperation
         return Apply(ctx, moved, ShaperLocale.In(ctx.Language, "tools.curve.moved", index + 1, ShaperText.Cell(cell.Value)));
     }
 
-    // size=150 or size=+10: the named point, the one nearest pos=, or the last.
+    // size=150 or size=+10: the named point, the one nearest the place given, or the last.
     private static bool Size(OperationContext ctx, CoreCurve curve, out CoreCurve changed, out string text)
     {
         changed = curve;
@@ -361,7 +363,12 @@ public sealed class CurveOperation : ShaperOperation
             text = ShaperLocale.In(ctx.Language, "tools.curve.bad_size");
             return false;
         }
-        var near = ctx.Args.GetCell("pos");
+        CellPos? near = null;
+        if (OperationArgs.NamesPlace(ctx.Args))
+        {
+            near = OperationArgs.Cell(ctx, out bool badCell);
+            if (badCell) { text = ShaperLocale.In(ctx.Language, "tools.curve.bad_point"); return false; }
+        }
         if (!PointIndex(ctx.Args, curve, near, ctx.Language, out int index, out string? why)) { text = why!; return false; }
         var points = curve.Points.ToArray();
         int size = (int)Math.Clamp(relative ? (long)points[index].Size + value : value, CoreCurvePoint.MinSize, CoreCurvePoint.MaxSize);

@@ -83,6 +83,7 @@ public sealed class CornerPlaceTests
     [InlineData("polygon x=5 z=15")]
     [InlineData("polygon add x=5 z=15")]
     [InlineData("curve add x=5 z=15")]
+    [InlineData("curve x=5 z=15")]
     public async Task APlaceThatCannotBeReadIsRefusedAndMarksNothing(string line)
     {
         var said = await Type(line);
@@ -100,11 +101,26 @@ public sealed class CornerPlaceTests
     [InlineData("polygon at=10,-2,30")]
     [InlineData("curve add x=5 y=-1 z=15")]
     [InlineData("curve add at=10,-2,30")]
+    [InlineData("curve x=5 y=-1 z=15")]
+    [InlineData("curve at=10,-2,30 radius=2")]
     public async Task PointsOfAnOutlineAndACurveTakeThemToo(string line)
     {
         var said = await Type(line);
         Assert.True(said.Ok, said.Text);
         Assert.Contains("10, -2, 30", said.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("curve size=150 x=5 y=1 z=15")]
+    [InlineData("curve size=150 at=10,2,30")]
+    [InlineData("curve size=150 pos=10,2,30")]
+    public async Task TheSizeGoesToThePointNearestThePlace(string line)
+    {
+        await Type("curve add 10 2 30");
+        await Type("curve add 20 2 30");
+        Assert.True((await Type(line)).Ok);
+        Assert.Equal([150, 100], CurveSelections.Of(State.Selection)!.Points.Select(p => p.Size));
+        Assert.False((await Type("curve size=150 x=5")).Ok);
     }
 
     [Fact]
