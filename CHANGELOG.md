@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (1.13.0) — Invisible walls, floors and roofs in your sizes
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- Shaper has its own invisible walls and floors now. In Props, pick "Invisible wall" or "Invisible floor" and set its size, from 1 to 32 m each way. A floor works as a roof or a ceiling too.
+- Set the size on the card, or with Shift + wheel (width) and Shift + Q + wheel (height or length).
+- A piece stands on the ground you aim at, hangs under a ceiling, or touches a wall from the side. "On the grid" lines its faces up with the grid.
+- To change the size of one that stands, pick it up, set the size and put it down. Undo brings the old one back.
+- The game's own invisible walls are still there, now called "Game's invisible wall" and "Game's invisible block", with their sizes.
+- The new pieces are part of Kiln Shaper: a world loses them if you remove the mod.
+
 ## 1.12.1 — Invisible walls at their real size
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

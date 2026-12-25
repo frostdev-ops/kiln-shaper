@@ -45,7 +45,8 @@ public sealed class PropsCardTests
     public void Names_under_pictures_are_whole(float text)
     {
         var grid = CardTileGrid.Of(ShaperJobs.ById("props")!.Width - 68, text);
-        foreach (string name in new[] { "Medieval wooden chair", "Decorative candelabra", "Lumberjack's table", "Flower pot (big)", "Weathered stone pillar", "보이지 않는 벽 (큰 것)" })
+        foreach (string name in new[] { "Medieval wooden chair", "Decorative candelabra", "Lumberjack's table", "Flower pot (big)", "Weathered stone pillar", "보이지 않는 벽 (큰 것)",
+            "Invisible floor", "보이지 않는 바닥", "Game's wall 32 × 12 m", "Game's block 2 m", "게임의 벽 32 × 12 m", "게임의 블록 2 m" })
         {
             var fitted = BlueprintText.Fit(name, CardTileGrid.NameUnits * text, CardTileGrid.NameLeast, grid.Place, grid.NameHeight, CardTileGrid.NameLines, 1, M);
             Assert.False(fitted.Cut, $"{name} at {text}: {string.Join(" / ", fitted.Lines)}");

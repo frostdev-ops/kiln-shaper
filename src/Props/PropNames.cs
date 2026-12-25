@@ -10,6 +10,17 @@ internal static class PropNames
     /// <summary>A kind's name in the game's language (the Props list, the tool).</summary>
     public static string Of(PropTemplate template) => Shown(template.Name, template.DisplayName, null, null);
 
+    /// <summary>The name under a picture: the game's three walls in fewer words, as their full names are cut off there.</summary>
+    public static string Tile(PropTemplate template)
+    {
+        if (Is("Collider_OpenWorld_Blocking")) return ShaperLocale.Resolve(TextRef.Of("props.pieces.game_wall_tile", 8, 12));
+        if (Is("Collider_OpenWorld_Blocking_Wide")) return ShaperLocale.Resolve(TextRef.Of("props.pieces.game_wall_tile", 32, 12));
+        if (Is("Collider_OpenWorld_Blocking_mini")) return ShaperLocale.Resolve(TextRef.Of("props.pieces.game_block_tile", 2));
+        return Of(template);
+
+        bool Is(string other) => template.Name.Equals(other, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>What the player calls the piece in the hand: its two sides as the card has them, a floor where it lies flat. Null: no
     /// piece is in the hand.</summary>
     public static string? InHand(PropsToolSettings tool, PropHeld? held)

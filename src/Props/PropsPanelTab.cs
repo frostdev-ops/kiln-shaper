@@ -164,7 +164,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             // its sizes and the refusal's switch both need theirs
             int page = Math.Min(PropChoiceWire.PageSize, tiles.In(offered && tool.IsPiece && Client.ShaperTextScale.Of(kit) > 1.1f ? 1 : PictureRows)), next = NextPage(state.Offset, state.Next, state.Choices.Length, page);
             string language = HandWords.Language;
-            if (names.Of != state.Choices || names.Language != language) names = (state.Choices, language, [.. state.Choices.Select(PropNames.Of)]);
+            if (names.Of != state.Choices || names.Language != language) names = (state.Choices, language, [.. state.Choices.Select(PropNames.Tile)]);
             for (int i = 0; i < Math.Min(page, state.Choices.Length); i++)
             {
                 var choice = state.Choices[i];

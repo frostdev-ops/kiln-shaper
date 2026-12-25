@@ -168,6 +168,10 @@ public sealed class InvisiblePieceOpsTests
         Assert.Equal("Game's invisible wall 32 × 12 m", PropNames.Shown("Collider_OpenWorld_Blocking_Wide", "?", null, null));
         Assert.Equal("Game's invisible block 2 m", PropNames.Shown("Collider_OpenWorld_Blocking_mini", "?", null, null));
         Assert.Equal("Wooden chair", PropNames.Of(PropsCatalogueTests.Chair));
+        // under a picture the game's walls take fewer words; every other name is the same there
+        Assert.Equal("Game's wall 32 × 12 m", PropNames.Tile(new(Guid.NewGuid(), "Collider_OpenWorld_Blocking_Wide", "?", "Invisible walls", 0)));
+        Assert.Equal("Game's block 2 m", PropNames.Tile(new(Guid.NewGuid(), "Collider_OpenWorld_Blocking_mini", "?", "Invisible walls", 0)));
+        Assert.Equal("Invisible floor", PropNames.Tile(InvisiblePieces.FloorTile));
     }
 
     [Fact]

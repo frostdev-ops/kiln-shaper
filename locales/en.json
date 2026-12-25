@@ -3727,6 +3727,9 @@
       "floor_size": "Invisible floor {0} × {1} m",
       "game_wall": "Game's invisible wall {0} × {1} m",
       "game_block": "Game's invisible block {0} m",
+      // the same under a picture, where the full names don't fit
+      "game_wall_tile": "Game's wall {0} × {1} m",
+      "game_block_tile": "Game's block {0} m",
       // what a search of the Props list finds the two pictures by, beside the English words
       "wall_words": "invisible wall",
       "floor_words": "invisible floor roof ceiling"

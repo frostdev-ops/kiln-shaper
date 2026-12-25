@@ -78,7 +78,7 @@ their builds. [More about Blueprints](#saving-and-sharing-blueprints).
 <tr>
 <td width="50%" valign="top"><b>Props.</b> Place furniture, lights and decorations from a picture grid, exactly where
 you want them, even in the air. Pick one up or copy it by hand, or place more of the one you aim at. Place the hammer's
-pieces in the air, build them in any ground material, and see the game's invisible walls.</td>
+pieces in the air, build them in any ground material, and put up invisible walls, floors and roofs in your own sizes.</td>
 <td width="50%" valign="top"><b>Zones.</b> Give a box, a ball, a cylinder or a Flame Altar's area its own rules: no
 building, no ground changes, no gliding, no respawning, or visitors who can't take things. <b>Architect altars</b> can stay out of
 the altar count, be hidden from other players, or be closed to fast travel.</td>
@@ -282,6 +282,26 @@ turn you had set yourself comes back with another kind of prop. For exact angles
 **Degrees per click** and press **Clockwise** or **Counterclockwise**. Objects you chose in the world turn the same way
 under **Move & copy**, **Turn**. **Turn freely** allows angles between the 15° marks; turn it off to snap to them again.
 What you copied turns by quarter turns only.
+
+### Invisible walls and floors
+
+Shaper has invisible walls and floors of its own, 1, 2, 3, 4, 6, 8, 12, 16, 24 or 32 m each way and half a metre thick.
+Use a floor as a roof or a ceiling too. In **Props**, pick **Invisible wall** or **Invisible floor**: they come first in
+the category **Invisible walls**, and a search for wall, floor, roof or ceiling finds them.
+
+| Input | Does |
+|---|---|
+| **Width** and **Height** or **Length** on the card | Set the size |
+| <kbd>Shift</kbd> + wheel | Wider or narrower |
+| <kbd>Shift</kbd> + <kbd>Q</kbd> + wheel | Taller, or longer for a floor |
+
+It stands or lies on the ground you aim at, hangs under a ceiling, and touches a wall you aim at from the side. With
+**On the grid** and a straight turn its faces lie on the grid. To change the size of one that stands, pick it up with
+<kbd>F</kbd>, set the size and put it down: it is replaced, and Undo brings the old one back. <kbd>C</kbd> copies it,
+also in another size, and <kbd>E</kbd> places more of the same size and turn. Nobody sees a piece in the game; Shaper
+draws its outline while you use the Props tool.
+
+These pieces are part of Kiln Shaper: a world loses them when the mod is removed.
 
 ## The tools in detail
 

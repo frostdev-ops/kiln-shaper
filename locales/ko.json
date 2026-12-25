@@ -3095,6 +3095,8 @@
       "floor_size": "보이지 않는 바닥 {0} × {1} m",
       "game_wall": "게임의 보이지 않는 벽 {0} × {1} m",
       "game_block": "게임의 보이지 않는 블록 {0} m",
+      "game_wall_tile": "게임의 벽 {0} × {1} m",
+      "game_block_tile": "게임의 블록 {0} m",
       "wall_words": "보이지 않는 투명 벽",
       "floor_words": "보이지 않는 투명 바닥 지붕 천장"
     },
