@@ -3822,7 +3822,7 @@
       "search_materials": "Search hammer materials",
       "hands": {
         "copy_how": "Aim where the copy goes and left click to see it there; {0} places it. Hold Shift on the click to keep copying.",
-        "put_how": "Aim where it goes and left click to see it there; {0} puts it down. It stays where it is until then. The grid, surface snap, lift and turning below work as for a new prop.",
+        "put_how": "Aim where it goes and left click to see it there; {0} puts it down. It stays where it is until then. Set the grid, the height and the turn on the Position page.",
         "keep_copying": "Keep copying after each one",
         "stop_copying": "Stop copying · {0}",
         "put_back": "Put it back · {0}",
