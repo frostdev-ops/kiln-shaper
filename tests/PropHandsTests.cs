@@ -273,12 +273,16 @@ public sealed class PropHandsTests
     {
         var f = new PropsFixture();
         var tree = new PropTemplate(Guid.NewGuid(), "Scatter_Loot_Tree_Oak", "Oak Tree", "Nature");
-        f.Props.Catalogue = new([PropsCatalogueTests.Chair], () => []) { AreaTemplates = [tree] };
-        var result = await Run(new PlacePropOperation(f.Props), f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", tree.Id.ToString("D"))));
-        Assert.True(result.Ok, result.Text);
-        Assert.Equal(new[] { tree.Id }, f.Props.PlacedTemplates);
+        var bush = new PropTemplate(Guid.NewGuid(), "LootPickup_Material_Wood_Bush_T1", "Wood", "Nature");
+        f.Props.Catalogue = new([PropsCatalogueTests.Chair], () => []) { AreaTemplates = [tree, bush] };
+        foreach (var kind in new[] { tree, bush })
+        {
+            var result = await Run(new PlacePropOperation(f.Props), f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", kind.Id.ToString("D"))));
+            Assert.True(result.Ok, result.Text);
+        }
+        Assert.Equal(new[] { tree.Id, bush.Id }, f.Props.PlacedTemplates);
         // Names still mean the Props list only.
-        new PlacePropOperation(f.Props).Footprint(f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", "Scatter_Loot_Tree_Oak")), out var refusal);
+        new PlacePropOperation(f.Props).Footprint(f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", bush.Name)), out var refusal);
         Assert.NotNull(refusal);
     }
 

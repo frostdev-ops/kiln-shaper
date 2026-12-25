@@ -106,7 +106,7 @@ public sealed class BrushControllerTests : IDisposable
         var options = Assert.Single(inputs.Begun);
         Assert.True(options.Pointer);
         Assert.False(options.Hotbar);
-        Assert.Equal(Q, Assert.Single(options.Keys));
+        Assert.Equal([Q, ShaperInput.Alt], options.Keys); // the game's Alt changes the shortcut bar: the brush would go away
         Assert.True(brush.Active);
         Assert.True(HeldBrush.Active);
         inputs.Key(Left, down: true);

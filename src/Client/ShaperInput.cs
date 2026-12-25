@@ -12,6 +12,8 @@ public static class ShaperInput
 
     /// <summary>The mouse's Back button (Mouse4, <c>XBUTTON1</c>), as Kiln's key listener names it.</summary>
     public const uint MouseBack = 0x05;
+    /// <summary>The Alt key, both sides.</summary>
+    public const uint Alt = 0x12;
 
     /// <summary>Whether a feature needs the mouse buttons now.</summary>
     public static bool Yielding(IEnumerable<IShaperClientFeature> features) => features.Any(f => f.YieldsPointer);

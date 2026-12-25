@@ -31,6 +31,28 @@ public sealed class PropsCatalogueTests
         Assert.Null(cat.Resolve("Prop_Chair"));
     }
 
+    /// <summary>What can be copied can be picked from the list too, but for loot and what the game's makers left behind.</summary>
+    [Fact]
+    public void The_list_offers_every_object_that_can_be_copied_but_not_loot_or_leftovers()
+    {
+        static PropTemplate T(string name, string shown = "") => new(Guid.NewGuid(), name, shown.Length > 0 ? shown : name, "Other");
+        var wheel = T("Animated_Watermill_03_absolutely_huge", "Animated Watermill 03 Absolutely Huge");
+        var tree = T("Scatter_Loot_Grassland_Above_Tree_02_a", "Tree 02 a");
+        PropTemplate[] hidden = [T("LootPickup_Material_Wood"), T("LootChest_Random_Wood_T1"), T("T1_Forge_DEPRECATED"),
+            T("Base_LootPickup_RandomLoot_Generic"), T("DLCDelivery_Container_Reward"),
+            T("Props_Wall_DoNotPlace"), T("test_box"), T("Buildings_Roof_unused_02"), new(Guid.Empty, "Props_Nameless", "Nameless", "Other")];
+        List<string> blocked = [];
+        var cat = new PropCatalogue([Chair], () => blocked) { AreaTemplates = [tree, Chair, wheel, .. hidden] };
+
+        Assert.Equal([wheel, tree, Chair], cat.Search()); // by the name shown, the chair once
+        Assert.Equal(wheel, Assert.Single(cat.Pictures("watermill", null, "en")));
+        Assert.Equal(wheel, cat.Resolve("animated_watermill_03_absolutely_huge"));
+        foreach (var t in hidden) Assert.Null(cat.Resolve(t.Name));
+        Assert.NotNull(cat.ResolveObject(hidden[0].Id)); // copying them works as before
+        blocked.Add("Animated_Watermill_03_absolutely_huge");
+        Assert.Empty(cat.Pictures("watermill", null, "en"));
+    }
+
     [Fact]
     public void The_categories_follow_what_the_server_lets_players_place()
     {

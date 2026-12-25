@@ -53,6 +53,11 @@ internal static class PropsPages
         return null;
     }
 
+    /// <summary>The object a change is for when nothing is selected and no area is marked: the one the player aims at, whose name and
+    /// frame they see. Before 1.13.1 the button stayed off there. Null: none, or one Shaper leaves alone.</summary>
+    internal static PropLook? Aimed(PropsClientSnapshot state, bool marked) =>
+        state.Selected == 0 && !marked && state.Look is { Template: not null, Entity: not 0 } look ? look : null;
+
     /// <summary>The player went from the change page to one of the others, or to it. What was previewed or asked for there goes; the
     /// prop stays in the hand.</summary>
     internal static bool Left(int was, int page) => (was == Change) != (page == Change);
@@ -268,9 +273,12 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 _ => ShaperLocale.Get("props.panel.preview_removal"),
             };
             if (offered) Anyway();
-            string? why = state.Selected == 0 && context.Session.Selection.Selection is null ? ShaperLocale.Get("props.panel.select_first") : null;
-            if (container.Foot.Press(label + "##props.change", why, change == PropChange.Remove ? UiButtonKind.Destructive : UiButtonKind.Primary)) Stage(PropsPages.Operation(change));
-            container.Foot.Say(state.Selected == 0 ? ShaperLocale.Get("props.panel.affects_area") : ShaperLocale.Get("props.panel.affects_selected"));
+            bool marked = context.Session.Selection.Selection is not null;
+            var aimed = PropsPages.Aimed(state, marked);
+            string? why = state.Selected == 0 && !marked && aimed is null ? ShaperLocale.Get("props.panel.select_first") : null;
+            if (container.Foot.Press(label + "##props.change", why, change == PropChange.Remove ? UiButtonKind.Destructive : UiButtonKind.Primary)) Stage(PropsPages.Operation(change), of: aimed);
+            container.Foot.Say(aimed is not null ? ShaperLocale.Get("props.panel.affects_aimed", aimed.Name)
+                : state.Selected == 0 ? ShaperLocale.Get("props.panel.affects_area") : ShaperLocale.Get("props.panel.affects_selected"));
         }
 
         void Hammer()
@@ -378,7 +386,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
             container.Preview(draft);
         }
 
-        void Stage(string op, PropTemplate? template = null, PieceAim? aim = null)
+        // of: the one object a change is for, when nothing is selected or marked
+        void Stage(string op, PropTemplate? template = null, PieceAim? aim = null, PropLook? of = null)
         {
             var args = new Dictionary<string, string>(StringComparer.Ordinal);
             void Set(string key, double value) => args[key] = value.ToString("R", CultureInfo.InvariantCulture);
@@ -402,7 +411,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
             else
             {
                 Set("dx", dx); Set("dy", dy); Set("dz", dz);
-                if (state.Selected > 0) args["picked"] = "1";
+                if (of is not null) args["entity"] = of.Entity.ToString(CultureInfo.InvariantCulture);
+                else if (state.Selected > 0) args["picked"] = "1";
             }
             Put(new PanelDraft(op, Temporary: context.Session.Temporary, Parameters: args, Refund: tool.Refund), aimed);
             tool = tool with { Refund = false }; Commit();

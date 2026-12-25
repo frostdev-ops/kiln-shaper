@@ -13,8 +13,9 @@ public static class BrushInput
     /// <summary>The hint row's owner on <see cref="ShaperHints"/>.</summary>
     public const string HintOwner = "brush";
 
-    /// <summary>The tool-input options while the brush is held: the mouse buttons and Q (held for height). The hotbar and the
-    /// plain wheel stay the game's; Shift, Alt and Q with the wheel come through a key listener (<see cref="WheelSteps"/>).
+    /// <summary>The tool-input options while the brush is held: the mouse buttons, Q (held for height) and Alt (held for strength; the
+    /// game's Alt changes the shortcut bar, which put the brush away). The hotbar and the plain wheel stay the game's; Shift, Alt
+    /// and Q with the wheel come through a key listener (<see cref="WheelSteps"/>).
     /// <paramref name="holdActions"/> also holds the game's attack and aim, whatever they are bound to (where Kiln can).</summary>
     public static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd) =>
         Options(holdActions, onKey, onEnd, sampleKey: null);
@@ -38,7 +39,7 @@ public static class BrushInput
             Pointer = true,
             Wheel = false,
             Hotbar = false,
-            Keys = [ShaperInput.Q],
+            Keys = [ShaperInput.Q, ShaperInput.Alt],
             Chords = chords,
             // Ctrl is also the game's evade key; holding only the chord's Z/Y would still evade (as in Shaper mode).
             HoldActions = holdActions ? [GameAction.PrimaryAttack, GameAction.SecondaryAttack, GameAction.Dodge] : [],

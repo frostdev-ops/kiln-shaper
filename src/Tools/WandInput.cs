@@ -15,14 +15,15 @@ public static class WandInput
     /// <summary>The tool-input options while the wand is held: the left and right mouse buttons only. The hotbar keeps working
     /// (the player puts the wand away as usual), and so does the plain wheel; Shift+wheel comes through a key listener
     /// (<see cref="WheelSteps"/>). <paramref name="holdActions"/> also holds the game's attack and aim, whatever they are
-    /// bound to (where Kiln can).</summary>
-    public static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd) => new()
+    /// bound to (where Kiln can). <paramref name="tool"/>: a feature's wand tool is out and has Alt + wheel
+    /// (<see cref="ToolWheelSteps"/>), so Alt is taken too: the game's Alt changes the shortcut bar, which put the wand away.</summary>
+    public static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd, bool tool = false) => new()
     {
         DisplayName = ShaperLocale.Get("ops.held.wand_input"),
         Pointer = true,
         Wheel = false,
         Hotbar = false,
-        Keys = [],
+        Keys = tool ? [KilnShaper.Client.ShaperInput.Alt] : [],
         HoldActions = holdActions ? [GameAction.PrimaryAttack, GameAction.SecondaryAttack] : [],
         OnKey = onKey,
         OnEnd = onEnd,
@@ -115,6 +116,7 @@ internal sealed class WandController : IDisposable
     private readonly KilnShaper.Client.ShaperClickRouter? toolClicks;
     private readonly Action<Action> post;
     private volatile bool toolOut;
+    private bool tookTool; // the input now taken is the one for a feature's wand tool (Alt too)
     private bool shown;
 
     /// <param name="source">Whether the wand is in the hand.</param>
@@ -141,7 +143,7 @@ internal sealed class WandController : IDisposable
         this.hints = hints;
         this.showHud = showHud;
         this.board = board ?? KilnShaper.Client.ShaperHints.Board;
-        input = new HeldInput(ShaperWandItem.Item.DisplayName, inputs ?? KilnToolInput.Instance, hold => WandInput.Options(hold, OnKey, OnEnd), OnListen, log);
+        input = new HeldInput(ShaperWandItem.Item.DisplayName, inputs ?? KilnToolInput.Instance, hold => WandInput.Options(hold, OnKey, OnEnd, tookTool), OnListen, log);
     }
 
     /// <summary>The wand's row is on the hint board.</summary>
@@ -161,8 +163,15 @@ internal sealed class WandController : IDisposable
         }
         if (showHud()) { board.Show(HintOwner, hints()); shown = true; }
         else HideHints();
+        bool tool = Tool() is not null;
+        if (tool != tookTool)
+        {
+            toolClicks?.Stop();
+            input.Stop(); // Ensure takes it again with the other keys
+            tookTool = tool;
+        }
         input.Ensure();
-        toolOut = Tool() is not null;
+        toolOut = tool;
         if (toolClicks is { Holding: true } r)
             r.Tick(Now(), input.IsDown(KilnShaper.Client.ShaperInput.Left) && toolHooks!.OverlayOpen?.Invoke() != true, () => toolHooks!.Aim(KeyMods.None));
     }

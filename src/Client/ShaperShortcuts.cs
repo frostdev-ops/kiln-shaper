@@ -213,6 +213,10 @@ internal sealed class ShortcutMap
         var mouseBack = new KeyChord(ShaperInput.MouseBack, KeyMods.None);
         if (escape && !Changed("back") && !Binds(mouseBack) && actions.TryAdd(mouseBack, Rows[Index["back"]].Original))
             chords.Add(mouseBack);
+        // Kiln takes a chord's key or notch, not its modifier: Alt alone still reached the game, whose Alt changes the shortcut
+        // bar, so the wand went out of the hand and Shaper mode ended. It is taken while a shortcut needs it held, and does nothing
+        // by itself. Kiln reads a notch's modifiers from Windows, so Alt + wheel works as before.
+        if (actions.Keys.Any(k => !k.IsPad && (k.Mods & KeyMods.Alt) != 0)) plain.Add(ShaperInput.Alt);
         return new ModeKeys(this, actions, plain, chords, modeKey);
     }
 }
@@ -251,7 +255,7 @@ internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> a
             if (modeKey?.Invoke(input.Chord) == true) return;
             if (!actions.TryGetValue(input.Chord, out target))
             {
-                if (!plain.Contains(input.Code)) return;
+                if (input.Code == ShaperInput.Alt || !plain.Contains(input.Code)) return;
                 target = input.Chord;
             }
             if (target.VirtualKey is 0x100 or 0x101)

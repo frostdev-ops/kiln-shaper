@@ -3158,9 +3158,10 @@
       "select_aimed": "조준한 소품 선택",
       "selected_count_one": "소품 {0}개 선택됨",
       "selected_count_other": "소품 {0}개 선택됨",
-      "select_first": "먼저 오브젝트를 선택하거나 영역을 표시하세요.",
+      "select_first": "먼저 오브젝트를 조준하거나 영역을 표시하세요.",
       "affects_selected": "선택한 소품을 바꿉니다.",
       "affects_area": "표시한 영역 안의 모든 소품을 바꿉니다.",
+      "affects_aimed": "바꿀 소품: {0}",
       "change": {
         "move": "이동",
         "turn": "회전",

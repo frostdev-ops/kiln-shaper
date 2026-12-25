@@ -3797,9 +3797,11 @@
       "select_aimed": "Select aimed prop",
       "selected_count_one": "{0} prop selected",
       "selected_count_other": "{0} props selected",
-      "select_first": "Select an object or mark an area first.",
+      "select_first": "Aim at an object or mark an area first.",
       "affects_selected": "This changes the selected props.",
       "affects_area": "This changes every prop in your marked area.",
+      // {0} the object the player aims at, when none is selected
+      "affects_aimed": "This changes {0}.",
       // what to do with them: four short buttons in one row
       "change": {
         "move": "Move",

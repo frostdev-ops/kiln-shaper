@@ -67,7 +67,7 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     {
         var blocked = exclusions();
         if (allowed is { } kept && kept.Blocked.AsSpan().SequenceEqual(blocked.ToArray())) return kept;
-        var props = choices.Where(t => !LivingTemplates.Contains(t.Id) && !IsAnimalPlacementTemplate(t.Name) && !Unsafe(t, blocked)).ToArray();
+        var props = Listed.Where(t => !LivingTemplates.Contains(t.Id) && !IsAnimalPlacementTemplate(t.Name) && !Unsafe(t, blocked)).ToArray();
         return allowed = new([.. blocked], props, props.Select(t => t.Category).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
@@ -75,7 +75,7 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     {
         var blocked = exclusions();
         bool guid = Guid.TryParse(value, out var id);
-        return choices.FirstOrDefault(t => (guid ? t.Id == id : t.Name.Equals(value, StringComparison.OrdinalIgnoreCase)) &&
+        return Listed.FirstOrDefault(t => (guid ? t.Id == id : t.Name.Equals(value, StringComparison.OrdinalIgnoreCase)) &&
             !LivingTemplates.Contains(t.Id) && !IsAnimalPlacementTemplate(t.Name) && !Unsafe(t, blocked));
     }
 
@@ -94,6 +94,26 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     public IReadOnlySet<Guid> LivingTemplates { get; init; } = EmptyGuids;
 
     private Dictionary<Guid, PropTemplate>? objects;
+    private PropTemplate[]? listed;
+
+    /// <summary>What the Props list offers: the game's props and every other object Shaper copies and places
+    /// (<see cref="AreaTemplates"/>), by name. Before 1.13.1 only the first were in it, so an object could be copied but not found
+    ///.</summary>
+    private PropTemplate[] Listed => listed ??= [.. choices.Concat(AreaTemplates.Where(t => t.Id != Guid.Empty && IsListed(t.Name)))
+        .DistinctBy(t => t.Id).OrderBy(t => t.DisplayName, StringComparer.OrdinalIgnoreCase)];
+
+    // What the game's makers left behind or marked as not to be placed.
+    private static readonly string[] Leftovers = ["DEPRECATED", "DONOTPLACE", "DO_NOT_PLACE", "UNUSED", "DUMMYGFX", "CHEAT"];
+
+    /// <summary>Whether an object that isn't one of the game's props is offered in the list. Not loot: a loose pickup is gone once it
+    /// is taken, a new loot chest would be a full one (a copied one is empty unless the server says otherwise,
+    /// <see cref="PastedChestLoot"/>), and a delivery box holds bought extras. Nor what the game's makers left behind.</summary>
+    internal static bool IsListed(string name) =>
+        !string.IsNullOrWhiteSpace(name) && !name.Contains("LootPickup_", StringComparison.OrdinalIgnoreCase) &&
+        !Unlisted.Any(start => name.StartsWith(start, StringComparison.OrdinalIgnoreCase)) &&
+        !Leftovers.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
+
+    private static readonly string[] Unlisted = ["LootChest_", "DLCDelivery_", "test_"];
 
     /// <summary>The object kind for an area edit (<see cref="AreaTemplates"/> or the props panel's list), or null for
     /// logic, altars, living animals/NPCs and blocked templates.</summary>

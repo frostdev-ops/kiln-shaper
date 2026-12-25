@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.1 — Remove what you aim at
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- Move, Turn, Copy and Remove in Props work on the object you aim at, without selecting it first. Before, the button stayed grey although the object's name and frame were shown. The card says which object it changes. A selection or a marked area still comes first.
+- Alt + wheel no longer switches the game's shortcut bar. Before, holding Alt could put the wand away and end what you were placing. In Shaper mode, with a Shaper Brush in your hand, and while you draw a curve with the wand, Alt belongs to Shaper.
+- The list in Props shows about 1,500 more objects: everything Shaper can copy, such as the huge waterwheels, trees, rocks and crafting stations. Loot and the game's unused leftovers stay out.
+
 ## 1.13.0 — Invisible walls, floors and roofs in your sizes
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

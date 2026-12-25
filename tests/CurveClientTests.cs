@@ -387,10 +387,16 @@ public sealed class CurveClientTests
         Assert.True(inputs.Wheel(WandInput.WheelUp, KeyMods.Shift));
         Assert.False(inputs.Wheel(WandInput.WheelUp, KeyMods.Alt));
         Assert.Equal([1], grows);
+        Assert.Empty(inputs.Begun[^1].Keys); // corners need no Alt: the game's shortcut bar keeps it
 
         await InCurveMode();
         wand.Tick();
         Assert.Same(feature.Tool, wand.Tool());
+        Assert.Equal([ShaperInput.Alt], inputs.Begun[^1].Keys); // a point's size: the game's Alt would put the wand away
+        Assert.True(inputs.Session!.Active);
+        int taken = inputs.Begun.Count;
+        wand.Tick();
+        Assert.Equal(taken, inputs.Begun.Count); // taken anew once, not every tick
         inputs.Key(Left, true);
         inputs.Key(Left, false);
         await session.Settle();

@@ -89,6 +89,20 @@ public sealed class PropsCardTests
         Assert.Equal("", answer.To(state));
     }
 
+    /// <summary>Move, Turn, Copy and Remove work on the object the player aims at when nothing is chosen; a choice or a marked area
+    /// comes first.</summary>
+    [Fact]
+    public void A_change_is_for_the_object_aimed_at_when_nothing_is_selected_or_marked()
+    {
+        var look = new PropLook(10, "Wooden chair", PropsCatalogueTests.Chair, new(5, 2, 3), System.Numerics.Quaternion.Identity, 1, 123);
+        var state = new PropsClientSnapshot([], [], [], [], null, default) { Look = look };
+        Assert.Same(look, PropsPages.Aimed(state, marked: false));
+        Assert.Null(PropsPages.Aimed(state, marked: true));
+        Assert.Null(PropsPages.Aimed(state with { Selected = 2 }, marked: false));
+        Assert.Null(PropsPages.Aimed(state with { Look = null }, marked: false));
+        Assert.Null(PropsPages.Aimed(state with { Look = look with { Template = null } }, marked: false)); // one Shaper leaves alone
+    }
+
     [Fact]
     public void The_next_page_of_props_begins_after_the_pictures_shown()
     {

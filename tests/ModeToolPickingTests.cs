@@ -240,6 +240,28 @@ public sealed class ModeToolPickingTests
         Assert.DoesNotContain(KeyChord.Parse("Ctrl+Numpad0"), r.Input.Options.Chords);
     });
 
+    /// <summary>Alt + wheel turns the prop in the hand and sets a brush's strength; the game's Alt changes the shortcut bar, which
+    /// put the wand away and ended Shaper mode with the placing.</summary>
+    [Fact]
+    public void Shaper_mode_keeps_Alt_from_the_game_while_a_shortcut_needs_it_and_Alt_alone_does_nothing() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        r.Tick();
+        Assert.Contains(ShaperInput.Alt, r.Input.Options.Keys);
+        var route = r.Client.Shortcuts.Current.ForMode(false, false);
+        route.Key(new(ShaperInput.Alt, 0, KeyMods.Alt, true, false, false, false), _ => Assert.Fail(), _ => Assert.Fail());
+        Assert.False(route.Holding);
+        route.Key(new(ShaperInput.Alt, 0, KeyMods.None, false, false, false, false), _ => Assert.Fail(), _ => Assert.Fail());
+        Bind("stronger", "Numpad5");
+        Bind("weaker", "Numpad6");
+        r.Tick();
+        Assert.DoesNotContain(r.Input.Options.Chords, k => (k.Mods & KeyMods.Alt) != 0);
+        Assert.DoesNotContain(ShaperInput.Alt, r.Input.Options.Keys); // the player's own keys leave it to the game
+        Bind("undo", "Alt+Numpad0");
+        r.Tick();
+        Assert.Contains(ShaperInput.Alt, r.Input.Options.Keys);
+    });
+
     [Fact]
     public void A_wheel_command_can_move_to_a_key_and_a_key_to_the_wheel_without_ever_giving_ToolInput_a_wheel_code() => Run(r =>
     {
