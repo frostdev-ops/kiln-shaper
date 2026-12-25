@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (1.13.0) — Invisible walls, floors and roofs in your sizes
+## 1.13.0 — Invisible walls, floors and roofs in your sizes
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
