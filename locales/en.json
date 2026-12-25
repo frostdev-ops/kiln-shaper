@@ -3765,7 +3765,7 @@
       "pitch": "Tilt forward or back (degrees)",
       "roll": "Tilt sideways (degrees)",
       "show_walls": "Always show wall outlines",
-      "walls_note": "Shows invisible walls near you with every tool, and outside Shaper mode too. Outlines are markers, not exact collision edges.",
+      "walls_note": "Shows invisible walls near you with every tool, and outside Shaper mode too.",
       "free_hammer": "Build in the air",
       "refund": "Return its item",
       "change_heading": "Change props already in the world",

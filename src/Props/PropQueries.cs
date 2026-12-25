@@ -25,9 +25,19 @@ public static class PropChoiceWire
     }
 }
 
-/// <summary>A rotated outline marker, not the collider's exact engine bounds (those aren't in Kiln's prop facts).</summary>
+/// <summary>An invisible wall as large as the game has it: <paramref name="Position"/> is the box's middle, not the object's own point.</summary>
 public sealed record PropWallOutline(EntityId Entity, WorldPosition Position, Quaternion Rotation, Vector3 Size)
 {
+    /// <summary>The wall's own box; without <paramref name="body"/> (its data can't be read) a metre around its point, to show where it is.</summary>
+    public static PropWallOutline Of(PlacedProp wall, PropBody? body)
+    {
+        var (low, high) = body?.Largest ?? (new(-.5f), new(.5f));
+        float size = wall.Scale.X; // the game sizes a body by this alone, with its sign
+        var middle = Vector3.Transform((low + high) / 2 * size, wall.Rotation);
+        return new(wall.Entity, new(wall.Position.X + middle.X, wall.Position.Y + middle.Y, wall.Position.Z + middle.Z), wall.Rotation,
+            (high - low) * Math.Abs(size));
+    }
+
     private sealed record Wire(uint Entity, double[] P, float[] Q, float[] S);
     public string Encode() => JsonSerializer.Serialize(new Wire(Entity.Value, [Position.X, Position.Y, Position.Z],
         [Rotation.X, Rotation.Y, Rotation.Z, Rotation.W], [Size.X, Size.Y, Size.Z]));
@@ -162,13 +172,7 @@ public sealed class NearbyWallsOperation : PropReadOperation
             walls = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
                 .Where(p => PropCatalogue.IsWall(p.TemplateName)).OrderBy(p => SelectPropsOperation.DistanceSquared(p.Position, pos)).Take(48).ToArray();
         }
-        for (int i = 0; i < walls.Length; i++)
-        {
-            var p = walls[i];
-            // Marker size follows the variant and entity scale; it is intentionally not advertised as collision bounds.
-            float width = p.TemplateName.Contains("Mini", StringComparison.OrdinalIgnoreCase) ? 1 : p.TemplateName.Contains("Wide", StringComparison.OrdinalIgnoreCase) ? 8 : 4;
-            data.Set("w" + i, new PropWallOutline(p.Entity, p.Position, p.Rotation, Vector3.Abs(p.Scale) * new Vector3(width, 3, .2f)).Encode());
-        }
+        for (int i = 0; i < walls.Length; i++) data.Set("w" + i, PropWallOutline.Of(walls[i], Props.BodyOf(walls[i].Template)).Encode());
         if (context.Args.Has(PropLook.X) && context.Args.TryGetDouble(PropLook.X, out double lx) && context.Args.TryGetDouble(PropLook.Y, out double ly) &&
             context.Args.TryGetDouble(PropLook.Z, out double lz))
         {

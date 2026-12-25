@@ -121,6 +121,48 @@ public sealed class PropAimTests
         return selected;
     }
 
+    // The game's three walls: a box and a ball at its foot.
+    private static JsonNode WallShapes(Vector3 half, float up) => Shapes(
+        Shape("BoxColliderData", new JsonObject { ["halfSize"] = Xyz(half) }, new(0, up, 0)), Shape("SphereColliderData", JsonValue.Create(1.2), new(0, 1.188f, 0)));
+
+    [Theory]
+    [InlineData("Collider_OpenWorld_Blocking", 4, 6, .5f, 3)]
+    [InlineData("Collider_OpenWorld_Blocking_Wide", 16, 6, .5f, 3)]
+    [InlineData("Collider_OpenWorld_Blocking_mini", 1, 1, 1, 1)]
+    public async Task An_invisible_wall_is_outlined_as_large_as_it_is_placed_or_in_the_hand(string name, float x, float y, float z, float up)
+    {
+        var half = new Vector3(x, y, z);
+        var held = PropPreviewLookup.WallBox(WallShapes(half, up))!.Value;
+        Assert.Equal(new Vector3(-x, up - y, -z), held.Min);
+        Assert.Equal(new Vector3(x, up + y, z), held.Max);
+        Assert.True(held.TryPlace(new(100, 20, 100), Quaternion.Identity, Vector3.One, out var at, out var size));
+        Assert.Equal((new WorldPosition(100, 20 + up, 100), half * 2), (at, size));
+
+        // Lying on its side and twice as large: the middle goes with the turn.
+        var f = World(out var player);
+        var lying = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2);
+        f.Props.Live[Wheel] = Placed(new(100, 12, 90), lying, 2) with { TemplateName = name };
+        f.Props.Bodies[WheelId] = PropBody.Read(WallShapes(half, up))!;
+        var wall = await Outline();
+        Assert.Equal(100 + 2 * up, wall.Position.X, 3);
+        Assert.Equal(12, wall.Position.Y, 3);
+        Assert.Equal(lying, wall.Rotation);
+        Assert.Equal(half * 4, wall.Size);
+
+        // Its data can't be read: a metre shows where it is.
+        f.Props.Bodies.Remove(WheelId);
+        f.Props.Live[Wheel] = f.Props.Live[Wheel] with { Scale = Vector3.One };
+        wall = await Outline();
+        Assert.Equal((new WorldPosition(100, 12, 90), Vector3.One), (wall.Position, wall.Size));
+
+        async Task<PropWallOutline> Outline()
+        {
+            var answer = await new NearbyWallsOperation(f.Props, player).RunAsync(f.Context("props-walls", new ShaperArgs()));
+            Assert.False(answer.Data!.Has("w1"));
+            return PropWallOutline.Decode(answer.Data.Get("w0")!)!;
+        }
+    }
+
     [Fact]
     public async Task What_can_t_be_selected_isn_t_swapped_for_what_stands_beside_it()
     {

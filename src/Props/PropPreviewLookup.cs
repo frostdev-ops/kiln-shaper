@@ -78,6 +78,9 @@ internal sealed class PropPreviewLookup
 
     private static PropModelBox? Measure(string name)
     {
+        // An invisible wall has no model: what it blocks is all there is to show.
+        if (PropCatalogue.IsWall(name))
+            return Capabilities.Is("kiln.gamedata") ? WallBox(Content.Templates.Get(name)?.GetJson("ColliderResourceComponent")) : null;
         if (!Capabilities.Is("visuals.model_ref")) return null;
         if (!GameModelRef.TryParse("prop:" + name, out var model) ||
             !Visuals.TryGetModelBounds(model, out var min, out var max))
@@ -92,6 +95,10 @@ internal sealed class PropPreviewLookup
         }
         return new(min, max, stock);
     }
+
+    /// <summary>A wall's box from its <c>ColliderResourceComponent</c>. Walls carry no size of their own: placed as they come, they are 1.</summary>
+    internal static PropModelBox? WallBox(System.Text.Json.Nodes.JsonNode? component) =>
+        PropBody.Read(component) is { } body ? new(body.Largest.Low, body.Largest.High, 1) : null;
 
     internal static float? ReadStockScale(Func<double> readUniformScale, Action probeScaleComponent)
     {

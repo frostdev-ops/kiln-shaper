@@ -23,11 +23,15 @@ public sealed class PropBody
     /// <summary>How far from the object's own point it may reach.</summary>
     public float Reach { get; }
 
+    /// <summary>The largest of its boxes alone (the first shape when none is a box): an invisible wall without the ball at its foot.</summary>
+    public (Vector3 Low, Vector3 High) Largest { get; }
+
     private PropBody(Shape[] shapes)
     {
         this.shapes = shapes;
         Low = new(float.PositiveInfinity);
         High = new(float.NegativeInfinity);
+        float most = float.NegativeInfinity;
         foreach (var s in shapes)
         {
             Vector3 x = Vector3.Transform(Vector3.UnitX, s.Turn), y = Vector3.Transform(Vector3.UnitY, s.Turn);
@@ -39,6 +43,8 @@ public sealed class PropBody
                 : Vector3.Abs(x * s.Half.X) + Vector3.Abs(y * s.Half.Y) + Vector3.Abs(z * s.Half.Z);
             Low = Vector3.Min(Low, middle - half);
             High = Vector3.Max(High, middle + half);
+            float room = s.Radius > 0 ? 0 : half.X * half.Y * half.Z;
+            if (room > most) (most, Largest) = (room, (middle - half, middle + half));
         }
         Reach = Vector3.Max(Vector3.Abs(Low), Vector3.Abs(High)).Length();
     }
