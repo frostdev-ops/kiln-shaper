@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.1 — Invisible walls at their real size
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- The outline of an invisible wall shows its real size and place. Before, it was much too small. The normal wall is 8 m wide and 12 m high, and starts 3 m below the point you put it on.
+- An invisible wall in your hand shows the same outline, so you see where it will stand. Before, it was only a dot.
+
 ## 1.12.0 — Big builds, set down exactly
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
