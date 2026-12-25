@@ -10,6 +10,7 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - To change the size of one that stands, pick it up, set the size and put it down. Undo brings the old one back.
 - The game's own invisible walls are still there, now called "Game's invisible wall" and "Game's invisible block", with their sizes.
 - The new pieces are part of Kiln Shaper: a world loses them if you remove the mod.
+- `//pos1` and `//pos2` take a place in metres too: `//pos1 x=100 y=20 z=300`. Before, they ignored those numbers and marked the spot you stood on. The points of `//polygon` and `//curve` take it as well, and `at=x,y,z` in cells works for all of them, as it does for `//paste`.
 
 ## 1.12.1 — Invisible walls at their real size
 
