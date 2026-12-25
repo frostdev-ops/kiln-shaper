@@ -177,14 +177,23 @@ public static class OperationArgs
     public static bool Clicked(OperationContext ctx) =>
         !ctx.Caller.FromCommand && (ctx.Args.Has("pos") || ctx.Args.Has(Selections.CurveSelections.PointsKey));
 
-    /// <summary>The cell a request names: <c>pos=x,y,z</c>, or three whole numbers, or one <c>x,y,z</c> word, after the first
-    /// <paramref name="start"/> words; null when none is given; <paramref name="bad"/> when what is given is not a cell.</summary>
-    public static CellPos? Cell(ShaperArgs args, out bool bad, int start = 0)
+    /// <summary>The cell a request names, in the words <c>paste</c> takes too: <c>pos=x,y,z</c> or <c>at=x,y,z</c> in cells,
+    /// <c>x= y= z=</c> in world metres; or three whole numbers, or one <c>x,y,z</c> word, after the first
+    /// <paramref name="start"/> words. Null when none is given; <paramref name="bad"/> when what is given is not a place: the
+    /// caller must say so, never take the player's own cell instead.</summary>
+    public static CellPos? Cell(OperationContext ctx, out bool bad, int start = 0)
     {
+        var args = ctx.Args;
         bad = false;
-        if (args.Get("pos") is { } pos)
+        if ((args.Get("at") ?? args.Get("pos")) is { } pos)
         {
             if (ShaperArgs.TryParseCell(pos, out var c)) return c;
+            bad = true;
+            return null;
+        }
+        if (NamesMetres(args))
+        {
+            if (Metres(args, out var at)) return ctx.World.CellOf(at);
             bad = true;
             return null;
         }
@@ -197,6 +206,24 @@ public static class OperationArgs
             return new CellPos(x, y, z);
         bad = true;
         return null;
+    }
+
+    /// <summary>Whether a request names a place by a key: <c>pos=</c>, <c>at=</c> or any of <c>x= y= z=</c>.</summary>
+    public static bool NamesPlace(ShaperArgs args) => args.Has("pos") || args.Has("at") || NamesMetres(args);
+
+    /// <summary>Whether a request has any of <c>x= y= z=</c>.</summary>
+    public static bool NamesMetres(ShaperArgs args) => args.Has("x") || args.Has("y") || args.Has("z");
+
+    /// <summary>The place in <c>x= y= z=</c>, in world metres; false unless all three are there and usable.</summary>
+    public static bool Metres(ShaperArgs args, out WorldPosition at)
+    {
+        at = default;
+        if (!args.Has("x") || !args.Has("y") || !args.Has("z") ||
+            !args.TryGetDouble("x", out double x) || !args.TryGetDouble("y", out double y) || !args.TryGetDouble("z", out double z) ||
+            !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z) || Math.Max(Math.Abs(x), Math.Max(Math.Abs(y), Math.Abs(z))) > 1e8)
+            return false;
+        at = new(x, y, z);
+        return true;
     }
 
     /// <summary>A whole number from <c>key</c> or positional <paramref name="index"/>, else <paramref name="fallback"/>;

@@ -18,7 +18,7 @@ public abstract class CornerOperation : ShaperOperation
     public override OperationTraits Traits => OperationTraits.Free;
 
     /// <inheritdoc/>
-    public override string Usage => $"pos{Corner} [x y z]";
+    public override string Usage => $"pos{Corner} [x y z in cells | x=<metres> y=<metres> z=<metres>]";
 
     /// <inheritdoc/>
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
@@ -27,7 +27,7 @@ public abstract class CornerOperation : ShaperOperation
         // An outline is drawn point by point: corner 1 adds a point where a left click would, corner 2 finishes it, as a
         // right click does (the same for clicks and typed commands; finishing needs no cell).
         if (state.Area == AreaForm.Outline && Corner == 2) return PolygonOperation.Finish(ctx);
-        var cell = OperationArgs.Cell(ctx.Args, out bool bad);
+        var cell = OperationArgs.Cell(ctx, out bool bad);
         if (bad) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.pos.bad_cell"));
         if (cell is null)
         {

@@ -257,7 +257,7 @@ public sealed class CurveOperation : ShaperOperation
         if (sweep is not null) added.AddRange(sweep);
         else
         {
-            var cell = OperationArgs.Cell(ctx.Args, out bool badCell, 1);
+            var cell = OperationArgs.Cell(ctx, out bool badCell, 1);
             if (badCell) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_point"));
             if (cell is null)
             {
@@ -327,7 +327,7 @@ public sealed class CurveOperation : ShaperOperation
     private Task<OperationOutcome> Move(OperationContext ctx, CoreCurve? held)
     {
         if (held is null) return No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "tools.curve.no_curve"));
-        var cell = OperationArgs.Cell(ctx.Args, out bool badCell, 1);
+        var cell = OperationArgs.Cell(ctx, out bool badCell, 1);
         if (badCell) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_move"));
         if (cell is null)
         {

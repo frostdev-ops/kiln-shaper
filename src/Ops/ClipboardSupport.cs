@@ -135,14 +135,8 @@ internal static class ClipboardArgs
             // at/pos, used by the armed panel tool, are cell coordinates; x/y/z are world metres.
             if (!ShaperArgs.TryParseCell(word, out result)) throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_point"));
         }
-        else if (ctx.Args.Has("x") || ctx.Args.Has("y") || ctx.Args.Has("z"))
-        {
-            if (!ctx.Args.Has("x") || !ctx.Args.Has("y") || !ctx.Args.Has("z") ||
-                !ctx.Args.TryGetDouble("x", out var x) || !ctx.Args.TryGetDouble("y", out var y) || !ctx.Args.TryGetDouble("z", out var z) ||
-                !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z) || Math.Max(Math.Abs(x), Math.Max(Math.Abs(y), Math.Abs(z))) > 1e8)
-                throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_point"));
-            result = ctx.World.CellOf(new(x, y, z));
-        }
+        else if (OperationArgs.NamesMetres(ctx.Args))
+            result = OperationArgs.Metres(ctx.Args, out var metres) ? ctx.World.CellOf(metres) : throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_point"));
         else if (ctx.Services?.Players.TryGetPosition(ctx.Caller.Player, out var p) == true)
             result = (ctx.World.CellOf(p).ToCore() + (copyOffset ?? default)).ToKiln();
         else throw new TextArgumentException(TextRef.Of("ops.clipboard.no_point"));

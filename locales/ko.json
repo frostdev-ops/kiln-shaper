@@ -1209,7 +1209,7 @@
       "bad_points": "이 점들을 x,y,z 칸 좌표로 읽을 수 없습니다.",
       "next_curve": "다음 곡선: {0}. 왼쪽 클릭으로 점을 추가합니다.",
       "now": "이제 곡선: {0}.",
-      "bad_point": "점을 정수 세 개로 입력하세요: x y z.",
+      "bad_point": "점을 칸 단위 정수 세 개로 입력하세요: x y z. 미터 단위는 x= y= z=로 입력하세요.",
       "no_position": "월드 안에 서 있거나, 점을 x y z로 입력하세요.",
       "no_points": "추가할 점이 없습니다.",
       "already_there": "이 점은 이미 곡선에 있습니다.",
@@ -1222,7 +1222,7 @@
       "nothing_to_undo": "제거할 곡선 점이 없습니다.",
       "removed_all": "마지막 점을 제거했습니다. 남은 점이 없습니다.",
       "removed": "마지막 점을 제거했습니다.",
-      "bad_move": "옮길 위치를 정수 세 개로 입력하세요: x y z.",
+      "bad_move": "옮길 위치를 칸 단위 정수 세 개로 입력하세요: x y z. 미터 단위는 x= y= z=로 입력하세요.",
       "no_move_position": "점을 놓을 곳에 서 있거나, x y z로 입력하세요.",
       "moved": "점 {0}을(를) {1}(으)로 옮겼습니다.",
       "bad_size": "점의 두께를 백분율로 입력하세요. 예: size=150 또는 size=+10.",
@@ -1987,7 +1987,7 @@
     "polygon": {
       "name": "외곽선",
       "usage": "polygon [add|undo|finish|clear] [x y z]",
-      "bad_point": "점을 정수 세 개로 지정하세요: x y z.",
+      "bad_point": "점을 칸 단위 정수 세 개로 지정하세요: x y z. 미터 단위는 x= y= z=로 지정하세요.",
       "no_position": "월드 안에 서 있거나, 점을 x y z로 지정하세요.",
       "bad_action": "add, undo, finish 또는 clear를 입력하거나, 점을 x y z로 지정하세요.",
       "already_there": "그 점은 이미 있습니다.",
@@ -2013,11 +2013,11 @@
     },
     "pos1": {
       "name": "모서리 1",
-      "usage": "pos1 [x y z]"
+      "usage": "pos1 [x y z 칸 | x=<미터> y=<미터> z=<미터>]"
     },
     "pos2": {
       "name": "모서리 2",
-      "usage": "pos2 [x y z]"
+      "usage": "pos2 [x y z 칸 | x=<미터> y=<미터> z=<미터>]"
     },
     "plan": {
       "name": "평면 보기",
@@ -2563,7 +2563,7 @@
       "world_refused": "월드가 변경을 거부했습니다."
     },
     "pos": {
-      "bad_cell": "모서리를 정수 세 개로 지정하세요: x y z.",
+      "bad_cell": "모서리를 칸 단위 정수 세 개로 지정하세요: x y z. 미터 단위는 x= y= z=로 지정하세요.",
       "no_position": "월드 안에 서 있거나, 모서리를 x y z로 지정하세요.",
       "set": "모서리 {0}을(를) {1}에 지정했습니다.",
       "centre_set": "중심을 {0}에 지정했습니다.",

@@ -398,7 +398,7 @@ need **Include terrain** on when you save them: without it, a Blueprint is cut d
 
 **An exact spot.** `//sel`, `//shift`, `//expand` and `//contract` also say where the marked area starts, as `at=x,y,z`.
 Type that after `//paste`, and the lowest corner of your copy goes exactly there. `at=` counts cells, two to a metre; for a
-place in metres, from a map for example, type `x= y= z=` instead. Without typing: mark the corner and
+place in metres, from a map for example, type `x= y= z=` instead. `//pos1` and `//pos2` take both too. Without typing: mark the corner and
 press **Put it on the marked corner** on the Paste page, and the preview stands with its lowest corner on it (on the
 lowest corner of a marked area). It stays there while you turn or lift it, so you can look from anywhere and press
 <kbd>Enter</kbd>.
@@ -448,7 +448,7 @@ A mix gives weights: `stone:3,dirt:1`. **Masks** pick which cells change: `mask=
 
 | Group | Commands |
 |---|---|
-| **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|ellipsoid\|cylinder\|outline\|curve [round\|flat]] [keep]` · `//polygon [add [x y z]\|undo\|finish\|clear]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` · `//plan [on\|off\|toggle\|center\|reset]` |
+| **Select** | `//pos1 [x y z in cells or x= y= z= in metres]` · `//pos2` (the same) · `//sel [clear\|box\|sphere\|ellipsoid\|cylinder\|outline\|curve [round\|flat]] [keep]` · `//polygon [add [x y z]\|undo\|finish\|clear]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` · `//plan [on\|off\|toggle\|center\|reset]` |
 | **Fill** | `//set <material or mix> [mask=...] [props=no] [confirm]` · `//replace <from material> <material or mix or water>` · `//fill <material> <radius> [depth]` · `//walls`, `//outline`, `//floor`, `//ceiling`, `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` · `//excavate [ground\|blocks\|all] [props=no] [confirm]` · `//clearcube [size] [height=] [anchor=bottom\|center] [at=x,y,z] [props=no] [confirm]` |
 | **Shapes** | In your area, or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//wedge <material> [radius] [height] [facing=n\|e\|s\|w] [angle=free or 1 to 89]` · `//arch <material> [radius] [height] [thickness=] [facing=n\|e\|s\|w\|me] [depth=] [open=yes] [props=no] [confirm]` (`open=yes` empties the space under it) · `//line <material> [thickness=] [start=x,y,z end=x,y,z]` (as thick as you set it, also past the edge of the marked box) · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor] [anchor=x,y,z]` (with an anchor it stands on that cell instead) |
 | **Ground** | `//smooth [strength 0.01-1] [fragments=yes]` · `//flatten [height]` · `//raise [cells] [material=]` · `//lower [cells]` · `//path <material or mix> [width=] [depth=] [clear=]` (along your Curve) |

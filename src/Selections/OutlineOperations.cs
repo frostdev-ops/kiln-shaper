@@ -57,11 +57,11 @@ public sealed class PolygonOperation : ShaperOperation
         string? word = ctx.Args.NamedOr("action", 0)?.Trim().ToLowerInvariant();
         switch (word)
         {
-            case null when !ctx.Args.Has("pos"):
+            case null when !OperationArgs.NamesPlace(ctx.Args):
                 return Task.FromResult(Status(ctx));
             case null or "add" or "point":
             {
-                var cell = OperationArgs.Cell(ctx.Args, out bool bad, word is null ? 0 : 1);
+                var cell = OperationArgs.Cell(ctx, out bool bad, word is null ? 0 : 1);
                 if (bad) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.polygon.bad_point"));
                 if (cell is null)
                 {
@@ -80,7 +80,7 @@ public sealed class PolygonOperation : ShaperOperation
                 return Clear(ctx);
             default:
                 // polygon x y z (or x,y,z): a point.
-                return OperationArgs.Cell(ctx.Args, out bool notCell) is { } at && !notCell
+                return OperationArgs.Cell(ctx, out bool notCell) is { } at && !notCell
                     ? Add(ctx, at) : No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.polygon.bad_action"));
         }
     }

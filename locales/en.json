@@ -1460,7 +1460,7 @@
       "next_curve": "Next curve: {0}. Left click adds points.",
       // {0} the thickness (tools.curve.thickness)
       "now": "The curve is now {0}.",
-      "bad_point": "Give the point as three whole numbers: x y z.",
+      "bad_point": "Give the point in cells, as three whole numbers: x y z. In metres: x= y= z=.",
       "no_position": "Stand in the world, or give the point as x y z.",
       "no_points": "There are no points to add.",
       "already_there": "That point is already on the curve.",
@@ -1475,7 +1475,7 @@
       "nothing_to_undo": "There's no curve point to remove.",
       "removed_all": "Removed the last point. No points are left.",
       "removed": "Removed the last point.",
-      "bad_move": "Give where to move it as three whole numbers: x y z.",
+      "bad_move": "Give where to move it in cells, as three whole numbers: x y z. In metres: x= y= z=.",
       "no_move_position": "Stand where the point should go, or give it as x y z.",
       // {0} the point's number, {1} its new cell
       "moved": "Moved point {0} to {1}.",
@@ -2392,7 +2392,7 @@
     "polygon": {
       "name": "Outline",
       "usage": "polygon [add|undo|finish|clear] [x y z]",
-      "bad_point": "Give the point as three whole numbers: x y z.",
+      "bad_point": "Give the point in cells, as three whole numbers: x y z. In metres: x= y= z=.",
       "no_position": "Stand in the world, or give the point as x y z.",
       // add, undo, finish and clear are words players type: keep them
       "bad_action": "Say add, undo, finish or clear, or give a point as x y z.",
@@ -2427,11 +2427,11 @@
     },
     "pos1": {
       "name": "Corner 1",
-      "usage": "pos1 [x y z]"
+      "usage": "pos1 [x y z in cells | x=<metres> y=<metres> z=<metres>]"
     },
     "pos2": {
       "name": "Corner 2",
-      "usage": "pos2 [x y z]"
+      "usage": "pos2 [x y z in cells | x=<metres> y=<metres> z=<metres>]"
     },
     "plan": {
       "name": "Plan View",
@@ -3107,7 +3107,7 @@
     },
     // pos1 and pos2: the two corners of a selection
     "pos": {
-      "bad_cell": "Give the corner as three whole numbers: x y z.",
+      "bad_cell": "Give the corner in cells, as three whole numbers: x y z. In metres: x= y= z=.",
       "no_position": "Stand in the world, or give the corner as x y z.",
       // {0} the corner (1 or 2), {1} its cell "x, y, z"
       "set": "Corner {0} set at {1}.",
