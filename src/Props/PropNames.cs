@@ -10,6 +10,16 @@ internal static class PropNames
     /// <summary>A kind's name in the game's language (the Props list, the tool).</summary>
     public static string Of(PropTemplate template) => Shown(template.Name, template.DisplayName, null, null);
 
+    /// <summary>What the player calls the piece in the hand: its two sides as the card has them, a floor where it lies flat. Null: no
+    /// piece is in the hand.</summary>
+    public static string? InHand(PropsToolSettings tool, PropHeld? held)
+    {
+        if (tool.Piece is null) return null;
+        var sides = tool.Sides;
+        return ShaperLocale.Resolve(PiecePlacing.Flat(PiecePlacing.Turn(tool, held)) ? TextRef.Of("props.pieces.floor_size", sides.Width, sides.Second)
+            : TextRef.Of("props.pieces.wall_size", sides.Width, sides.Second));
+    }
+
     /// <summary>The name of an object or a kind of object by its template's name; <paramref name="fallback"/> for every other.</summary>
     /// <param name="turn">How it is turned: a piece that lies flat is a floor, and the turn tells which side is which.</param>
     /// <param name="language">The player's, on the server; null: the game's, on the client.</param>

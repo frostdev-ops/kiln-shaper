@@ -54,7 +54,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     private static string NameOf(PropsToolSettings tool, PropHeld? held)
     {
         // an invisible piece is named with the size it has in the hand, held or new
-        string? sized = tool.Piece is { } piece ? PropNames.Shown(piece.Name, piece.Template.DisplayName, PiecePlacing.Turn(tool, held), null) : null;
+        string? sized = PropNames.InHand(tool, held);
         if (held is not null)
             return held.Copy ? ShaperLocale.Get("props.tool.copying", sized ?? held.Name) : ShaperLocale.Get("props.tool.moving", sized ?? held.Name);
         return tool.FreeHammer ? ShaperLocale.Get("props.tool.free_hammer")

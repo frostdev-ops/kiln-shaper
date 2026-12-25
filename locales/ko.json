@@ -3125,6 +3125,10 @@
       "usual_size": "기본 크기",
       "distance": "거리(미터)",
       "height": "위아래(미터)",
+      "piece_width": "너비",
+      "piece_height": "높이",
+      "piece_length": "길이",
+      "metres": "{0} m",
       "where": "놓는 위치",
       "snap": {
         "air": "공중",

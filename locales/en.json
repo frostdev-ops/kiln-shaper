@@ -3760,6 +3760,11 @@
       "usual_size": "Usual size",
       "distance": "Distance (metres)",
       "height": "Up or down (metres)",
+      // The two sides of an invisible wall or floor, and one side's length; {0} metres
+      "piece_width": "Width",
+      "piece_height": "Height",
+      "piece_length": "Length",
+      "metres": "{0} m",
       // A label before three buttons: "On a surface", "On the grid", "In the air".
       "where": "Put it",
       "snap": {

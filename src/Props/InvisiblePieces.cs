@@ -61,6 +61,9 @@ internal static class InvisiblePieces
     public static InvisiblePiece? Find(Guid id) => byId.GetValueOrDefault(id);
     public static InvisiblePiece? Find(string? name) => name is null ? null : byName.GetValueOrDefault(name);
 
+    /// <summary>Which of <see cref="Sides"/> this side is; -1: none of them.</summary>
+    public static int IndexOf(int side) => Array.IndexOf(sides, side);
+
     /// <summary>The side <paramref name="by"/> steps up or down from <paramref name="side"/>; the ends stay.</summary>
     public static int Step(int side, int by)
     {

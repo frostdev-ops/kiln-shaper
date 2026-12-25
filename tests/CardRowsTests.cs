@@ -15,6 +15,23 @@ public sealed class CardRowsTests
     /// <summary>The room in a card 488 units wide, without its scroll bar.</summary>
     private const float Narrow = 488 - 68;
 
+    /// <summary>1.13.0: an invisible piece's two sizes are on one row, so they take the place of the note under the pictures.</summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.4f)]
+    public void Two_steppers_share_one_row_of_the_Props_card(float text)
+    {
+        float room = ShaperJobs.ById("props")!.Width - 68;
+        foreach (var (first, second) in new[] { ("Width", "Height"), ("Width", "Length"), ("너비", "높이"), ("너비", "길이") })
+        {
+            CardRowRules.StepperRow a = CardRowRules.Stepper(Letters, first, "32 m", text), b = CardRowRules.Stepper(Letters, second, "32 m", text);
+            Assert.True(a.Width + CardRowRules.GapUnits + b.Width <= room, $"text {text}: {first} and {second} take {a.Width + b.Width} of {room}");
+            Assert.Equal(CardRowRules.RowHeight(text), a.Step);
+            Assert.True(a.Value >= RingTextFont.Width("32 m", CardRowRules.LabelUnits * text));
+            Assert.Equal(a.Label + 2 * a.Step + 2 * CardRowRules.GapUnits + a.Value, a.Width);
+        }
+    }
+
     [Fact]
     public void Three_choices_and_their_label_share_one_row_at_100_percent()
     {

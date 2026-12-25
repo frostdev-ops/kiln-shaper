@@ -76,6 +76,21 @@ internal static class CardRowRules
     public static float ButtonWidth(ICardMeasure measure, string words, float text) =>
         MathF.Ceiling(measure.Width(CardRows.Shown(words), ButtonTextUnits * text, true)) + ButtonPadUnits + 2;
 
+    /// <summary>A step through a few sizes: its label, −, what it is now, +.</summary>
+    /// <param name="Label">The width the label takes, with the gap after it: where − starts.</param>
+    /// <param name="Value">The room between − and +, without the gaps, wide enough for the widest value.</param>
+    /// <param name="Width">All of it.</param>
+    public readonly record struct StepperRow(float Label, float Step, float Value, float Width);
+
+    /// <summary>Lays out a stepper whose values are never wider than <paramref name="widest"/>: two of them stand beside each
+    /// other where the card has room.</summary>
+    public static StepperRow Stepper(ICardMeasure measure, string label, string widest, float text)
+    {
+        float step = RowHeight(text), words = MathF.Ceiling(measure.Width(label, LabelUnits * text, false)) + LabelGapUnits,
+            value = MathF.Ceiling(measure.Width(widest, LabelUnits * text, false)) + 2;
+        return new(words, step, value, words + 2 * step + 2 * GapUnits + value);
+    }
+
     /// <summary>A number's row: its label, −, the slider with the value, +.</summary>
     /// <param name="LabelOver">The label has a line of its own.</param>
     /// <param name="Less">Where − starts; the slider and + follow it with <see cref="GapUnits"/> between them.</param>
@@ -296,6 +311,31 @@ internal static class CardRows
         return changed;
     }
 
+    /// <summary>One of a few sizes: its label, −, <paramref name="value"/>, +; beside the last item when <paramref name="beside"/>
+    /// and it fits. Answers -1 or 1 for the button clicked, else 0.</summary>
+    public static int Stepper(UiDraw ui, UiKit k, string id, string label, string value, string widest, bool least, bool most, bool beside = false)
+    {
+        var row = Of(null, k, id, label, 0, -2);
+        if (row.Stale)
+        {
+            row.Sized = CardRowRules.Stepper(Measure(k), label, widest, ShaperTextScale.Of(k));
+            row.Less = "##" + id + ".less"; row.More = "##" + id + ".more";
+            row.Stale = false;
+        }
+        var s = row.Sized;
+        if (beside) PanelLayout.Beside(ui, k, s.Width);
+        var c = ui.Cursor;
+        float x = c.ScreenX, y = c.ScreenY, high = k.U(s.Step), size = CardRowRules.LabelUnits * ShaperTextScale.Of(k);
+        LabelText(k, label, x, y, high);
+        bool less = Step(k, row.Less, x + k.U(s.Label), y, high, plus: false, least);
+        float middle = x + k.U(s.Label + s.Step + CardRowRules.GapUnits + s.Value / 2);
+        k.Text(middle - k.Measure(value, GameTextStyle.UiControl, size).Width / 2, y + (high - k.LineHeight(GameTextStyle.UiControl, size)) / 2, value,
+            GameTextStyle.UiControl, size);
+        bool more = Step(k, row.More, x + k.U(s.Width - s.Step), y, high, plus: true, most);
+        PanelLayout.ClaimAt(ui, k, x, y, k.U(s.Width), high);
+        return more ? 1 : less ? -1 : 0;
+    }
+
     private static bool Step(UiKit k, string id, float x, float y, float side, bool plus, bool disabled)
     {
         var t = FeelDraw.Tile(k, id, x, y, x + side, y + side, false, disabled);
@@ -421,6 +461,7 @@ internal static class CardRows
         public float[] Widths = [];
         public bool[] Breaks = [];
         public CardRowRules.NumberRow Number;
+        public CardRowRules.StepperRow Sized;
         public string Less = "", More = "", Slider = "";
     }
 

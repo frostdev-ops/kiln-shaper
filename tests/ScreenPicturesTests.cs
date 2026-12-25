@@ -137,6 +137,15 @@ public sealed class ScreenPicturesTests
             ("16k-props-remove-after-preview-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.ToChoose(); s.PropPreviewed(); s.BackToRemove(); }),
             ("16l-props-choose-after-removal-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.RemovalPreviewed(); s.ToChoose(); }),
             ("16m-props-opened-with-preview-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(s.PropPreview); s.PropShown(); }),
+            // 1.13.0: an invisible wall or floor in the hand has its two sizes on the card
+            ("16o-props-wall", true, s => { s.ModeOn(); s.PieceInHand(floor: false); s.Calm(); s.Open("props"); }),
+            ("16p-props-floor-position", true, s => { s.ModeOn(); s.PieceInHand(floor: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16q-props-floor-stopped", true, s => { s.ModeOn(); s.PieceInHand(floor: true); s.Calm(); s.Open("props"); s.Run(300); s.ZoneStops(); }),
+            ("16r-props-wall-stopped-korean", true, s => { s.Korean(); s.ModeOn(); s.PieceInHand(floor: false); s.Calm(); s.Open("props"); s.Run(300); s.ZoneStops(); }),
+            ("16s-props-wall-held-position", true, s => { s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16t-props-wall-held-change", true, s => { s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
+            ("16u-props-wall-held-change-korean", true, s => { s.Korean(); s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
+            ("16v-props-wall-held-choose", true, s => { s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); }),
             ("16n-props-opened-when-stopped-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(() => s.ZoneStops()); s.PropStopped(); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("17b-area-grid-card", true, s => { s.ModeOn(); s.MarkArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.Open("area"); }),
@@ -274,9 +283,10 @@ internal sealed unsafe class ScreenStage : IDisposable
             On(Begin);
             Run(300);
             Settle();
+            beforeShot = null;
             scene(this);
             Run(1200);
-            On(() => Shoot(name));
+            On(() => { beforeShot?.Invoke(); Shoot(name); });
         }
         catch (Exception e) { Broken.Add($"{name}: {e.Message}"); log.AppendLine("BROKEN " + e); }
         finally
@@ -926,6 +936,29 @@ internal sealed unsafe class ScreenStage : IDisposable
         var model = KilnShaper.Props.PropsClientModels.For(client!);
         model.Tool = model.Tool with { Template = new(PropsCatalogueTests.ChairId, "Prop_Chair", MadeUp.Name("Medieval wooden chair"), MadeUp.Name("Furniture"), 123) };
     });
+
+    /// <summary>One of Shaper's invisible pieces picked from the pictures.</summary>
+    public void PieceInHand(bool floor) => On(() => KilnShaper.Props.PropsClientModels.For(client!)
+        .ChoosePiece(floor ? KilnShaper.Props.InvisiblePieces.FloorTile : KilnShaper.Props.InvisiblePieces.WallTile));
+
+    /// <summary>One of them picked up from the world, as the pick-up key leaves the tool. The harness has no living player, so the
+    /// hand is filled for the picture itself: a tick would put the object back.</summary>
+    public void PieceHeld()
+    {
+        PieceInHand(floor: false);
+        On(() => KilnShaper.Props.PropsClientModels.For(client!).Edit(t => t with { Wall = new(16, 12) }));
+        beforeShot = () =>
+        {
+            var model = KilnShaper.Props.PropsClientModels.For(client!);
+            var piece = KilnShaper.Props.InvisiblePieces.Of(16, 12)!;
+            var held = new KilnShaper.Props.PropHeld(41, "Invisible wall 16 × 12 m", piece.Template, System.Numerics.Quaternion.Identity, 1, false, "shown")
+            { Tile = KilnShaper.Props.InvisiblePieces.WallTile };
+            var field = model.GetType().GetField("held", ScreenLibrary.Any)!;
+            field.SetValue(model, held);
+            for (int i = 0; i < 3; i++) Frame(); // the card's height follows what it drew last
+        };
+    }
+    private Action? beforeShot;
 
     /// <summary>A click on a card's tile: the tool, and the card stays.</summary>
     public void Tile(string job, string variant)

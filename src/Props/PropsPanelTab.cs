@@ -1,5 +1,6 @@
 using System.Globalization;
 using Kiln;
+using KilnShaper.Client;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
 
@@ -96,6 +97,11 @@ public sealed class PropsPanelTab : IShaperPanelTab
     private (string[] From, string[] Words)? categoryWords;
     private readonly SearchPause typing = new();
     private readonly CardTiles tiles = new();
+    // 1.13.0: the preview of an invisible piece this card asked for and what it was aimed at (another size asks for it there
+    // again), the sides in words and the names under the pictures, each made again only for another language or list.
+    private (IReadOnlyDictionary<string, string> Args, PieceAim Aim)? asked;
+    private (string Language, string[] Words) metres = ("", []);
+    private (PropTemplate[]? Of, string Language, string[] Words) names = (null, "", []);
     /// <summary>A new angle ends the preview of how the chosen objects turn: it was made with the old one. A prop that is set down stays
     /// where it is and is asked for again, as with R.</summary>
     internal static bool TurnEndsPreview(bool ofChosen, PropsToolSettings before, PropsToolSettings now) => ofChosen && now != before;
@@ -143,8 +149,9 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (total.Length > 0) CardRows.Words(ui, kit, total, field: true);
             if (CardRows.Button(ui, kit, refresh, beside: true)) { typing.Clear(); model.Load(search, category, state.Offset); }
             int chosen = Math.Max(0, Array.IndexOf(state.Categories, category));
-            // the switch after a refusal needs a row: with big letters, where the pictures fill the card, the categories give theirs as a menu
-            bool picked = offered && Client.ShaperTextScale.Of(kit) > 1.1f ? TabCardControls.Menu(ui, "props.categories.menu", CategoryWords(state.Categories), ref chosen)
+            // the switch after a refusal and a piece's sizes need a row: with big letters, where the pictures fill the card, the
+            // categories give theirs as a menu
+            bool picked = (offered || tool.IsPiece) && Client.ShaperTextScale.Of(kit) > 1.1f ? TabCardControls.Menu(ui, "props.categories.menu", CategoryWords(state.Categories), ref chosen)
                 : CardRows.Pages(ui, kit, "props.categories", CategoryWords(state.Categories), ref chosen);
             if (picked)
             { category = state.Categories[chosen]; typing.Clear(); model.Load(search, category); }
@@ -153,16 +160,25 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 CardRows.Note(ui, kit, state.Status == ShaperLocale.Get("props.panel.loading") ? ShaperLocale.Get("props.panel.pictures_loading")
                     : state.Categories.Length > 1 ? ShaperLocale.Get("props.panel.no_match") : state.Shown);
             tiles.Begin(ui, kit);
-            // two rows of pictures: bigger letters make fewer in a row, and the pages follow
-            int page = Math.Min(PropChoiceWire.PageSize, tiles.In(PictureRows)), next = NextPage(state.Offset, state.Next, state.Choices.Length, page);
-            foreach (var choice in state.Choices.AsSpan(0, Math.Min(page, state.Choices.Length)))
+            // two rows of pictures: bigger letters make fewer in a row, and the pages follow. With big letters a refused piece keeps one:
+            // its sizes and the refusal's switch both need theirs
+            int page = Math.Min(PropChoiceWire.PageSize, tiles.In(offered && tool.IsPiece && Client.ShaperTextScale.Of(kit) > 1.1f ? 1 : PictureRows)), next = NextPage(state.Offset, state.Next, state.Choices.Length, page);
+            string language = HandWords.Language;
+            if (names.Of != state.Choices || names.Language != language) names = (state.Choices, language, [.. state.Choices.Select(PropNames.Of)]);
+            for (int i = 0; i < Math.Min(page, state.Choices.Length); i++)
             {
-                if (!tiles.Tile("##props." + choice.Id.ToString("N"), choice.ItemId, choice.DisplayName, tool.Template?.Id == choice.Id)) continue;
+                var choice = state.Choices[i];
+                if (!tiles.Tile("##props." + choice.Id.ToString("N"), choice.ItemId, names.Words[i], tool.Template?.Id == choice.Id)) continue;
                 if (tool.Template?.Id != choice.Id) container.Drop(); // "Place it" would still place the last one
-                tool = tool with { Template = choice, Refund = false, Scale = 1 };
-                if (PropCatalogue.IsWall(choice.Name)) Stage("prop-place", choice);
+                bool piece = InvisiblePieces.IsTile(choice);
+                // a piece's picture stands the wall up or lays the floor flat
+                if (piece) { Commit(); model.ChoosePiece(choice); }
+                else tool = tool with { Template = choice, Refund = false, Scale = 1 };
+                Renew(); // another kind gives the player's own turn back: the preview is asked for with that
+                if (PropCatalogue.IsWall(choice.Name) && !(piece && model.Held?.Carried.Id == choice.Id)) Stage("prop-place", choice);
             }
             tiles.End(ui);
+            Sizes();
             bool pages = state.Offset > 0 || next >= 0;
             if (pages)
             {
@@ -175,7 +191,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             bool onWalls = ui.LastItem.Hovered;
             InHand();
             // with nothing in hand what F and C do; with a prop what becomes of it
-            if (offered) return; // the switch has their place
+            if (offered || tool.IsPiece) return; // the switch has their place; a piece's sizes took the room
             string hands = HandsOn(), kept = ShaperLocale.Get("props.panel.kept_note"), outlines = ShaperLocale.Get("props.panel.walls_note");
             CardRows.Explain(ui, kit, onWalls ? outlines : model.Held is null && tool.Template is null ? hands : kept, [hands, kept, outlines]);
         }
@@ -183,6 +199,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
         void Position()
         {
             if (model.Held is not null) Hands();
+            else Sizes();
             if (!PropScales.IsNormal(tool.Scale))
             {
                 CardRows.Note(ui, kit, ShaperLocale.Get("props.panel.size", tool.Scale));
@@ -289,27 +306,92 @@ public sealed class PropsPanelTab : IShaperPanelTab
             var held = model.Held;
             if (offered) Anyway(); // in the place of the line that names what is in hand
             if (held is null && tool.Template is null) return;
-            string? why = state.Target is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings")) : null;
+            var spot = Spot(state.Aim, held);
+            string? why = spot is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings")) : null;
             container.Foot.ToWorld();
             if (container.Foot.Press((held is null ? ShaperLocale.Get("props.panel.preview") : ShaperLocale.Get("props.panel.preview_spot")) + "##props.preview", why, UiButtonKind.Secondary))
             {
-                if (held is not null && state.Target is { } spot && model.HeldDraft(spot, false, context.Session.Temporary) is { } put) container.Preview(put);
+                if (held is not null && spot is { } at && model.HeldDraft(at, false, context.Session.Temporary) is { } put) Put(put, state.Aim);
                 else Stage("prop-place", tool.Template);
             }
-            if (!offered) CardRows.Say(ui, kit, held is not null ? held.Copy ? ShaperLocale.Get("props.panel.copying", held.Name) : ShaperLocale.Get("props.panel.moving", held.Name)
-                : ShaperLocale.Get("props.panel.selected", tool.Template!.DisplayName));
+            if (offered || tool.IsPiece) return; // the line above the world names a piece, with the sizes set here
+            string name = PropNames.InHand(tool, held) ?? held?.Name ?? PropNames.Of(tool.Template!);
+            CardRows.Say(ui, kit, held is null ? ShaperLocale.Get("props.panel.selected", name)
+                : held.Copy ? ShaperLocale.Get("props.panel.copying", name) : ShaperLocale.Get("props.panel.moving", name));
             container.Foot.Say(ShaperLocale.Get("props.panel.how", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
 
-        void Stage(string op, PropTemplate? template = null)
+        // 1.13.0: an invisible wall's or floor's two sides, where the player looks after picking its picture or picking one up.
+        void Sizes()
+        {
+            if (!tool.IsPiece) return;
+            string language = HandWords.Language;
+            if (metres.Language != language) metres = (language, [.. InvisiblePieces.Sides.Select(side => ShaperLocale.Get("props.panel.metres", side))]);
+            var sides = tool.Sides;
+            int width = Side("props.piece.width", ShaperLocale.Get("props.panel.piece_width"), sides.Width, beside: false);
+            int second = Side("props.piece.second", tool.IsFloor ? ShaperLocale.Get("props.panel.piece_length") : ShaperLocale.Get("props.panel.piece_height"),
+                sides.Second, beside: true);
+            if (width == 0 && second == 0) return;
+            tool = tool.Sized(new(InvisiblePieces.Step(sides.Width, width), InvisiblePieces.Step(sides.Second, second)));
+            Commit();
+            Resized();
+
+            int Side(string id, string label, int now, bool beside)
+            {
+                int at = InvisiblePieces.IndexOf(now);
+                return CardRows.Stepper(ui, kit, id, label, metres.Words[at], metres.Words[^1], at == 0, at == metres.Words.Length - 1, beside);
+            }
+        }
+
+        // The preview this card asked for shows the old size: it is asked for again for the same spot. What the placement tool set
+        // down asks again by itself (PropsPlacementTool.Tick).
+        void Resized()
+        {
+            if (asked is not { } was || !Same(container.ShownChange?.Parameters, was.Args)) return;
+            if (model.Held is not { } held) Stage("prop-place", tool.Template, was.Aim);
+            else if (Spot(was.Aim, held) is { } at && model.HeldDraft(at, false, context.Session.Temporary) is { } put) Put(put, was.Aim);
+            else container.Drop();
+        }
+
+        static bool Same(IReadOnlyDictionary<string, string>? shown, IReadOnlyDictionary<string, string> sent) => shown is not null &&
+            shown.GetValueOrDefault("x") == sent.GetValueOrDefault("x") && shown.GetValueOrDefault("y") == sent.GetValueOrDefault("y") &&
+            shown.GetValueOrDefault("z") == sent.GetValueOrDefault("z") && shown.GetValueOrDefault("template") == sent.GetValueOrDefault("template") &&
+            shown.GetValueOrDefault("entity") == sent.GetValueOrDefault("entity");
+
+        // Where the piece in the hand goes for what is aimed at; any other prop goes to the target as it is.
+        WorldPosition? Spot(PieceAim? aim, PropHeld? held)
+        {
+            if (!tool.IsPiece) return state.Target;
+            if (aim is not { } there) return null;
+            try { return PiecePlacing.At(there, tool, held, state.Origin, state.CellSize); }
+            catch (ArgumentException) { return null; }
+        }
+
+        void Put(PanelDraft draft, PieceAim? aim)
+        {
+            if (tool.IsPiece && aim is { } there && draft.Parameters is { } sent) asked = (sent, there);
+            container.Preview(draft);
+        }
+
+        void Stage(string op, PropTemplate? template = null, PieceAim? aim = null)
         {
             var args = new Dictionary<string, string>(StringComparer.Ordinal);
             void Set(string key, double value) => args[key] = value.ToString("R", CultureInfo.InvariantCulture);
             Set("yaw", tool.Yaw); Set("pitch", tool.Pitch); Set("roll", tool.Roll); args["free"] = tool.FreeRotation ? "1" : "0";
+            PieceAim? aimed = null;
             if (op == "prop-place")
             {
-                if (template is null || state.Target is not { } p) return;
-                args["template"] = template.Id.ToString("D"); Set("x", p.X); Set("y", p.Y); Set("z", p.Z);
+                if (template is null) return;
+                var (kind, spot) = (template, state.Target);
+                if (InvisiblePieces.IsTile(template))
+                {
+                    // the picture stands for the size picked, with its own middle for what is aimed at
+                    if (tool.Actual is not { } sized || (aim ?? state.Aim) is not { } there) return;
+                    (kind, spot, aimed) = (sized, Spot(there, null), there);
+                    if (tool.Quarter != 0) args["quarter"] = "1";
+                }
+                if (spot is not { } p) return;
+                args["template"] = kind.Id.ToString("D"); Set("x", p.X); Set("y", p.Y); Set("z", p.Z);
                 if (!PropScales.IsNormal(tool.Scale)) Set("scale", tool.Scale);
             }
             else
@@ -317,7 +399,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 Set("dx", dx); Set("dy", dy); Set("dz", dz);
                 if (state.Selected > 0) args["picked"] = "1";
             }
-            container.Preview(new PanelDraft(op, Temporary: context.Session.Temporary, Parameters: args, Refund: tool.Refund));
+            Put(new PanelDraft(op, Temporary: context.Session.Temporary, Parameters: args, Refund: tool.Refund), aimed);
             tool = tool with { Refund = false }; Commit();
         }
 
@@ -330,8 +412,10 @@ public sealed class PropsPanelTab : IShaperPanelTab
         {
             if (model.Held is { } held)
             {
-                Named(held.Template.ItemId, held.Name);
-                CardRows.Note(ui, kit, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how", ShaperLocale.Key("confirm")) : ShaperLocale.Get("props.panel.hands.put_how", ShaperLocale.Key("confirm")));
+                // where the page is full, a piece's name gives its row to the sizes: the line above the world has it
+                if (!tool.IsPiece || page != PropsPages.Position) Named(held.Template.ItemId, PropNames.InHand(tool, held) ?? held.Name);
+                if (tool.IsPiece) Sizes(); // in the place of how to put it down, which the hint row says too
+                else CardRows.Note(ui, kit, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how", ShaperLocale.Key("confirm")) : ShaperLocale.Get("props.panel.hands.put_how", ShaperLocale.Key("confirm")));
                 if (CardRows.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying", ShaperLocale.Key("back")) : ShaperLocale.Get("props.panel.hands.put_back", ShaperLocale.Key("back"))) + "##props.hands.back"))
                 {
                     if (page != PropsPages.Change) container.Drop(); // where it was to go; the change page's preview is another one
