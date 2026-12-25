@@ -366,7 +366,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         else if (tool.FreeHammer) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.place")));
         // a held invisible piece has its sizes to say, moved or copied
         if (held is not null) return held.Copy || tool.IsPiece ? hints : null;
-        if (snapshot.Look is not { } look) return null;
+        if (snapshot.Look is not { } look) return tool.IsPiece ? hints : null;
         string name = look.Name; // whole: the hint row gets smaller when it needs more room
         if (keyName(PropHandKey.PickUp) is { } pick)
             hints.Add(ShaperHint.Press(pick, look.CanMove ? ShaperLocale.Get("props.hints.pick_up", name)

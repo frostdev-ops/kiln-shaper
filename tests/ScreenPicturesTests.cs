@@ -146,6 +146,7 @@ public sealed class ScreenPicturesTests
             ("16t-props-wall-held-change", true, s => { s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
             ("16u-props-wall-held-change-korean", true, s => { s.Korean(); s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
             ("16v-props-wall-held-choose", true, s => { s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); }),
+            ("16w-props-wall-in-hand", false, s => { s.ModeOn(); s.PieceInHand(floor: false); s.Calm(); }),
             ("16n-props-opened-when-stopped-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(() => s.ZoneStops()); s.PropStopped(); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("17b-area-grid-card", true, s => { s.ModeOn(); s.MarkArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.Open("area"); }),
