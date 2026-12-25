@@ -215,7 +215,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (CardRows.Number(ui, kit, "props.height", heightWords, ref height, -64, 64, .5f, "%.1f", column)) tool = tool with { Height = height };
             Rotation(ofChosen: false);
             bool may = context.Session.Grant.Admin || context.Session.Grant.PropsRefund, refund = tool.Refund && may;
-            if (may) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
+            // an invisible piece has no item to give back, and its sizes take the room
+            if (may && !tool.IsPiece) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
             tool = tool with { Refund = refund };
             InHand();
         }
