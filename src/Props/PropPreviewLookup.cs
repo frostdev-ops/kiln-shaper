@@ -78,6 +78,8 @@ internal sealed class PropPreviewLookup
 
     private static PropModelBox? Measure(string name)
     {
+        // Shaper's own pieces by their size: the game data of a copy may still show the box it was copied from.
+        if (InvisiblePieces.Find(name) is { } piece) return InvisiblePieces.ModelBox(piece);
         // An invisible wall has no model: what it blocks is all there is to show.
         if (PropCatalogue.IsWall(name))
             return Capabilities.Is("kiln.gamedata") ? WallBox(Content.Templates.Get(name)?.GetJson("ColliderResourceComponent")) : null;

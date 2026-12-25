@@ -1,0 +1,180 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Kiln;
+
+namespace KilnShaper.Props;
+
+/// <summary>One size of Shaper's invisible wall, which is its floor and its roof too: the two sides in metres, the longer first. Its own
+/// point is its middle; its local X is the long side, Y the short side, Z its thickness. <paramref name="Name"/> and
+/// <paramref name="Id"/> are written into players' saves: they may never change.</summary>
+internal sealed record InvisiblePiece(int Long, int Short, string Name, Guid Id, uint Hash)
+{
+    /// <summary>Half its box, along its own axes.</summary>
+    public Vector3 Half => new(Long / 2f, Short / 2f, InvisiblePieces.Thickness / 2);
+
+    /// <summary>It as the placement tool and the server's lists know a kind of object.</summary>
+    public PropTemplate Template { get; } = new(Id, Name, FormattableString.Invariant($"Invisible wall {Long} × {Short} m"), InvisiblePieces.Category);
+}
+
+/// <summary>Shaper's own invisible walls and floors in the sizes a player picks (1.13.0): copies of the game's invisible wall, each with a
+/// box of its own. A save names an object's template by its GUID and drops the objects of one it can't find, so every size is defined
+/// at load, on the server and on every client, whether or not anyone uses it.</summary>
+internal static class InvisiblePieces
+{
+    public const float Thickness = 0.5f;
+    /// <summary>The Props list's category of every invisible wall, the game's too.</summary>
+    public const string Category = "Invisible walls";
+    /// <summary>The game's copies need this of Kiln.</summary>
+    public const string Capability = "gamedata.template_clones";
+    private const string Prefix = "KilnShaper_Invisible_";
+    private const string Base = "Collider_OpenWorld_Blocking";
+    private const float BallRadius = 0.1f;
+
+    private static readonly int[] sides = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
+
+    /// <summary>The sides a player can pick, in metres.</summary>
+    public static IReadOnlyList<int> Sides { get; } = Array.AsReadOnly(sides);
+
+    /// <summary>Every size there is: one for each pair of sides.</summary>
+    public static IReadOnlyList<InvisiblePiece> All { get; } = Array.AsReadOnly(
+        sides.SelectMany(a => sides.Where(b => b <= a).Select(b => Make(a, b))).ToArray());
+
+    private static readonly Dictionary<Guid, InvisiblePiece> byId = All.ToDictionary(p => p.Id);
+    private static readonly Dictionary<string, InvisiblePiece> byName = All.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The two pictures of the Props list, each standing for every size: no templates of the game's, so nothing is ever placed
+    /// as one of them.</summary>
+    public static PropTemplate WallTile { get; } = Tile("Wall", "Invisible wall");
+    public static PropTemplate FloorTile { get; } = Tile("Floor", "Invisible floor");
+
+    public static bool IsTile(PropTemplate? template) => template is not null && (template.Id == WallTile.Id || template.Id == FloorTile.Id);
+
+    /// <summary>One of Shaper's pieces or its two pictures, by the template's name.</summary>
+    public static bool IsPieceName(string name) => name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The size with these two sides, in either order; null when one of them isn't a side a player can pick.</summary>
+    public static InvisiblePiece? Of(int one, int other) =>
+        byName.GetValueOrDefault(NameOf(Math.Max(one, other), Math.Min(one, other)));
+
+    public static InvisiblePiece? Find(Guid id) => byId.GetValueOrDefault(id);
+    public static InvisiblePiece? Find(string? name) => name is null ? null : byName.GetValueOrDefault(name);
+
+    /// <summary>The side <paramref name="by"/> steps up or down from <paramref name="side"/>; the ends stay.</summary>
+    public static int Step(int side, int by)
+    {
+        int at = 0;
+        while (at < sides.Length - 1 && sides[at] < side) at++;
+        return sides[(int)Math.Clamp((long)at + by, 0, sides.Length - 1)];
+    }
+
+    /// <summary>What a piece blocks, from its size alone: the game data of a copy may still show the box it was copied from.</summary>
+    public static PropBody Body(InvisiblePiece piece) => PropBody.Box(piece.Half);
+
+    public static PropModelBox ModelBox(InvisiblePiece piece) => new(-piece.Half, piece.Half, 1);
+
+    /// <summary>Whether the pieces are defined here; false: they aren't offered, and nothing else changes.</summary>
+    public static bool Defined { get; private set; }
+
+    /// <summary>Tests: what defines a copy, in Kiln's place.</summary>
+    internal static Action<GameDataClone>? DefineOverride { get; set; }
+
+    /// <summary>Tests: as before <see cref="Define"/>.</summary>
+    internal static void Forget() => (Defined, DefineOverride) = (false, null);
+
+    /// <summary>Defines every size (both halves, at load). One that fails doesn't stop the others: a save may hold any of them.</summary>
+    /// <param name="warn">The mod's log: one line when they can't be offered.</param>
+    public static bool Define(Action<string> warn)
+    {
+        Defined = false;
+        var define = DefineOverride;
+        int failed = 0;
+        string why = "";
+        try
+        {
+            if (define is null)
+            {
+                if (!Content.GameDataAvailable || !Capabilities.Is(Capability))
+                {
+                    warn("Kiln Shaper: invisible walls and floors in your own sizes are off: this Kiln can't copy the game's templates here.");
+                    return false;
+                }
+                define = clone => Content.Templates.Define(clone);
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            warn($"Kiln Shaper: invisible walls and floors in your own sizes are off: {e.Message}");
+            return false;
+        }
+        foreach (var piece in All)
+        {
+            try { define(Clone(piece)); }
+            catch (Exception e) when (e is not OutOfMemoryException) { failed++; why = e.Message; }
+        }
+        if (failed > 0)
+            warn($"Kiln Shaper: invisible walls and floors in your own sizes are off: {failed} of {All.Count} couldn't be defined ({why}).");
+        return Defined = failed == 0;
+    }
+
+    /// <summary>The copy of the game's invisible wall that is <paramref name="piece"/>.</summary>
+    internal static GameDataClone Clone(InvisiblePiece piece)
+    {
+        const string group = "ColliderResourceComponent.colliders[0]";
+        var clone = new GameDataClone { Guid = piece.Id, Name = piece.Name, Base = Base };
+        void Set(string path, double value) => clone.Fields[$"{group}.{path}"] = JsonValue.Create(value);
+        var half = piece.Half;
+        // The box: all there is to it, around its own point.
+        Set("dataArray[0].offset.x", 0);
+        Set("dataArray[0].offset.y", 0);
+        Set("dataArray[0].offset.z", 0);
+        Set("dataArray[0].shape.halfSize.x", half.X);
+        Set("dataArray[0].shape.halfSize.y", half.Y);
+        Set("dataArray[0].shape.halfSize.z", half.Z);
+        // The game's wall has a ball at its foot as well: small here, and inside the box.
+        Set("dataArray[1].offset.x", 0);
+        Set("dataArray[1].offset.y", 0);
+        Set("dataArray[1].offset.z", 0);
+        Set("dataArray[1].shape.radius", BallRadius);
+        // The physics engine keeps shapes by this number.
+        Set("joltObjects[0].hash", piece.Hash);
+        return clone;
+    }
+
+    /// <summary>The server's template list with the pieces in it: Kiln's own gains a copy only once it reads the game's templates
+    /// again.</summary>
+    public static IReadOnlyList<TemplateInfo> With(IReadOnlyList<TemplateInfo> templates) =>
+        !Defined || templates.Count == 0 ? templates : [.. templates.Where(t => Find(t.Id) is null), .. Listed()];
+
+    internal static IEnumerable<TemplateInfo> Listed() => All.Select(p =>
+        new TemplateInfo(p.Id, p.Name, p.Template.DisplayName, TemplateKind.Other, false, false, false));
+
+    private static string NameOf(int longer, int shorter) => FormattableString.Invariant($"{Prefix}{longer}x{shorter}");
+
+    private static InvisiblePiece Make(int longer, int shorter)
+    {
+        string name = NameOf(longer, shorter);
+        return new(longer, shorter, name, IdOf(name),
+            // the name and the shape: a changed shape is another number
+            Fnv(FormattableString.Invariant($"{name} box {longer / 2f} {shorter / 2f} {Thickness / 2} ball {BallRadius}")));
+    }
+
+    private static PropTemplate Tile(string kind, string words) => new(IdOf(Prefix + kind), Prefix + kind, words, Category);
+
+    // The same GUID for a name on every machine, for ever.
+    private static Guid IdOf(string name)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes("Kiln Shaper invisible piece " + name));
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80); // a version 8 (made by rule) GUID
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes.AsSpan(0, 16), bigEndian: true);
+    }
+
+    private static uint Fnv(string text)
+    {
+        uint hash = 2166136261;
+        foreach (byte b in Encoding.UTF8.GetBytes(text)) hash = unchecked((hash ^ b) * 16777619);
+        return hash;
+    }
+}

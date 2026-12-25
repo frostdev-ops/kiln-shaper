@@ -96,13 +96,16 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         WorldPosition? target = null;
         (WorldPosition Point, uint Entity)? aimed = null;
         Vector3 normal = Vector3.UnitY;
+        PieceAim? aim = null;
+        var carried = Model.Held;
         if (mode && PlanView.PlanViewClientFeature.TryPointed(session, out var pointed))
         {
             // Plan View: its pointer aims, not the character's crosshair.
             if (pointed is { } on)
             {
                 normal = on.Normal;
-                target = Pointed(tool, Model.Snapshot.Origin, Model.Snapshot.CellSize, on.Point, on.InAir);
+                aim = new(on.Point, on.InAir ? null : on.Normal);
+                target = Pointed(tool, Model.Snapshot.Origin, Model.Snapshot.CellSize, on.Point, on.InAir, aim.Value.Normal, carried);
                 if (!on.InAir) aimed = (on.Point, 0u); // a pick names no object: the server finds the nearest
             }
         }
@@ -120,13 +123,16 @@ public sealed class PropsClientRuntime : IShaperClientFeature
                 var p = PropGeometry.AirTarget(camera.Position, camera.Forward, tool.Distance);
                 // On a surface, with none in sight: it hangs at the wheel's distance, as every other tool does.
                 var snap = tool.Snap == PropSnap.Surface && hit is null ? PropSnap.Free : tool.Snap;
+                aim = snap == PropSnap.Surface && hit is { } surface ? new(surface, normal) : new(p, null);
                 p = PropGeometry.Snap(p, snap, Model.Snapshot.Origin, Model.Snapshot.CellSize, hit);
-                target = new WorldPosition(p.X, p.Y + tool.Height, p.Z);
+                target = tool.Piece is not null && !tool.FreeHammer
+                    ? PiecePlacing.At(aim.Value, tool, carried, Model.Snapshot.Origin, Model.Snapshot.CellSize)
+                    : new WorldPosition(p.X, p.Y + tool.Height, p.Z);
                 PropGeometry.Validate(target.Value);
             }
             catch (ArgumentException) { target = null; }
         }
-        Model.Target(target, normal);
+        Model.Target(target, normal, aim);
         Model.Aimed = aimed;
         placementTool.Tick();
         // A game screen or menu over the world doesn't put a held object back; leaving Shaper mode, dying or losing the
@@ -140,7 +146,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         modeOn = mode;
         var (_, selected, heldNow) = Model.ReadPreviewState();
         preview.Update(session, mode && target is not null && !selected.FreeHammer
-            ? heldNow?.Template.Name ?? selected.Template?.Name : null, now);
+            ? selected.Piece?.Name ?? heldNow?.Template.Name ?? selected.Template?.Name : null, now);
         // prop-hands: the aimed object's name rides on this request (no extra reads).
         var due = ask.Due(now, showWalls, camera.Valid ? camera.Position : default, lookAt, Model.TakeEdited());
         if (due != WallAskKind.None) Model.SendWalls(lookAt?.Point, lookAt?.Entity ?? 0, walls: due == WallAskKind.Walls);
@@ -156,10 +162,13 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     }
 
     /// <summary>Where the tool puts a prop when Plan View's pointer is on <paramref name="point"/>; null when it can't.</summary>
-    internal static WorldPosition? Pointed(PropsToolSettings tool, WorldPosition origin, double cellSize, WorldPosition point, bool inAir)
+    /// <param name="normal">Which way the surface there faces, for an invisible piece.</param>
+    internal static WorldPosition? Pointed(PropsToolSettings tool, WorldPosition origin, double cellSize, WorldPosition point, bool inAir,
+        Vector3? normal = null, PropHeld? held = null)
     {
         try
         {
+            if (tool.Piece is not null) return PiecePlacing.At(new(point, inAir ? null : normal), tool, held, origin, cellSize);
             // on a surface with none under the pointer: it hangs there, as at the crosshair
             var p = PropGeometry.Snap(point, inAir && tool.Snap == PropSnap.Surface ? PropSnap.Free : tool.Snap, origin, cellSize, inAir ? null : point);
             p = new WorldPosition(p.X, p.Y + tool.Height, p.Z);
@@ -184,7 +193,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             if (held.Token != heldToken) { heldToken = held.Token; heldHand = hand; }
             var tool = Model.Tool;
             if (!canHold) Model.PutBack(words: ShaperLocale.Get("props.hands.put_back_mode_ended", held.Name));
-            else if (tool.Template?.Id != held.Template.Id || tool.FreeHammer)
+            else if (tool.Template?.Id != held.Carried.Id || tool.FreeHammer)
                 Model.PutBack(restore: false, words: ShaperLocale.Get("props.hands.put_back_chose_other", held.Name));
             else if (hand != heldHand) Model.PutBack(words: ShaperLocale.Get("props.hands.put_back_switched", held.Name));
         }
@@ -250,9 +259,9 @@ public sealed class PropsClientRuntime : IShaperClientFeature
 
         void Ghost(WorldPosition at, PropsToolSettings tool, PropHeld? held)
         {
-            if (tool.FreeHammer || (held?.Template ?? tool.Template) is not { } template ||
+            if (tool.FreeHammer || (tool.Piece?.Template ?? held?.Template ?? tool.Template) is not { } template ||
                 !double.IsFinite(tool.Yaw) || !double.IsFinite(tool.Pitch) || !double.IsFinite(tool.Roll)) return;
-            var turn = held?.Turned(tool) ?? PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
+            var turn = PiecePlacing.Turn(tool, held);
             PropPreviewLookup.Draw(world, at, turn, new Vector3(held?.Size ?? tool.Scale), preview.Read(template.Name), KilnShaper.Preview.TargetLook.Gold);
         }
     }

@@ -1,4 +1,5 @@
 using Kiln;
+using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Props;
 
@@ -26,6 +27,35 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
         return Allowed().Props.Where(t => (string.IsNullOrEmpty(category) || category == t.Category) &&
             (t.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) || t.Name.Contains(term, StringComparison.OrdinalIgnoreCase)))
             .ToArray();
+    }
+
+    /// <summary>The Props list's pictures: <see cref="Search"/>, but Shaper's invisible pieces are two pictures, not one for every
+    /// size, and every invisible wall is found by the name its player reads. The two come first: in their category, and among what a
+    /// search finds.</summary>
+    /// <param name="language">The player's.</param>
+    public IReadOnlyList<PropTemplate> Pictures(string search, string? category, string? language)
+    {
+        string term = search.Trim();
+        var allowed = Allowed().Props;
+        bool walls = string.IsNullOrEmpty(category) || category == InvisiblePieces.Category;
+        var tiles = new List<PropTemplate>();
+        // Each picture while the server allows one of its sizes, and under "All" only for a search: there they sort by name otherwise.
+        if (walls && allowed.Any(t => InvisiblePieces.Find(t.Id) is not null))
+        {
+            if (Found(Words(TextRef.Of("props.pieces.wall_words"), "invisible wall"))) tiles.Add(InvisiblePieces.WallTile);
+            if (Found(Words(TextRef.Of("props.pieces.floor_words"), "invisible floor roof ceiling"))) tiles.Add(InvisiblePieces.FloorTile);
+        }
+        var rest = allowed.Where(t => InvisiblePieces.Find(t.Id) is null && (string.IsNullOrEmpty(category) || category == t.Category) &&
+            (t.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) || t.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+             IsWall(t.Name) && PropNames.Shown(t.Name, "", null, language).Contains(term, StringComparison.OrdinalIgnoreCase)));
+        if (term.Length == 0 && string.IsNullOrEmpty(category))
+            return [.. rest.Concat(tiles).OrderBy(t => t.DisplayName, StringComparer.OrdinalIgnoreCase)];
+        return [.. tiles, .. rest];
+
+        // every word of the search among the picture's words, in English or the player's
+        bool Found(string words) => term.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .All(word => words.Contains(word, StringComparison.OrdinalIgnoreCase));
+        string Words(TextRef theirs, string english) => english + " " + ShaperLocale.ResolveIn(language, theirs);
     }
 
     private sealed record AllowedProps(string[] Blocked, PropTemplate[] Props, string[] Categories);
@@ -99,7 +129,9 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
         template.Name.Contains("FlameAltar", StringComparison.OrdinalIgnoreCase) ||
         blocked.Any(s => Guid.TryParse(s, out var guid) ? guid == template.Id : template.Name.Equals(s.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    public static bool IsWall(string name) => name.StartsWith("Collider_OpenWorld_Blocking", StringComparison.OrdinalIgnoreCase);
+    /// <summary>An invisible wall: the game's own, or one of Shaper's (<see cref="InvisiblePieces"/>).</summary>
+    public static bool IsWall(string name) =>
+        name.StartsWith("Collider_OpenWorld_Blocking", StringComparison.OrdinalIgnoreCase) || InvisiblePieces.IsPieceName(name);
 
     public static PropCatalogue FromTemplates(IEnumerable<TemplateInfo> templates, Func<IReadOnlyList<string>> unsafeTemplates,
         Func<TemplateInfo, string>? familyOf = null)
@@ -218,7 +250,7 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
 
     private static string CategoryOf(string name)
     {
-        if (IsWall(name)) return "Invisible walls";
+        if (IsWall(name)) return InvisiblePieces.Category;
         if (name.Contains("Chair", StringComparison.OrdinalIgnoreCase) || name.Contains("Table", StringComparison.OrdinalIgnoreCase) || name.Contains("Bed", StringComparison.OrdinalIgnoreCase)) return "Furniture";
         if (name.Contains("Tree", StringComparison.OrdinalIgnoreCase) || name.Contains("Rock", StringComparison.OrdinalIgnoreCase) || name.Contains("Plant", StringComparison.OrdinalIgnoreCase)) return "Nature";
         if (name.Contains("Storage", StringComparison.OrdinalIgnoreCase) || name.Contains("Chest", StringComparison.OrdinalIgnoreCase)) return "Storage";

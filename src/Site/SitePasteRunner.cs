@@ -383,7 +383,7 @@ internal static class SitePasteRunner
                 await pace.Step();
                 var template = props.Catalogue.ResolveObject(id);
                 if (template is not null && provider?.MeasureTemplate(template) is { } room) { rooms[id] = room; continue; }
-                unmeasured = template?.DisplayName ?? "";
+                unmeasured = template is null ? "" : PropNames.Shown(template.Name, template.DisplayName, null, ctx.Language);
                 break;
             }
         }
@@ -486,7 +486,7 @@ internal static class SitePasteRunner
     }
 
     private static string ObjectAt(OperationContext ctx, IPropWorld props, PlacedProp prop, CellPos cell) =>
-        ShaperLocale.In(ctx.Language, "site.preview.prop_at_cell", props.NameOf(prop), cell.X, cell.Y, cell.Z);
+        ShaperLocale.In(ctx.Language, "site.preview.prop_at_cell", PropNames.Shown(prop.TemplateName, props.NameOf(prop), prop.Rotation, ctx.Language), cell.X, cell.Y, cell.Z);
 
     /// <summary>The objects whose body reaches a site or the room its objects take, asked once for one preview: Kiln reads the
     /// shapes of every loaded object for each question. Tick thread.</summary>

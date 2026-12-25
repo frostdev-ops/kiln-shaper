@@ -25,6 +25,8 @@ internal sealed partial class KilnPropWorld : ISitePropBoundsProvider
     public (Vector3 Min, Vector3 Max)? MeasureTemplate(PropTemplate template)
     {
         ArgumentNullException.ThrowIfNull(template);
+        // Shaper's own pieces have no item; their box is their size.
+        if (InvisiblePieces.Find(template.Id) is { } piece) return (-piece.Half, piece.Half);
         if (template.ItemId == 0 || !Build.Available || !Build.PlacementAvailable) return null;
         try
         {

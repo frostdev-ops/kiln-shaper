@@ -49,6 +49,9 @@ public sealed class PropBody
         Reach = Vector3.Max(Vector3.Abs(Low), Vector3.Abs(High)).Length();
     }
 
+    /// <summary>A body that is one box around the object's own point.</summary>
+    internal static PropBody Box(Vector3 half) => new([new(default, Quaternion.Identity, half, 0, 0, false)]);
+
     /// <summary>How many metres <paramref name="point"/> is from the surface of <paramref name="prop"/>, an object of this kind: inside it or
     /// outside.</summary>
     public double Off(PlacedProp prop, WorldPosition point)

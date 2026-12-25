@@ -100,7 +100,7 @@ public sealed class ListPropsOperation(IPropWorld props) : PropReadOperation(pro
     public override string Id => "props-list";
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
-        var choices = Props.Catalogue.Search(context.Args.GetString("search"), context.Args.Get("category"));
+        var choices = Props.Catalogue.Pictures(context.Args.GetString("search"), context.Args.Get("category"), context.Language);
         int offset = Math.Clamp(context.Args.GetInt("offset"), 0, choices.Count);
         var rows = choices.Skip(offset).Take(PropChoiceWire.PageSize).ToArray();
         var data = new ShaperArgs().Set("kind", Id).Set("offset", offset).Set("next", offset + rows.Length < choices.Count ? offset + rows.Length : -1)

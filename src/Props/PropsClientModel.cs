@@ -17,6 +17,22 @@ public sealed record PropsToolSettings(PropTemplate? Template = null, double Dis
     /// <summary>The turn the player had before Place more took an object's; null: the turn above is the player's own. The object's
     /// turn goes with its kind, as its size does: another kind, or none, gets the player's own back.</summary>
     internal PropAngles? Own { get; init; }
+
+    // 1.13.0: the sides last picked for an invisible wall (width, height) and floor (width, length), each kept for the session.
+    internal PieceSides Wall { get; init; } = new(4, 3);
+    internal PieceSides Floor { get; init; } = new(4, 4);
+
+    /// <summary>One of the two pictures of Shaper's invisible pieces is in the hand.</summary>
+    internal bool IsPiece => InvisiblePieces.IsTile(Template);
+    internal bool IsFloor => Template?.Id == InvisiblePieces.FloorTile.Id;
+    internal PieceSides Sides => IsFloor ? Floor : Wall;
+    internal InvisiblePiece? Piece => IsPiece ? InvisiblePieces.Of(Sides.Width, Sides.Second) : null;
+    /// <summary>The quarter turn a piece gets before the player's own turn: its long side is the second one.</summary>
+    internal int Quarter => IsPiece && Sides.Second > Sides.Width ? 1 : 0;
+    /// <summary>The kind that is placed: for a picture the size picked, else the template itself.</summary>
+    internal PropTemplate? Actual => Piece?.Template ?? Template;
+    /// <summary>With other sides for the picture in the hand.</summary>
+    internal PropsToolSettings Sized(PieceSides sides) => IsFloor ? this with { Floor = sides } : this with { Wall = sides };
 }
 public sealed record PropsClientSnapshot(PropTemplate[] Choices, string[] Categories, PropHammerMaterial[] Materials,
     PropWallOutline[] Walls, WorldPosition? Target, Vector3 Normal, int Next = -1, int Offset = 0, int Total = 0,
@@ -26,6 +42,9 @@ public sealed record PropsClientSnapshot(PropTemplate[] Choices, string[] Catego
     /// <summary>The props weren't asked for yet (the tab then loads them). An answer to something else, such as a typed
     /// command, doesn't count.</summary>
     public bool Fresh => !Asked;
+
+    /// <summary>What an invisible piece would be aimed at: <see cref="Target"/> is its middle, which depends on its size.</summary>
+    internal PieceAim? Aim { get; init; }
 
     /// <summary>What the tab says: <see cref="Status"/>, or the first hint before anything was said (the game's language).</summary>
     public string Shown => Status.Length == 0 ? ShaperLocale.Get("props.panel.start") : Status;
@@ -100,6 +119,8 @@ public sealed class PropsClientModel : IDisposable
         Refund = edited.Refund != was.Refund ? edited.Refund : now.Refund,
         Material = edited.Material != was.Material ? edited.Material : now.Material,
         Scale = edited.Scale != was.Scale ? edited.Scale : now.Scale,
+        Wall = edited.Wall != was.Wall ? edited.Wall : now.Wall,
+        Floor = edited.Floor != was.Floor ? edited.Floor : now.Floor,
         KeepCopying = edited.KeepCopying != was.KeepCopying ? edited.KeepCopying : now.KeepCopying,
     };
     public PropsClientSnapshot Snapshot { get { lock (gate) return state; } }
@@ -169,6 +190,14 @@ public sealed class PropsClientModel : IDisposable
             before = tool;
             held = new(look.Entity, look.Name, template, look.Rotation, look.Size, copy, NewToken());
             tool = tool with { Template = template, Yaw = 0, Pitch = 0, Roll = 0, Scale = look.Size, Refund = false, FreeHammer = false, Own = null };
+            if (InvisiblePieces.Find(template.Id) is { } piece)
+            {
+                // the tool carries its picture and its sides: the card and the wheel can resize it
+                var (flat, sides, quarters) = PiecePlacing.Read(look.Rotation, piece);
+                var tile = flat ? InvisiblePieces.FloorTile : InvisiblePieces.WallTile;
+                held = held with { Tile = tile, Quarters = quarters };
+                tool = (tool with { Template = tile }).Sized(sides);
+            }
             Say(copy ? ShaperLocale.Get("props.hands.copying", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")) : ShaperLocale.Get("props.hands.holding", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
         ToolChosen?.Invoke();
@@ -187,12 +216,41 @@ public sealed class PropsClientModel : IDisposable
             if (look.Place is { } why) return Say(why);
             if (look.Template is not { } template) return Say(ShaperLocale.Get("props.hands.cant_place_kind"));
             var own = tool.Own ?? new(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
-            tool = PropTurn.Like(tool, look.Rotation) with { Template = template, Scale = look.Size, Refund = false, FreeHammer = false, Own = own };
+            if (InvisiblePieces.Find(template.Id) is { } piece)
+            {
+                // its picture, its sides, and its turn without the quarter its sides stand for
+                var (flat, sides, quarters) = PiecePlacing.Read(look.Rotation, piece);
+                tool = (PropTurn.Like(tool, PiecePlacing.Turned(look.Rotation, -quarters)) with
+                {
+                    Template = flat ? InvisiblePieces.FloorTile : InvisiblePieces.WallTile, Scale = 1, Refund = false, FreeHammer = false, Own = own,
+                }).Sized(sides);
+            }
+            else tool = PropTurn.Like(tool, look.Rotation) with { Template = template, Scale = look.Size, Refund = false, FreeHammer = false, Own = own };
             Say(PropScales.IsNormal(look.Size) ? ShaperLocale.Get("props.hands.placing_more", look.Name, ShaperLocale.Key("confirm"))
                 : ShaperLocale.Get("props.hands.placing_more_size", look.Name, look.Size, ShaperLocale.Key("confirm")));
         }
         ToolChosen?.Invoke();
         return null;
+    }
+
+    /// <summary>One of the two pictures of the invisible pieces was clicked: the wall stands up, the floor lies flat, turned left or
+    /// right as before. The player's own tilt is kept aside for the next prop, as Place more keeps it.</summary>
+    public void ChoosePiece(PropTemplate tile)
+    {
+        lock (gate)
+        {
+            // the held piece's own picture changes nothing
+            if (disposed || held is not null && tool.Template?.Id == tile.Id) return;
+            var was = held is not null && before is { } b ? b : tool;
+            var own = was.Own ?? new(was.Yaw, was.Pitch, was.Roll, was.FreeRotation);
+            double yaw = was.IsPiece ? was.Yaw : own.Yaw;
+            tool = tool with
+            {
+                Template = tile, Yaw = yaw, Pitch = tile.Id == InvisiblePieces.FloorTile.Id ? 90 : 0, Roll = 0, FreeRotation = yaw % 15 != 0,
+                Scale = 1, Refund = false, FreeHammer = false, Own = own,
+            };
+        }
+        ToolChosen?.Invoke();
     }
 
     /// <summary>prop-hands: puts the held object back: it stays where it was (it never moved), the server forgets a staged
@@ -250,6 +308,12 @@ public sealed class PropsClientModel : IDisposable
             Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
             args["free"] = tool.FreeRotation ? "1" : "0";
             args["held"] = h.Token;
+            // another size: the server puts that one down in its place
+            if (tool.Piece is { } piece && (piece.Id != h.Template.Id || tool.Quarter != h.Quarters))
+            {
+                args["piece"] = piece.Id.ToString("D");
+                args["quarter"] = (tool.Quarter - h.Quarters).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             held = h with { Staged = true, KeepNext = keep && h.Copy };
             return new(h.Copy ? "prop-duplicate" : "prop-move", Temporary: temporary, Parameters: args, Refund: h.Copy && tool.Refund);
         }
@@ -266,9 +330,10 @@ public sealed class PropsClientModel : IDisposable
     private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
     {
         Template = was.Template, Yaw = was.Yaw, Pitch = was.Pitch, Roll = was.Roll, FreeRotation = was.FreeRotation,
-        Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer, Own = was.Own,
+        Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer, Own = was.Own, Wall = was.Wall, Floor = was.Floor,
     };
-    public void Target(WorldPosition? target, Vector3 normal) { lock (gate) state = state with { Target = target, Normal = normal }; }
+    public void Target(WorldPosition? target, Vector3 normal) => Target(target, normal, null);
+    internal void Target(WorldPosition? target, Vector3 normal, PieceAim? aim) { lock (gate) state = state with { Target = target, Normal = normal, Aim = aim }; }
     public void ClearWorld()
     {
         lock (gate)
@@ -398,7 +463,13 @@ public sealed class PropsClientModel : IDisposable
             else
             {
                 held = null;
-                if (before is { } b) tool = Restored(tool, b);
+                if (before is { } b)
+                {
+                    // a size the player changed on the held piece stays the last one picked
+                    var resized = tool.Piece is { } piece && piece.Id != h.Template.Id ? tool : null;
+                    tool = Restored(tool, b);
+                    if (resized is not null) tool = resized.IsFloor ? tool with { Floor = resized.Floor } : tool with { Wall = resized.Wall };
+                }
                 before = null;
             }
             state = state with { Status = keep ? result.Text + " " + ShaperLocale.Get("props.hands.still_copying", ShaperLocale.Key("back")) : result.Text };

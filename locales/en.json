@@ -3686,6 +3686,9 @@
     },
     // hint row; {0} the object's name
     "hints": {
+      "width": "Width",
+      "height": "Height",
+      "length": "Length",
       "keep_copying": "Keep copying",
       "place_it": "Place it",
       // the first click, a click beside its preview, and the right click on a prop that was set down
@@ -3715,6 +3718,18 @@
       "storage": "Storage",
       "lights": "Lights",
       "decorations": "Decorations"
+    },
+    // Shaper's invisible walls and floors, and the game's own three; {0} {1} sides in metres
+    "pieces": {
+      "wall": "Invisible wall",
+      "floor": "Invisible floor",
+      "wall_size": "Invisible wall {0} × {1} m",
+      "floor_size": "Invisible floor {0} × {1} m",
+      "game_wall": "Game's invisible wall {0} × {1} m",
+      "game_block": "Game's invisible block {0} m",
+      // what a search of the Props list finds the two pictures by, beside the English words
+      "wall_words": "invisible wall",
+      "floor_words": "invisible floor roof ceiling"
     },
     "panel": {
       "title": "Props",

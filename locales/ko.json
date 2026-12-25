@@ -3058,6 +3058,9 @@
       "click": "왼쪽 클릭: 소품 미리보기 · 오른쪽 클릭: 소품 선택"
     },
     "hints": {
+      "width": "너비",
+      "height": "높이",
+      "length": "길이",
       "keep_copying": "계속 복사",
       "place_it": "놓기",
       "preview_here": "여기에 미리보기",
@@ -3084,6 +3087,16 @@
       "storage": "보관",
       "lights": "조명",
       "decorations": "장식"
+    },
+    "pieces": {
+      "wall": "보이지 않는 벽",
+      "floor": "보이지 않는 바닥",
+      "wall_size": "보이지 않는 벽 {0} × {1} m",
+      "floor_size": "보이지 않는 바닥 {0} × {1} m",
+      "game_wall": "게임의 보이지 않는 벽 {0} × {1} m",
+      "game_block": "게임의 보이지 않는 블록 {0} m",
+      "wall_words": "보이지 않는 투명 벽",
+      "floor_words": "보이지 않는 투명 바닥 지붕 천장"
     },
     "panel": {
       "title": "소품",

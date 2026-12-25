@@ -117,7 +117,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 .Set("sizeX", singlePlace ? plan.Changes[0].Scale : hi.X - lo.X).Set("sizeY", singlePlace ? plan.Changes[0].Scale : hi.Y - lo.Y)
                 .Set("sizeZ", singlePlace ? plan.Changes[0].Scale : hi.Z - lo.Z)
                 .Set("yaw", Angle("yaw")).Set("pitch", Angle("pitch")).Set("roll", Angle("roll"))
-                .Set("name", plan.Held?.Name ?? (singlePlace ? plan.Changes[0].Template!.DisplayName : ClearsObjects(context) ? AreaObjects.Objects(language, plan.Changes.Length)
+                .Set("name", plan.Held?.Name ?? (singlePlace ? PropNames.Shown(plan.Changes[0].Template!.Name, plan.Changes[0].Template!.DisplayName, plan.Changes[0].Rotation, language)
+                    : ClearsObjects(context) ? AreaObjects.Objects(language, plan.Changes.Length)
                     : ShaperLocale.In(language, "props.preview_name", plan.Changes.Length)));
             if (singlePlace)
             {
@@ -444,7 +445,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 if (PropScales.Requested(asked, Props.ScaleAvailable, language) is { } why) throw new ArgumentException(why);
                 size = PropScales.IsNormal((float)asked) ? 1 : (float)asked;
             }
-            changes.Add(new(null, template, pos, Rotation(args), refund ? template.ItemId : uint.MaxValue, false, Scale: size));
+            // an invisible piece whose second side is the longer one is turned a quarter about its own thickness first
+            var rotation = PiecePlacing.Turned(Rotation(args), InvisiblePieces.Find(template.Id) is not null && args.GetBool("quarter") ? 1 : 0);
+            changes.Add(new(null, template, pos, rotation, refund ? template.ItemId : uint.MaxValue, false, Scale: size));
         }
         else if (Id is "prop-move" or "prop-duplicate" && args.Get("held") is { Length: > 0 })
             return HeldPlan(c, refund);
@@ -553,7 +556,17 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             throw new ArgumentException(far);
         var template = Props.Catalogue.ResolveObject(prop.Template) ?? throw new ArgumentException(ShaperLocale.In(language, "props.hands.cant_pick_up"));
         var rotation = Quaternion.Normalize(Rotation(args) * prop.Rotation);
-        bool inPlace = !copy && Props.MoveInPlaceAvailable;
+        // Another size for an invisible piece: only a piece becomes a piece, with the quarter its new sides stand for.
+        bool resized = args.Has("piece") || args.Has("quarter");
+        if (resized)
+        {
+            if (InvisiblePieces.Find(prop.Template) is null || ResolvePlaceable(args.GetString("piece")) is not { } other ||
+                InvisiblePieces.Find(other.Id) is null || !args.TryGetLong("quarter", out long quarters) || quarters is < -1 or > 1)
+                throw new ArgumentException(ShaperLocale.In(language, "props.hands.pick_again"));
+            template = other;
+            rotation = PiecePlacing.Turned(rotation, (int)quarters);
+        }
+        bool inPlace = !copy && !resized && Props.MoveInPlaceAvailable;
         float scale = inPlace ? PropScales.Uniform(prop.Scale) is { } own && !PropScales.IsNormal(own) ? own : 1
             : PropScales.Keep(prop.Scale, Props.ScaleAvailable, ShaperLocale.In(language, "props.hands.stretched_put"),
                 ShaperLocale.In(language, "props.hands.resized"));
@@ -563,7 +576,10 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             PlainChestCopy: copy && (Props.IdentityState(prop.Entity) & PropIdentityState.LootChest) != 0, Scale: scale) { InPlace = inPlace };
         // s8-1218: Kiln 32.18's undo puts the object back at the size it had, so a move needs no size note.
         string note = copy ? PropHands.CopyNote(Props, prop, language) : Unopened(c, [change]);
-        return new([change], FootprintOf(c, [change]), note) { Held = new(token, Props.NameOf(prop), !copy && !inPlace) };
+        return new([change], FootprintOf(c, [change]), note)
+        {
+            Held = new(token, PropNames.Shown(template.Name, Props.NameOf(prop), rotation, language), !copy && !inPlace),
+        };
     }
 
     /// <summary>prop-hands: a kind <c>prop-place</c> takes: the Props list's (by id or name), or by id any object kind an area

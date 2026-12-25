@@ -126,6 +126,14 @@ public sealed record PropHeld(uint Entity, string Name, PropTemplate Template, Q
     /// <summary>Shift was held on the click that staged the copy: it stays in hand after it is placed.</summary>
     public bool KeepNext { get; init; }
 
+    /// <summary>For one of Shaper's invisible pieces: the picture the tool carries for it, and the quarter turns it stands with on top
+    /// of its turn (<see cref="PiecePlacing.Read"/>).</summary>
+    internal PropTemplate? Tile { get; init; }
+    internal int Quarters { get; init; }
+
+    /// <summary>The kind the tool shows as chosen while this is held.</summary>
+    internal PropTemplate Carried => Tile ?? Template;
+
     /// <summary>The ghost's turn: the tool's yaw, pitch and roll (snapped unless turning freely) on top of the object's own.</summary>
     public Quaternion Turned(PropsToolSettings tool) =>
         Quaternion.Normalize(PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation) * Rotation);
@@ -237,7 +245,7 @@ internal static class PropHands
     {
         if (PropAim.At(ctx.World, props, hit, onObject) is not { } prop) return null;
         var template = (prop.Flags & PropFlags.Altar) != 0 ? null : props.Catalogue.ResolveObject(prop.Template);
-        string name = props.NameOf(prop);
+        string name = PropNames.Shown(prop.TemplateName, props.NameOf(prop), prop.Rotation, ctx.Language);
         if (name.Length > 256) name = name[..256];
         string? move = MoveRefusal(ctx, props, prop, out var moveBrief);
         string? copy = CopyRefusal(ctx, props, prop, out var copyBrief);

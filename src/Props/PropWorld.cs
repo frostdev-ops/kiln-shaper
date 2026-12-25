@@ -183,7 +183,8 @@ internal sealed class PropKiln : IPropKiln
         Server.KilnGuardSource.PlacingDenied(player, position, Server.KilnGuardSource.Touch);
     public bool RollsLoot(EntityId entity) => World.Available && World.Has(entity, "RandomLoot") && World.Has(entity, "RandomLootContainer");
     public bool TemplatesAvailable => Spawn.Available;
-    public IReadOnlyList<TemplateInfo> Templates => Spawn.Templates;
+    // with Shaper's own invisible walls and floors, which Kiln's list may not name yet
+    public IReadOnlyList<TemplateInfo> Templates => InvisiblePieces.With(Spawn.Templates);
     public bool DataReady => Content.GameDataAvailable && Content.Ready;
     [RequiresCapability("kiln.gamedata")]
     public System.Text.Json.Nodes.JsonNode? Shapes(Guid template) => Content.Templates.Get(template)?.GetJson("ColliderResourceComponent");
@@ -351,6 +352,8 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
 
     public PropBody? BodyOf(Guid template)
     {
+        // Shaper's own pieces by their size: the game data of a copy may still show the box it was copied from.
+        if (InvisiblePieces.Find(template) is { } piece) return InvisiblePieces.Body(piece);
         if (shapes.TryGetValue(template, out var known) || !kiln.DataReady) return known;
         try { known = PropBody.Read(kiln.Shapes(template)); }
         catch (KilnUnavailableException) { return null; }

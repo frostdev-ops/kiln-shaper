@@ -24,11 +24,16 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     /// <summary>What was set down and with what. Never changed in place: the render thread draws it while it is being built.</summary>
     /// <param name="Preview">The panel's preview of it.</param>
     /// <param name="Cell">The cell the crosshair was on.</param>
-    /// <param name="Point">Where it stands, without the tool's lift and before the grid.</param>
+    /// <param name="Point">Where it stands, without the tool's lift and before the grid. For an invisible piece the spot aimed at,
+    /// which its size and turn put its middle from.</param>
     /// <param name="Tool">The tool's settings it was asked for with.</param>
     /// <param name="Asked">Where that preview stands: <paramref name="Point"/> on the grid, lifted.</param>
     /// <param name="Held">The object from the world it is, or null: a new prop.</param>
-    internal sealed record SetDown(uint Preview, CellPos Cell, WorldPosition Point, PropsToolSettings Tool, WorldPosition Asked, PropHeld? Held);
+    internal sealed record SetDown(uint Preview, CellPos Cell, WorldPosition Point, PropsToolSettings Tool, WorldPosition Asked, PropHeld? Held)
+    {
+        /// <summary>For an invisible piece: which way the surface at <see cref="Point"/> faces; null: in the air.</summary>
+        public Vector3? Normal { get; init; }
+    }
 
     private readonly Func<PropHandKey, string?> keyName = keyName ?? DefaultKey;
     private volatile SetDown? down;
@@ -46,9 +51,15 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     public static string DefaultKey(PropHandKey key) => key switch { PropHandKey.PickUp => "F", PropHandKey.Copy => "C", _ => "E" };
 
     public string Name => NameOf(model.Tool, model.Held);
-    private static string NameOf(PropsToolSettings tool, PropHeld? held) => held is not null
-        ? held.Copy ? ShaperLocale.Get("props.tool.copying", held.Name) : ShaperLocale.Get("props.tool.moving", held.Name)
-        : tool.FreeHammer ? ShaperLocale.Get("props.tool.free_hammer") : tool.Template?.DisplayName ?? ShaperLocale.Get("props.tool.name");
+    private static string NameOf(PropsToolSettings tool, PropHeld? held)
+    {
+        // an invisible piece is named with the size it has in the hand, held or new
+        string? sized = tool.Piece is { } piece ? PropNames.Shown(piece.Name, piece.Template.DisplayName, PiecePlacing.Turn(tool, held), null) : null;
+        if (held is not null)
+            return held.Copy ? ShaperLocale.Get("props.tool.copying", sized ?? held.Name) : ShaperLocale.Get("props.tool.moving", sized ?? held.Name);
+        return tool.FreeHammer ? ShaperLocale.Get("props.tool.free_hammer")
+            : sized ?? (tool.Template is { } chosen ? PropNames.Of(chosen) : ShaperLocale.Get("props.tool.name"));
+    }
     public string ClickHint => ClickOf(model.Tool, model.Held);
     private static string ClickOf(PropsToolSettings tool, PropHeld? held) => held is not null ? ShaperLocale.Get("props.tool.click_held", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
         : tool.FreeHammer ? ShaperLocale.Get("props.tool.click_hammer", ShaperLocale.Key("height"), ShaperLocale.Key("direction_pair"), ShaperLocale.Key("direction_pair")) : ShaperLocale.Get("props.tool.click");
@@ -120,12 +131,25 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         }
         var (snapshot, tool, held) = model.ReadPreviewState();
         var aimed = snapshot.Target;
+        var aim = snapshot.Aim;
         // Plan View: this click's own spot, not the last tick's.
         if (PlanView.PlanViewClientFeature.TryPointed(session, out var pointed))
-            aimed = pointed is { } on ? PropsClientRuntime.Pointed(tool, snapshot.Origin, snapshot.CellSize, on.Point, on.InAir) : null;
+        {
+            aim = pointed is { } there ? new(there.Point, there.InAir ? null : there.Normal) : null;
+            aimed = pointed is { } on ? PropsClientRuntime.Pointed(tool, snapshot.Origin, snapshot.CellSize, on.Point, on.InAir, on.Normal, held) : null;
+        }
         if (aimed is not { } point) return;
         var from = new WorldPosition(point.X, point.Y - tool.Height, point.Z);
-        if (Stage(new(0, click.Cell, from, tool, point, held), keep) && held is null) model.Tool = model.Tool with { Refund = false };
+        Vector3? facing = null;
+        if (tool.Piece is not null)
+        {
+            // its middle for the size it has now; the spot itself is kept, for another size or turn
+            if (aim is not { } spot) return;
+            try { point = PiecePlacing.At(spot, tool, held, snapshot.Origin, snapshot.CellSize); }
+            catch (ArgumentException) { return; }
+            (from, facing) = (spot.Point, spot.Normal);
+        }
+        if (Stage(new(0, click.Cell, from, tool, point, held) { Normal = facing }, keep) && held is null) model.Tool = model.Tool with { Refund = false };
     }
 
     /// <summary>Asks the panel for its preview, with the tool as it is in <paramref name="it"/>.</summary>
@@ -140,11 +164,12 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         else
         {
             var tool = it.Tool;
-            if (tool.Template is null) return false;
+            if (tool.Actual is not { } kind) return false;
             var args = new Dictionary<string, string>
             {
-                ["template"] = tool.Template.Id.ToString("D"), ["free"] = tool.FreeRotation ? "1" : "0",
+                ["template"] = kind.Id.ToString("D"), ["free"] = tool.FreeRotation ? "1" : "0",
             };
+            if (tool.Quarter != 0) args["quarter"] = "1";
             void Number(string key, double value) => args[key] = value.ToString("R", CultureInfo.InvariantCulture);
             Number("x", it.Asked.X); Number("y", it.Asked.Y); Number("z", it.Asked.Z);
             Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
@@ -163,7 +188,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     private bool Again(SetDown it)
     {
         var (snapshot, tool, held) = model.ReadPreviewState();
-        return !Other(it, tool, held) && Moved(it, tool, snapshot) is { } at &&
+        return !Other(it, tool, held) && Moved(it, tool, held, snapshot) is { } at &&
             Stage(it with { Tool = tool with { Refund = it.Tool.Refund }, Asked = at, Held = held }, held?.KeepNext == true);
     }
 
@@ -172,9 +197,13 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         held?.Token != it.Held?.Token || held is null && tool.Template?.Id != it.Tool.Template?.Id;
 
     /// <summary>Where it stands with the tool as it is now; null: lifted or pushed out of the world.</summary>
-    private static WorldPosition? Moved(SetDown it, PropsToolSettings tool, PropsClientSnapshot grid)
+    private static WorldPosition? Moved(SetDown it, PropsToolSettings tool, PropHeld? held, PropsClientSnapshot grid)
     {
-        try { return Placed(it.Point, tool, grid); }
+        try
+        {
+            return tool.Piece is not null ? PiecePlacing.At(new(it.Point, it.Normal), tool, held, grid.Origin, grid.CellSize)
+                : Placed(it.Point, tool, grid);
+        }
         catch (ArgumentException) { return null; }
     }
 
@@ -207,14 +236,15 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         if (Shown is null || Host() is not { } panel) { down = null; return; } // made, dropped, or another preview's turn
         var (snapshot, tool, held) = model.ReadPreviewState();
         if (Other(it, tool, held)) { PickUp(); return; }
-        var at = Moved(it, tool, snapshot);
+        var at = Moved(it, tool, held, snapshot);
         if (at == it.Asked && Turn(tool) == Turn(it.Tool)) { panel.OutOfDate(0); return; }
         panel.OutOfDate(it.Preview);
         long now = Clock();
         if (rebuiltAt is { } was && now - was < RebuildGapMs) return;
         rebuiltAt = now;
         if (at is not { } point || !Stage(it with { Tool = tool with { Refund = it.Tool.Refund }, Asked = point, Held = held }, held?.KeepNext == true)) PickUp();
-        static (double, double, double, bool, float) Turn(PropsToolSettings t) => (t.Yaw, t.Pitch, t.Roll, t.FreeRotation, t.Scale);
+        static (double, double, double, bool, float, InvisiblePiece?, int) Turn(PropsToolSettings t) =>
+            (t.Yaw, t.Pitch, t.Roll, t.FreeRotation, t.Scale, t.Piece, t.Quarter);
     }
 
     private static WorldPosition Placed(WorldPosition point, PropsToolSettings tool, PropsClientSnapshot grid)
@@ -245,7 +275,8 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
 
     /// <summary>Q + wheel: up and down. Alt + wheel: turns it about the world's upright axis in fine steps, wheel up as the card's
     /// Counterclockwise. The wheel: nearer and farther where it hangs in the air; set down and aimed at, the preview goes with it.
-    /// Shift + wheel does nothing: a prop has its own size.</summary>
+    /// Shift + wheel does nothing: a prop has its own size. An invisible wall or floor has two: Shift + wheel steps its width, and with
+    /// Q held too its height or length.</summary>
     public bool TryWheel(int steps, KeyMods mods, bool vertical)
     {
         if ((mods & KeyMods.Ctrl) != 0) return false;
@@ -255,8 +286,15 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             TurnBy(steps * (shift ? FineDegrees : NotchDegrees));
             return true; // with the free hammer too: the notch then moves nothing
         }
-        if (shift && !vertical) return true;
         var tool = model.Tool;
+        if (shift && tool.IsPiece)
+        {
+            var sides = tool.Sides;
+            model.Tool = tool.Sized(vertical ? sides with { Second = InvisiblePieces.Step(sides.Second, steps) }
+                : sides with { Width = InvisiblePieces.Step(sides.Width, steps) });
+            return true;
+        }
+        if (shift && !vertical) return true;
         if (vertical)
         {
             model.Tool = tool with { Height = Math.Clamp(tool.Height + steps * .5, -64, 64) };
@@ -289,7 +327,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         {
             var (snapshot, tool, held) = model.ReadPreviewState();
             var now = new HintsOf(tool, held, snapshot.Look, Shown is not { } it ? HandAim.None : AimedAt(it) ? HandAim.OnPreview : HandAim.Elsewhere,
-                keyName(PropHandKey.PickUp), keyName(PropHandKey.Copy), keyName(PropHandKey.PlaceMore), HandWords.Language);
+                keyName(PropHandKey.PickUp), keyName(PropHandKey.Copy), keyName(PropHandKey.PlaceMore), HandWords.Language, ShaperShortcuts.Display);
             if (Volatile.Read(ref hintsKept) is { } kept && kept.Of.Same(now)) return kept.Row;
             var row = Hint(model, keyName, now.Aim);
             Volatile.Write(ref hintsKept, new(now, row));
@@ -297,10 +335,11 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         }
     }
     // What the row's words are made from: it is asked for every tick, and made again only when one of these changed.
-    private readonly record struct HintsOf(PropsToolSettings Tool, PropHeld? Held, PropLook? Look, HandAim Aim, string? PickUp, string? Copy, string? More, string Language)
+    private readonly record struct HintsOf(PropsToolSettings Tool, PropHeld? Held, PropLook? Look, HandAim Aim, string? PickUp, string? Copy, string? More,
+        string Language, ShortcutMap Keys)
     {
         public bool Same(in HintsOf o) => ReferenceEquals(Tool, o.Tool) && ReferenceEquals(Held, o.Held) && ReferenceEquals(Look, o.Look) && Aim == o.Aim &&
-            PickUp == o.PickUp && Copy == o.Copy && More == o.More && Language == o.Language;
+            PickUp == o.PickUp && Copy == o.Copy && More == o.More && Language == o.Language && ReferenceEquals(Keys, o.Keys);
     }
     private sealed record HintsKept(HintsOf Of, IReadOnlyList<ShaperHint>? Row);
     private HintsKept? hintsKept;
@@ -322,9 +361,11 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             }));
             if (held?.Copy == true) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.keep_copying"), "Shift"));
             if (aim != HandAim.None) hints.Add(ShaperHint.Right(ShaperLocale.Get("props.hints.pick_up_again")));
+            if (tool.IsPiece) Sizes(hints, tool, held);
         }
         else if (tool.FreeHammer) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.place")));
-        if (held is not null) return held.Copy ? hints : null;
+        // a held invisible piece has its sizes to say, moved or copied
+        if (held is not null) return held.Copy || tool.IsPiece ? hints : null;
         if (snapshot.Look is not { } look) return null;
         string name = look.Name; // whole: the hint row gets smaller when it needs more room
         if (keyName(PropHandKey.PickUp) is { } pick)
@@ -333,5 +374,20 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         if (look.CanCopy && keyName(PropHandKey.Copy) is { } copy) hints.Add(ShaperHint.Press(copy, ShaperLocale.Get("props.hints.copy")));
         if (look.CanPlace && keyName(PropHandKey.PlaceMore) is { } more) hints.Add(ShaperHint.Press(more, ShaperLocale.Get("props.hints.place_more")));
         return hints.Count == 0 ? null : hints;
+    }
+
+    // Shift + wheel the width, with the height key held too the height or length (the player's own keys where they changed them).
+    private static void Sizes(List<ShaperHint> hints, PropsToolSettings tool, PropHeld? held)
+    {
+        var keys = ShaperShortcuts.Display;
+        if (keys.Hint(ShaperHint.Wheel(ShaperLocale.Get("props.hints.width"), "Shift")) is not { } wheel) return;
+        hints.Add(wheel with { Spare = ShaperHud.SpareSize });
+        if (keys.Named("height") is not { } key) return;
+        hints.Add(wheel with
+        {
+            Label = PiecePlacing.Flat(PiecePlacing.Turn(tool, held)) ? ShaperLocale.Get("props.hints.length") : ShaperLocale.Get("props.hints.height"),
+            Key = wheel.Input == ShaperHintInput.Key ? key + " + " + wheel.Key : "Shift + " + key,
+            Spare = ShaperHud.SpareSize,
+        });
     }
 }

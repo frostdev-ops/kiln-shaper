@@ -31,6 +31,8 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
         Tools.ShaperWandItem.Define(Log);
         // s3-brush: the Shaper Brush item, the same way.
         Tools.ShaperBrushItem.Define(Log);
+        // Shaper's own invisible walls and floors, on both halves and before a save is read: it names its objects' templates.
+        Props.InvisiblePieces.Define(Log.Warn);
         var serverSettings = Config.Register<ShaperServerSettings>(ConfigKind.Server);
         server = new ShaperServer(Context, () => serverSettings.Value);
         serverSettings.Changed += _ => server?.SettingsChanged();
