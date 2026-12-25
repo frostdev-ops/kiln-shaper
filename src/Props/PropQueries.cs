@@ -48,7 +48,7 @@ public sealed record PropWallOutline(EntityId Entity, WorldPosition Position, Qu
         {
             var w = JsonSerializer.Deserialize<Wire>(text);
             if (w is not { Entity: > 0, P.Length: 3, Q.Length: 4, S.Length: 3 } || w.P.Any(p => !double.IsFinite(p)) ||
-                w.Q.Any(q => !float.IsFinite(q)) || w.S.Any(s => !float.IsFinite(s) || s <= 0 || s > 1024)) return null;
+                w.Q.Any(q => !float.IsFinite(q)) || w.S.Any(s => !float.IsFinite(s) || s <= 0 || s > 4096)) return null; // the widest wall, 100 times as large: 3200
             var q = new Quaternion(w.Q[0], w.Q[1], w.Q[2], w.Q[3]);
             if (q.LengthSquared() < .99f || q.LengthSquared() > 1.01f) return null;
             var p = new WorldPosition(w.P[0], w.P[1], w.P[2]);

@@ -225,13 +225,14 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         return at;
     }
 
-    /// <summary>The cells its model covers there; before the model's size is known, the one cell it stands in.</summary>
+    /// <summary>The cells its model covers there; before the model's size is known, the one cell it stands in. An invisible wall always counts
+    /// as that one cell: who puts it down often stands inside the box round a turned one, where every click would then place it.</summary>
     private CellBox? BoxOf(SetDown it)
     {
         var grid = session.Grid;
         var turn = it.Held?.Turned(it.Tool) ?? PropGeometry.Rotation(it.Tool.Yaw, it.Tool.Pitch, it.Tool.Roll, it.Tool.FreeRotation);
         string? model = (it.Held?.Template ?? it.Tool.Template)?.Name;
-        if (model is null || Bounds(model) is not { } bounds || !bounds.TryPlace(it.Asked, turn, new Vector3(it.Held?.Size ?? it.Tool.Scale), out var center, out var size))
+        if (model is null || PropCatalogue.IsWall(model) || Bounds(model) is not { } bounds || !bounds.TryPlace(it.Asked, turn, new Vector3(it.Held?.Size ?? it.Tool.Scale), out var center, out var size))
             return CellBox.FromCorners(grid.CellOf(it.Asked), grid.CellOf(it.Asked));
         // Half the box its turned edges span.
         var x = Vector3.Abs(Vector3.Transform(Vector3.UnitX * size.X, turn));

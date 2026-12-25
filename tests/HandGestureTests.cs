@@ -48,9 +48,9 @@ public sealed class HandGestureTests
             case "wedge": Assert.True(r.Panel.Choose("shapes", "shapes.wedge")); break;
             case "clearcube": Assert.True(r.Panel.Choose("fill", "fill.clearcube")); break;
             case "paste": Assert.True(r.Panel.Choose("copy", "copy.paste")); break;
-            case "prop" or "held":
+            case "prop" or "held" or "wall" or "wheel":
                 var model = new PropsClientModel(r.Client, action => action());
-                if (kind == "prop") model.Tool = new(PropsCatalogueTests.Chair);
+                if (kind != "held") model.Tool = new(kind == "wall" ? PropsCatalogueTests.Chair with { Name = "Collider_OpenWorld_Blocking_Wide" } : PropsCatalogueTests.Chair);
                 else
                 {
                     model.SendWalls(new(4.8, 2.2, 3), 5);
@@ -58,7 +58,11 @@ public sealed class HandGestureTests
                         new PropLook(10, "Wooden chair", PropsCatalogueTests.Chair, new(5, 2, 3), Quaternion.Identity, 1, 123).Encode())));
                     Assert.Null(model.PickUp(copy: false));
                 }
-                var tool = new PropsPlacementTool(model, r.Client, r.Panel.Stage) { Host = () => r.Panel, Clock = () => r.Now };
+                var tool = new PropsPlacementTool(model, r.Client, r.Panel.Stage) 
+                {
+                    Host = () => r.Panel, Clock = () => r.Now,
+                    Bounds = _ => kind is "wall" or "wheel" ? new(new(-16, -3, -.5f), new(16, 9, .5f), 1) : null,
+                };
                 r.Features.Add(new Feature(tool));
                 props = (model, tool);
                 break;
@@ -262,6 +266,29 @@ public sealed class HandGestureTests
         r.Ready(lifted);
         r.See();
         ClickAt(r, new(20, 6, 20));
+        Assert.False(IsPreview(r.Transport.Sent[^1]));
+    });
+
+    /// <summary>A large object is placed by a click anywhere on it. Of an invisible wall only the spot it was put on counts, so a click a few
+    /// metres along it still moves it.</summary>
+    [Theory]
+    [InlineData("wall", true)]
+    [InlineData("wheel", false)]
+    public void A_click_along_an_invisible_wall_moves_it(string kind, bool moves) => Run(r =>
+    {
+        props = null;
+        Take(r, kind);
+        ClickAt(r, new(20, 6, 20));
+        r.Ready(r.Transport.Sent[^1]);
+        r.See();
+        ClickAt(r, new(26, 6, 20));
+        var sent = r.Transport.Sent[^1];
+        Assert.Equal((2, moves), (r.Transport.Sent.Count, IsPreview(sent)));
+        if (!moves) return;
+        Assert.Equal("13.25", sent.Args.Get("x"));
+        r.Ready(sent);
+        r.See();
+        ClickAt(r, new(26, 6, 20));
         Assert.False(IsPreview(r.Transport.Sent[^1]));
     });
 
