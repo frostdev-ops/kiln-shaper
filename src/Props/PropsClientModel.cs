@@ -325,7 +325,8 @@ public sealed class PropsClientModel : IDisposable
     /// <summary>"Select aimed prop" with nothing under the crosshair: the tab says what to do.</summary>
     public void NothingAimed() { lock (gate) if (!disposed) Say(ShaperLocale.Get("props.refusals.aim_prop")); }
 
-    private static string BusyWords => ShaperLocale.Get("props.hands.busy", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
+    /// <summary>What to do with the object in the hand before anything else.</summary>
+    internal static string BusyWords => ShaperLocale.Get("props.hands.busy", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
     private string Say(string text) { state = state with { Status = text }; return text; }
     private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
     {

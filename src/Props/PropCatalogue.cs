@@ -97,23 +97,23 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     private PropTemplate[]? listed;
 
     /// <summary>What the Props list offers: the game's props and every other object Shaper copies and places
-    /// (<see cref="AreaTemplates"/>), by name. Before 1.13.1 only the first were in it, so an object could be copied but not found
-    ///.</summary>
+    /// (<see cref="AreaTemplates"/>), by name. Before 1.13.1 only the first were in it, so an object could be copied but not
+    /// found.</summary>
     private PropTemplate[] Listed => listed ??= [.. choices.Concat(AreaTemplates.Where(t => t.Id != Guid.Empty && IsListed(t.Name)))
         .DistinctBy(t => t.Id).OrderBy(t => t.DisplayName, StringComparer.OrdinalIgnoreCase)];
 
     // What the game's makers left behind or marked as not to be placed.
-    private static readonly string[] Leftovers = ["DEPRECATED", "DONOTPLACE", "DO_NOT_PLACE", "UNUSED", "DUMMYGFX", "CHEAT"];
+    private static readonly string[] Leftovers = ["DEPRECATED", "DONOTPLACE", "DO_NOT_PLACE", "UNUSED", "DUMMYGFX", "CHEAT", "HASBUGS"];
 
     /// <summary>Whether an object that isn't one of the game's props is offered in the list. Not loot: a loose pickup is gone once it
-    /// is taken, a new loot chest would be a full one (a copied one is empty unless the server says otherwise,
-    /// <see cref="PastedChestLoot"/>), and a delivery box holds bought extras. Nor what the game's makers left behind.</summary>
+    /// is taken, a loot chest is put down empty unless the server says otherwise (<see cref="PastedChestLoot"/>), a Shroud Root gives
+    /// skill points, and a delivery box holds bought extras. Nor what the game's makers left behind.</summary>
     internal static bool IsListed(string name) =>
         !string.IsNullOrWhiteSpace(name) && !name.Contains("LootPickup_", StringComparison.OrdinalIgnoreCase) &&
         !Unlisted.Any(start => name.StartsWith(start, StringComparison.OrdinalIgnoreCase)) &&
         !Leftovers.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    private static readonly string[] Unlisted = ["LootChest_", "DLCDelivery_", "test_"];
+    private static readonly string[] Unlisted = ["LootChest_", "Loot_Node_Well_Core_", "DLCDelivery_", "test_"];
 
     /// <summary>The object kind for an area edit (<see cref="AreaTemplates"/> or the props panel's list), or null for
     /// logic, altars, living animals/NPCs and blocked templates.</summary>

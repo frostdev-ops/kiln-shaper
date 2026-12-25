@@ -54,9 +54,22 @@ internal static class PropsPages
     }
 
     /// <summary>The object a change is for when nothing is selected and no area is marked: the one the player aims at, whose name and
-    /// frame they see. Before 1.13.1 the button stayed off there. Null: none, or one Shaper leaves alone.</summary>
-    internal static PropLook? Aimed(PropsClientSnapshot state, bool marked) =>
-        state.Selected == 0 && !marked && state.Look is { Template: not null, Entity: not 0 } look ? look : null;
+    /// frame they see. Before 1.13.1 the button stayed off there. Null: none, one Shaper leaves alone, or an object is in the hand
+    /// (<paramref name="inHand"/>), which the card names instead.</summary>
+    internal static PropLook? Aimed(PropsClientSnapshot state, bool marked, bool inHand = false) =>
+        state.Selected == 0 && !marked && !inHand && state.Look is { Template: not null, Entity: not 0 } look ? look : null;
+
+    /// <summary>Why the change page's button is grey, or null while there is something to change. Aiming helps neither with an object
+    /// in the hand nor at one Shaper leaves alone, so the button doesn't ask for it there.</summary>
+    /// <param name="busy">What to do with the object in the hand first; null: the hand is empty.</param>
+    internal static string? Missing(PropsClientSnapshot state, bool marked, string? busy) =>
+        state.Selected != 0 || marked || Aimed(state, marked, busy is not null) is not null ? null
+        : busy ?? (state.Look is { Template: null } left ? left.Move ?? ShaperLocale.Get("props.refusals.not_a_prop") : ShaperLocale.Get("props.panel.select_first"));
+
+    /// <summary>An aimed object's name for the line over the button: one line at every text size, so the card keeps its height while the
+    /// aim goes from one object to the next. The whole name is at the top of the page.</summary>
+    internal static string Brief(string name) => name.Length <= BriefLetters ? name : name[..(BriefLetters - 1)].TrimEnd() + "…";
+    internal const int BriefLetters = 40;
 
     /// <summary>The player went from the change page to one of the others, or to it. What was previewed or asked for there goes; the
     /// prop stays in the hand.</summary>
@@ -274,10 +287,13 @@ public sealed class PropsPanelTab : IShaperPanelTab
             };
             if (offered) Anyway();
             bool marked = context.Session.Selection.Selection is not null;
-            var aimed = PropsPages.Aimed(state, marked);
-            string? why = state.Selected == 0 && !marked && aimed is null ? ShaperLocale.Get("props.panel.select_first") : null;
+            string? busy = model.Held is null ? null : PropsClientModel.BusyWords;
+            var aimed = PropsPages.Aimed(state, marked, busy is not null);
+            string? why = PropsPages.Missing(state, marked, busy);
             if (container.Foot.Press(label + "##props.change", why, change == PropChange.Remove ? UiButtonKind.Destructive : UiButtonKind.Primary)) Stage(PropsPages.Operation(change), of: aimed);
-            container.Foot.Say(aimed is not null ? ShaperLocale.Get("props.panel.affects_aimed", aimed.Name)
+            // the aim moves on after a change, so the object is named again once the answer to the last one was read
+            if (aimed is not null && !offered) container.Foot.Next(ShaperLocale.Get("props.panel.affects_aimed", PropsPages.Brief(aimed.Name)));
+            else container.Foot.Say(aimed is not null ? ShaperLocale.Get("props.panel.affects_aimed", PropsPages.Brief(aimed.Name))
                 : state.Selected == 0 ? ShaperLocale.Get("props.panel.affects_area") : ShaperLocale.Get("props.panel.affects_selected"));
         }
 

@@ -101,6 +101,37 @@ public sealed class PropsCardTests
         Assert.Null(PropsPages.Aimed(state with { Selected = 2 }, marked: false));
         Assert.Null(PropsPages.Aimed(state with { Look = null }, marked: false));
         Assert.Null(PropsPages.Aimed(state with { Look = look with { Template = null } }, marked: false)); // one Shaper leaves alone
+        Assert.Null(PropsPages.Aimed(state, marked: false, inHand: true)); // the card names the object in the hand
+    }
+
+    /// <summary>The grey button says what helps: it asked to aim at an object while the player did, or had one in the hand.</summary>
+    [Fact]
+    public void A_grey_change_button_says_what_helps()
+    {
+        var look = new PropLook(10, "Wooden chair", PropsCatalogueTests.Chair, new(5, 2, 3), System.Numerics.Quaternion.Identity, 1, 123);
+        var none = new PropsClientSnapshot([], [], [], [], null, default);
+        var aimed = none with { Look = look };
+        Assert.Null(PropsPages.Missing(aimed, marked: false, busy: null));
+        Assert.Null(PropsPages.Missing(none, marked: true, busy: "Put it down first."));
+        Assert.Null(PropsPages.Missing(none with { Selected = 1 }, marked: false, busy: null));
+        Assert.Equal(ShaperLocale.Get("props.panel.select_first"), PropsPages.Missing(none, marked: false, busy: null));
+        Assert.Equal("Put it down first.", PropsPages.Missing(aimed, marked: false, busy: "Put it down first."));
+        var left = aimed with { Look = look with { Template = null, Move = "Flame Altars stay." } };
+        Assert.Equal("Flame Altars stay.", PropsPages.Missing(left, marked: false, busy: null));
+        Assert.Equal(ShaperLocale.Get("props.refusals.not_a_prop"), PropsPages.Missing(left with { Look = left.Look! with { Move = null } }, marked: false, busy: null));
+    }
+
+    /// <summary>The game's longest names would take a second line with big letters, and the card would jump as the aim moves.</summary>
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ko")]
+    public void The_line_that_names_the_aimed_object_stays_one_line(string language)
+    {
+        Assert.Equal("Wooden chair", PropsPages.Brief("Wooden chair"));
+        string name = PropsPages.Brief("Scatter Loot Wetland Above Coconutpalm 01 e Fruits Harvest PlayerPlanted Refill");
+        Assert.EndsWith("…", name);
+        string line = ShaperLocale.In(language, "props.panel.affects_aimed", name);
+        Assert.Equal(1, CardFooterTests.Font.Lines(line, CardFooterLayout.TextUnits * 1.4f, ShaperJobs.ById("props")!.Width - 68));
     }
 
     [Fact]
