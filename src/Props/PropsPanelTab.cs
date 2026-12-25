@@ -168,7 +168,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
             for (int i = 0; i < Math.Min(page, state.Choices.Length); i++)
             {
                 var choice = state.Choices[i];
-                if (!tiles.Tile("##props." + choice.Id.ToString("N"), choice.ItemId, names.Words[i], tool.Template?.Id == choice.Id)) continue;
+                if (!tiles.Tile("##props." + choice.Id.ToString("N"), choice.ItemId, names.Words[i], tool.Template?.Id == choice.Id,
+                    InvisiblePieces.IsTile(choice) ? Frame(choice.Id == InvisiblePieces.FloorTile.Id) : null)) continue;
                 if (tool.Template?.Id != choice.Id) container.Drop(); // "Place it" would still place the last one
                 bool piece = InvisiblePieces.IsTile(choice);
                 // a piece's picture stands the wall up or lays the floor flat
@@ -330,7 +331,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (metres.Language != language) metres = (language, [.. InvisiblePieces.Sides.Select(side => ShaperLocale.Get("props.panel.metres", side))]);
             var sides = tool.Sides;
             int width = Side("props.piece.width", ShaperLocale.Get("props.panel.piece_width"), sides.Width, beside: false);
-            int second = Side("props.piece.second", tool.IsFloor ? ShaperLocale.Get("props.panel.piece_length") : ShaperLocale.Get("props.panel.piece_height"),
+            // as the hint row and its name say it: a wall tilted until it lies flat has a length
+            int second = Side("props.piece.second", PiecePlacing.Flat(PiecePlacing.Turn(tool, model.Held)) ? ShaperLocale.Get("props.panel.piece_length") : ShaperLocale.Get("props.panel.piece_height"),
                 sides.Second, beside: true);
             if (width == 0 && second == 0) return;
             tool = tool.Sized(new(InvisiblePieces.Step(sides.Width, width), InvisiblePieces.Step(sides.Second, second)));
@@ -413,10 +415,11 @@ public sealed class PropsPanelTab : IShaperPanelTab
         {
             if (model.Held is { } held)
             {
-                // where the page is full, a piece's name gives its row to the sizes: the line above the world has it
-                if (!tool.IsPiece || page != PropsPages.Position) Named(held.Template.ItemId, PropNames.InHand(tool, held) ?? held.Name);
+                // the Position page is full with big letters: under its rows it says what is in the hand and how to put it down anyway
+                bool placing = page == PropsPages.Position;
+                if (!placing) Named(held.Template.ItemId, PropNames.InHand(tool, held) ?? held.Name, tool.IsPiece ? Frame(PiecePlacing.Flat(PiecePlacing.Turn(tool, held))) : null);
                 if (tool.IsPiece) Sizes(); // in the place of how to put it down, which the hint row says too
-                else CardRows.Note(ui, kit, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how", ShaperLocale.Key("confirm")) : ShaperLocale.Get("props.panel.hands.put_how", ShaperLocale.Key("confirm")));
+                else if (!placing) CardRows.Note(ui, kit, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how", ShaperLocale.Key("confirm")) : ShaperLocale.Get("props.panel.hands.put_how", ShaperLocale.Key("confirm")));
                 if (CardRows.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying", ShaperLocale.Key("back")) : ShaperLocale.Get("props.panel.hands.put_back", ShaperLocale.Key("back"))) + "##props.hands.back"))
                 {
                     if (page != PropsPages.Change) container.Drop(); // where it was to go; the change page's preview is another one
@@ -431,7 +434,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 return;
             }
             if (state.Look is not { } aimed) { CardRows.Note(ui, kit, HandsOn()); return; }
-            Named(aimed.Icon, aimed.Name);
+            Named(aimed.Icon, aimed.Name, aimed.Template is { } kind && InvisiblePieces.Find(kind.Id) is not null ? Frame(PiecePlacing.Flat(aimed.Rotation)) : null);
             if (CardRows.Button(ui, kit, ShaperLocale.Get("props.hints.pick_up_button") + Key(PropHandKey.PickUp) + "##props.hands.pick", disabled: !aimed.CanMove)) model.PickUp(copy: false);
             if (CardRows.Button(ui, kit, ShaperLocale.Get("props.hints.copy") + Key(PropHandKey.Copy) + "##props.hands.copy", disabled: !aimed.CanCopy, beside: true)) model.PickUp(copy: true);
             if (CardRows.Button(ui, kit, ShaperLocale.Get("props.hints.place_more") + Key(PropHandKey.PlaceMore) + "##props.hands.more", disabled: !aimed.CanPlace, beside: true)) model.PlaceMore();
@@ -444,12 +447,15 @@ public sealed class PropsPanelTab : IShaperPanelTab
         // after a hands-on button: this frame goes on from what it made of the settings
         void Renew() { Commit(); frameTool = tool = model.Tool; }
 
-        void Named(uint icon, string name)
+        // an invisible piece's picture: a frame that stands, or one that lies
+        UiImage? Frame(bool flat) => container.Glyph(flat ? "piece.floor" : "piece.wall");
+
+        void Named(uint icon, string name, UiImage? glyph)
         {
             float nx = ui.Cursor.ScreenX, ny = ui.Cursor.ScreenY, size = kit.U(40), room = ui.Cursor.AvailWidth - size - kit.U(10);
             var (_, slot) = kit.Hit("##props.hands.icon", nx, ny, nx + size, ny + size);
             kit.ItemSlot(nx, ny, nx + size, ny + size, icon == 0 ? null : Ui.ItemImage(new(icon)), false, slot);
-            if (icon == 0) kit.IconOr("icons.genericIcons.build", nx + size * .2f, ny + size * .2f, size * .6f, Color.White);
+            if (icon == 0) CardTiles.Drawn(kit, glyph, nx, ny, size);
             float heldSize = Client.ShaperTextScale.Sz(kit, 17);
             kit.Text(nx + size + kit.U(10), ny + (size - kit.LineHeight(GameTextStyle.UiControl, heldSize)) / 2, kit.Fit(name, GameTextStyle.UiControl, heldSize, room), GameTextStyle.UiControl, heldSize);
             PanelLayout.ClaimAt(ui, kit, nx, ny, size + kit.U(10) + room, size);

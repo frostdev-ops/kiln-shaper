@@ -59,6 +59,10 @@ public class PropPreviewLookupTests
         List<Action> posts = [];
         var session = new PanelSessionTests.Session { Tick = posts.Add };
         var lookup = new PropPreviewLookup(_ => Chair);
+        // one of Shaper's pieces is known without asking: another size never loses its outline for a tick
+        Assert.Equal(new PropModelBox(new(-4, -1.5f, -.25f), new(4, 1.5f, .25f), 1), lookup.Read("KilnShaper_Invisible_8x3"));
+        lookup.Update(session, "KilnShaper_Invisible_8x3", 0);
+        Assert.Empty(posts);
         lookup.Update(session, "Prop_Chair", 0);
         lookup.Update(session, "Prop_Chair", 1);
         Assert.Single(posts);

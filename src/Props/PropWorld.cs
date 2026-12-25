@@ -122,6 +122,8 @@ internal interface IPropKiln
     bool RollsLoot(EntityId entity);
     bool TemplatesAvailable { get; }
     IReadOnlyList<TemplateInfo> Templates { get; }
+    /// <summary>What Kiln tells of the templates mods define: whether each got into the game.</summary>
+    IReadOnlyList<GameDataDefinition> Definitions => [];
     /// <summary>The game's data can be read.</summary>
     bool DataReady { get; }
     /// <summary>A template's <c>ColliderResourceComponent</c> in the game's data; throws when it has none. Costs no look at the
@@ -183,8 +185,8 @@ internal sealed class PropKiln : IPropKiln
         Server.KilnGuardSource.PlacingDenied(player, position, Server.KilnGuardSource.Touch);
     public bool RollsLoot(EntityId entity) => World.Available && World.Has(entity, "RandomLoot") && World.Has(entity, "RandomLootContainer");
     public bool TemplatesAvailable => Spawn.Available;
-    // with Shaper's own invisible walls and floors, which Kiln's list may not name yet
-    public IReadOnlyList<TemplateInfo> Templates => InvisiblePieces.With(Spawn.Templates);
+    public IReadOnlyList<TemplateInfo> Templates => Spawn.Templates;
+    public IReadOnlyList<GameDataDefinition> Definitions => Content.GameDataDefinitions();
     public bool DataReady => Content.GameDataAvailable && Content.Ready;
     [RequiresCapability("kiln.gamedata")]
     public System.Text.Json.Nodes.JsonNode? Shapes(Guid template) => Content.Templates.Get(template)?.GetJson("ColliderResourceComponent");
@@ -272,13 +274,13 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
         catalogue.Reset();
         bodies.Reset();
         shapes.Clear();
-        attachmentTold = false;
+        attachmentTold = piecesTold = false;
     }
 
     private PropCatalogue Make(IReadOnlyList<ItemInfo> items)
     {
         made++;
-        var templates = kiln.Templates;
+        var templates = WithPieces(kiln.Templates);
         if (templates.Count == 0) throw new InvalidOperationException("Props are still loading. Try again shortly.");
         loaded = templates.Any(t => t.LoadedByGame);
         var icons = new Dictionary<Guid, uint>();
@@ -292,6 +294,24 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
             AreaTemplates = areaTemplates,
             LivingTemplates = source.LivingTemplates,
         };
+    }
+
+    private bool piecesTold;
+
+    // With Shaper's own invisible walls and floors, which Kiln's list may not name yet. A size that didn't get into the game would be
+    // refused when it is placed, so it isn't offered: that is logged, once per server start.
+    private IReadOnlyList<TemplateInfo> WithPieces(IReadOnlyList<TemplateInfo> templates)
+    {
+        if (!InvisiblePieces.Defined) return templates;
+        IReadOnlyDictionary<Guid, string> refused = new Dictionary<Guid, string>();
+        try { refused = InvisiblePieces.Refused(kiln.Definitions); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or System.Text.Json.JsonException) { /* not told: every size Kiln took */ }
+        if (refused.Count > 0 && !piecesTold)
+        {
+            piecesTold = true;
+            log?.Invoke(InvisiblePieces.Missing(refused.Count, refused.First().Value));
+        }
+        return InvisiblePieces.With(templates, [.. refused.Keys]);
     }
 
     // s8-1218: the game's family of a template (Kiln 32.18 TemplateInfo.Family; "" when unknown).

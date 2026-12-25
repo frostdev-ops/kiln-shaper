@@ -101,14 +101,14 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
 
     /// <summary>What it set down, while the panel shows that preview; null: the prop follows the crosshair.</summary>
     internal SetDown? Shown => down is { } it && Host()?.PreviewShown == it.Preview ? it : null;
-    /// <summary>For the frame: what is set down, the settings its ghost is drawn with (the tool's of now, so that it turns with the
-    /// wheel before the server has been asked again), and whether its preview is there to be seen.</summary>
-    internal (SetDown? Down, PropsToolSettings Tool, bool Ready) Drawn
+    /// <summary>For the frame: what is set down, the settings its ghost is drawn with and where it stands with them (the tool's of now,
+    /// so that it goes with the wheel before the server has been asked again), and whether its preview is there to be seen.</summary>
+    internal (SetDown? Down, PropsToolSettings Tool, WorldPosition At, bool Ready) Drawn
     {
         get
         {
-            var tool = model.Tool;
-            return Shown is { } it ? (it, tool, Host()?.PreviewReady == true) : (null, tool, false);
+            var (snapshot, tool, _) = model.ReadPreviewState();
+            return Shown is { } it ? (it, tool, Moved(it, tool, it.Held, snapshot) ?? it.Asked, Host()?.PreviewReady == true) : (null, tool, default, false);
         }
     }
     /// <summary>Whether the crosshair is on what it set down (<see cref="HandPreview.IsAimedAt"/>).</summary>
@@ -256,10 +256,12 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     }
 
     /// <summary>The cells its model covers there; before the model's size is known, the one cell it stands in. An invisible wall always counts
-    /// as that one cell: who puts it down often stands inside the box round a turned one, where every click would then place it.</summary>
+    /// as that one cell: who puts it down often stands inside the box round a turned one, where every click would then place it. For one
+    /// of Shaper's pieces it is the cell of the spot it was put at: its own point is its middle, metres above or beside that.</summary>
     private CellBox? BoxOf(SetDown it)
     {
         var grid = session.Grid;
+        if (it.Tool.IsPiece) return CellBox.FromCorners(grid.CellOf(it.Point), grid.CellOf(it.Point));
         var turn = it.Held?.Turned(it.Tool) ?? PropGeometry.Rotation(it.Tool.Yaw, it.Tool.Pitch, it.Tool.Roll, it.Tool.FreeRotation);
         string? model = (it.Held?.Template ?? it.Tool.Template)?.Name;
         if (model is null || PropCatalogue.IsWall(model) || Bounds(model) is not { } bounds || !bounds.TryPlace(it.Asked, turn, new Vector3(it.Held?.Size ?? it.Tool.Scale), out var center, out var size))
@@ -287,7 +289,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             return true; // with the free hammer too: the notch then moves nothing
         }
         var tool = model.Tool;
-        if (shift && tool.IsPiece)
+        if (shift && tool.IsPiece && !tool.FreeHammer)
         {
             var sides = tool.Sides;
             model.Tool = tool.Sized(vertical ? sides with { Second = InvisiblePieces.Step(sides.Second, steps) }
@@ -361,7 +363,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             }));
             if (held?.Copy == true) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.keep_copying"), "Shift"));
             if (aim != HandAim.None) hints.Add(ShaperHint.Right(ShaperLocale.Get("props.hints.pick_up_again")));
-            if (tool.IsPiece) Sizes(hints, tool, held);
+            if (tool.IsPiece && !tool.FreeHammer) Sizes(hints, tool, held);
         }
         else if (tool.FreeHammer) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.place")));
         // a held invisible piece has its sizes to say, moved or copied

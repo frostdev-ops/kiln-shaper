@@ -168,7 +168,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     {
         try
         {
-            if (tool.Piece is not null) return PiecePlacing.At(new(point, inAir ? null : normal), tool, held, origin, cellSize);
+            if (tool.Piece is not null && !tool.FreeHammer) return PiecePlacing.At(new(point, inAir ? null : normal), tool, held, origin, cellSize);
             // on a surface with none under the pointer: it hangs there, as at the crosshair
             var p = PropGeometry.Snap(point, inAir && tool.Snap == PropSnap.Surface ? PropSnap.Free : tool.Snap, origin, cellSize, inAir ? null : point);
             p = new WorldPosition(p.X, p.Y + tool.Height, p.Z);
@@ -253,8 +253,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         if (modeOn && held is null && snapshot.Look is { } look) DrawLook(world, look, snapshot.Walls, Environment.TickCount64);
         if (!modeOn) return;
         // Set down, it stands there: as this ghost until its preview shows, and at the crosshair only where a click would move it.
-        var (down, now, ready) = placementTool.Drawn;
-        if (down is not null && !ready) Ghost(down.Asked, now, down.Held);
+        var (down, now, place, ready) = placementTool.Drawn;
+        if (down is not null && !ready) Ghost(place, now, down.Held);
         if (snapshot.Target is { } at && (down is null || !placementTool.AimedAt(down))) Ghost(at, tool, held);
 
         void Ghost(WorldPosition at, PropsToolSettings tool, PropHeld? held)

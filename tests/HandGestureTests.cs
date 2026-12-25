@@ -292,6 +292,49 @@ public sealed class HandGestureTests
         Assert.False(IsPreview(r.Transport.Sent[^1]));
     });
 
+    /// <summary>Of Shaper's own piece the spot counts too, not its middle, which is metres above it: a click there makes it, and one along it
+    /// moves it. Another size stands on the same spot, as its ghost does until the server has answered.</summary>
+    [Fact]
+    public void A_piece_is_made_by_a_click_on_the_spot_it_was_put_at() => Run(r =>
+    {
+        props = null;
+        Take(r, "wall");
+        var (model, tool) = props!.Value;
+        model.ChoosePiece(InvisiblePieces.WallTile);
+        model.Edit(t => t.Sized(new(16, 12)));
+        void Click(CellPos cell)
+        {
+            AimAt(r, cell);
+            var spot = r.Client.Grid.CenterOf(cell);
+            model.Target(spot, Vector3.UnitY, new PieceAim(spot, Vector3.UnitY));
+            r.Click();
+        }
+        Click(new(20, 6, 20));
+        var first = Assert.Single(r.Transport.Sent);
+        Assert.Equal((InvisiblePieces.Of(16, 12)!.Id.ToString("D"), "9.25"), (first.Args.Get("template"), first.Args.Get("y")));
+        r.Ready(first);
+        r.See();
+        Click(new(26, 6, 20));
+        var moved = r.Transport.Sent[^1];
+        Assert.Equal((2, true), (r.Transport.Sent.Count, IsPreview(moved)));
+
+        // sized before the server has answered: the ghost is where it is asked for next
+        model.Edit(t => t.Sized(new(16, 4)));
+        Assert.Equal(5.25, tool.Drawn.At.Y, 3);
+        r.Now += 1000;
+        tool.Tick();
+        r.Ready(r.Transport.Sent[^1]);
+        r.Now += 1000;
+        tool.Tick();
+        var sized = r.Transport.Sent[^1];
+        Assert.Equal((InvisiblePieces.Of(16, 4)!.Id.ToString("D"), "5.25"), (sized.Args.Get("template"), sized.Args.Get("y")));
+        r.Ready(sized);
+        r.See();
+        int sent = r.Transport.Sent.Count;
+        Click(new(26, 6, 20));
+        Assert.Equal((sent + 1, false), (r.Transport.Sent.Count, IsPreview(r.Transport.Sent[^1])));
+    });
+
     /// <summary>A zone stops a prop put down in the world: the switch on the card asks for it once more where it was set down, as it is in the
     /// hand now, and a click on that preview makes it. Set down elsewhere it is without the switch again.</summary>
     [Theory]

@@ -114,6 +114,23 @@ public sealed class InvisiblePieceOpsTests
         Assert.Equal(0, f.World.Groups);
     }
 
+    /// <summary>A size this server leaves out, or the game had no room for: said as that, not as nothing chosen.</summary>
+    [Fact]
+    public void A_size_that_is_not_there_is_named_as_that()
+    {
+        var f = Fixture(out _);
+        string none = ShaperLocale.Get("props.refusals.no_size"), size = P(32, 32).Id.ToString("D");
+        new MovePropsOperation(f.Props).Footprint(f.Context("prop-move", Held(4, size, 0)), out var refusal);
+        Assert.Contains(none, refusal!.Text);
+        new PlacePropOperation(f.Props).Footprint(f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", size)), out refusal);
+        Assert.Contains(none, refusal!.Text);
+        new PlacePropOperation(f.Props).Footprint(f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", "Prop_Nothing")), out refusal);
+        Assert.Contains(ShaperLocale.Get("props.refusals.pick_prop"), refusal!.Text);
+        f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3));
+        new MovePropsOperation(f.Props).Footprint(f.Context("prop-move", Held(4, size, 0)), out refusal);
+        Assert.Contains(ShaperLocale.Get("props.hands.pick_again"), refusal!.Text); // a chair has no size to choose
+    }
+
     [Fact]
     public async Task A_new_piece_gets_its_quarter_turn_and_no_other_kind_does()
     {
@@ -151,6 +168,13 @@ public sealed class InvisiblePieceOpsTests
 
         var none = Catalogue(() => [P(4, 3).Id.ToString(), P(8, 3).Id.ToString()]);
         Assert.Equal([games], none.Pictures("", InvisiblePieces.Category, "en").Select(t => t.Name));
+    }
+
+    [Fact]
+    public void The_two_pictures_are_drawn_and_not_the_same()
+    {
+        Assert.True(PanelArt.HasGlyph("piece.wall") && PanelArt.HasGlyph("piece.floor"));
+        Assert.NotEqual(PanelArt.Glyph("piece.wall", 255, 251, 236), PanelArt.Glyph("piece.floor", 255, 251, 236));
     }
 
     [Fact]
@@ -214,6 +238,20 @@ public sealed class InvisiblePieceOpsTests
     }
 
     [Fact]
+    public void Turning_freely_stays_on_when_a_picture_is_chosen()
+    {
+        using var model = Model();
+        model.Tool = new(Yaw: 45, FreeRotation: true);
+        model.ChoosePiece(InvisiblePieces.WallTile);
+        Assert.True(model.Tool.FreeRotation);
+        model.ChoosePiece(InvisiblePieces.FloorTile);
+        Assert.True(model.Tool.FreeRotation);
+        model.Tool = new(Yaw: 45);
+        model.ChoosePiece(InvisiblePieces.WallTile);
+        Assert.False(model.Tool.FreeRotation);
+    }
+
+    [Fact]
     public void Walls_and_floors_keep_their_own_last_sizes()
     {
         using var model = Model();
@@ -262,6 +300,21 @@ public sealed class InvisiblePieceOpsTests
         Assert.Equal(new PieceSides(8, 3), model.Tool.Wall);
     }
 
+    /// <summary>The same piece stood on its other side is another size to the player.</summary>
+    [Fact]
+    public void Sides_swapped_on_a_piece_that_is_put_down_stay_the_last_ones()
+    {
+        var (session, model) = Aimed(Looked(P(6, 2), Quaternion.Identity));
+        using var lease = model;
+        model.PickUp(copy: false);
+        model.Edit(t => t with { Wall = new(2, 6) });
+        var draft = model.HeldDraft(new(1, 2, 3), false, false)!;
+        Assert.Equal((P(6, 2).Id.ToString("D"), "1"), (draft.Parameters!["piece"], draft.Parameters["quarter"]));
+        session.Answer(2, "prop-move", new ShaperArgs().Set("kind", "prop-held").Set("held", draft.Parameters["held"]));
+        Assert.Null(model.Held);
+        Assert.Equal(new PieceSides(2, 6), model.Tool.Wall);
+    }
+
     [Fact]
     public void Place_more_takes_the_pieces_size_and_turn()
     {
@@ -296,6 +349,22 @@ public sealed class InvisiblePieceOpsTests
         var before = model.Tool;
         Assert.True(tool.TryWheel(1, KeyMods.Shift, false));
         Assert.Equal(before, model.Tool);
+    }
+
+    /// <summary>With the free hammer the game's own piece is what is placed: no size of the picture chosen before.</summary>
+    [Fact]
+    public void The_free_hammer_has_no_sizes_and_aims_as_before()
+    {
+        using var model = Model();
+        var tool = new PropsPlacementTool(model, new PropsClientTests.Session(), _ => true);
+        model.ChoosePiece(InvisiblePieces.WallTile);
+        model.Edit(t => t with { FreeHammer = true });
+        var sides = model.Tool.Wall;
+        tool.TryWheel(1, KeyMods.Shift, false);
+        Assert.Equal(sides, model.Tool.Wall);
+        Assert.DoesNotContain(ShaperLocale.Get("props.hints.width"), (PropsPlacementTool.Hint(model) ?? []).Select(h => h.Label));
+        var at = new WorldPosition(3.25, 51.125, 8.75);
+        Assert.Equal(at, PropsClientRuntime.Pointed(new(Template: InvisiblePieces.WallTile, FreeHammer: true), default, .5, at, false, Vector3.UnitY));
     }
 
     [Fact]

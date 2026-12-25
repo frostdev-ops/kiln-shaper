@@ -393,8 +393,37 @@ public sealed class PropWorldKilnTests
         Assert.Equal(3, kiln.ShapeReads);
     }
 
+    /// <summary>A size the game had no room for would be refused when it is placed: it isn't offered, the others are, and the log says it
+    /// once.</summary>
+    [Fact]
+    public void A_piece_the_game_didn_t_take_is_not_offered_and_told_once()
+    {
+        InvisiblePiece full = InvisiblePieces.Of(32, 32)!, fine = InvisiblePieces.Of(4, 3)!;
+        var told = new List<string>();
+        var offering = new KilnPropWorld(() => [], kiln, history, told.Add);
+        try
+        {
+            Assert.Null(offering.Catalogue.ResolveObject(fine.Id)); // not defined: as without them
+            InvisiblePieces.DefineOverride = _ => { };
+            InvisiblePieces.Define(_ => { });
+            kiln.Definitions = [new(GameDataSection.Templates, full.Id, 0, full.Name, "", "error", "KilnShaper", null, false, "the table is full", [], "{}")];
+            offering.Reset();
+            told.Clear();
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.NotNull(offering.Catalogue.ResolveObject(fine.Id));
+                Assert.Null(offering.Catalogue.ResolveObject(full.Id));
+            }
+            string line = Assert.Single(told, l => l.Contains("invisible", StringComparison.Ordinal));
+            Assert.Contains("1 of the 55", line);
+            Assert.Contains("the table is full", line);
+        }
+        finally { InvisiblePieces.Forget(); }
+    }
+
     private sealed class FakeKiln : IPropKiln
     {
+        public IReadOnlyList<GameDataDefinition> Definitions { get; set; } = [];
         public bool DataReady { get; set; } = true;
         public int ShapeReads;
         public System.Text.Json.Nodes.JsonNode? Shapes(Guid template)

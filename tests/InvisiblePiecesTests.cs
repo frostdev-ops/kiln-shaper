@@ -125,7 +125,7 @@ public sealed class InvisiblePiecesTests
     }
 
     [Fact]
-    public void Every_size_is_defined_and_one_that_fails_keeps_the_others_but_offers_none()
+    public void Every_size_is_defined_and_one_that_fails_leaves_only_itself_out()
     {
         try
         {
@@ -144,9 +144,39 @@ public sealed class InvisiblePiecesTests
                 made.Add(clone.Name);
             };
             Assert.False(InvisiblePieces.Define(warned.Add));
-            Assert.False(InvisiblePieces.Defined);
+            Assert.True(InvisiblePieces.Defined);
             Assert.Equal(54, made.Count); // a save may hold any of them
-            Assert.Contains("no room", Assert.Single(warned));
+            string line = Assert.Single(warned);
+            Assert.Contains("1 of the 55", line);
+            Assert.Contains("no room", line);
+            var listed = InvisiblePieces.With([Theirs]);
+            Assert.Equal(55, listed.Count); // the chair and the other 54
+            Assert.DoesNotContain(listed, t => t.Id == InvisiblePieces.Of(8, 2)!.Id);
+        }
+        finally { InvisiblePieces.Forget(); }
+    }
+
+    private static readonly TemplateInfo Theirs = new(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, true);
+
+    private static GameDataDefinition Told(Guid id, string state, string? error = null) =>
+        new(GameDataSection.Templates, id, 0, "", "", state, "KilnShaper", null, false, error, [], "{}");
+
+    /// <summary>Kiln tells only once a world has loaded that the game had no room for one.</summary>
+    [Fact]
+    public void A_size_the_game_had_no_room_for_is_left_out_and_no_other()
+    {
+        try
+        {
+            InvisiblePieces.DefineOverride = _ => { };
+            InvisiblePieces.Define(_ => { });
+            Guid full = InvisiblePieces.Of(32, 32)!.Id, fine = InvisiblePieces.Of(1, 1)!.Id;
+            var refused = InvisiblePieces.Refused([Told(full, "error", "the table is full"), Told(fine, "registered"),
+                Told(InvisiblePieces.Of(2, 1)!.Id, "pending"), Told(Guid.NewGuid(), "error", "another mod's")]);
+            Assert.Equal((full, "the table is full"), (Assert.Single(refused).Key, refused[full]));
+            var listed = InvisiblePieces.With([Theirs], [.. refused.Keys]);
+            Assert.Equal(55, listed.Count);
+            Assert.DoesNotContain(listed, t => t.Id == full);
+            Assert.Contains(listed, t => t.Id == fine);
         }
         finally { InvisiblePieces.Forget(); }
     }
@@ -157,7 +187,8 @@ public sealed class InvisiblePiecesTests
         InvisiblePieces.Forget();
         var warned = new List<string>();
         Assert.False(InvisiblePieces.Define(warned.Add));
-        Assert.Single(warned);
+        Assert.False(InvisiblePieces.Defined);
+        Assert.Contains("55 of the 55", Assert.Single(warned));
         IReadOnlyList<TemplateInfo> theirs = [new(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, true)];
         Assert.Same(theirs, InvisiblePieces.With(theirs));
     }

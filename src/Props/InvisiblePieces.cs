@@ -77,49 +77,52 @@ internal static class InvisiblePieces
 
     public static PropModelBox ModelBox(InvisiblePiece piece) => new(-piece.Half, piece.Half, 1);
 
-    /// <summary>Whether the pieces are defined here; false: they aren't offered, and nothing else changes.</summary>
-    public static bool Defined { get; private set; }
+    private static readonly HashSet<Guid> taken = [];
+
+    /// <summary>Kiln took at least one size at load. Whether the game then knows it is told once a world has loaded (<see cref="With"/>).</summary>
+    public static bool Defined => taken.Count > 0;
 
     /// <summary>Tests: what defines a copy, in Kiln's place.</summary>
     internal static Action<GameDataClone>? DefineOverride { get; set; }
 
     /// <summary>Tests: as before <see cref="Define"/>.</summary>
-    internal static void Forget() => (Defined, DefineOverride) = (false, null);
+    internal static void Forget()
+    {
+        taken.Clear();
+        DefineOverride = null;
+    }
 
-    /// <summary>Defines every size (both halves, at load). One that fails doesn't stop the others: a save may hold any of them.</summary>
-    /// <param name="warn">The mod's log: one line when they can't be offered.</param>
+    /// <summary>Defines every size (both halves, at load), always: a save may hold any of them, and the game drops the objects of one it
+    /// doesn't know. So no question whether this Kiln can comes first, and one that fails doesn't stop the others.</summary>
+    /// <param name="warn">The mod's log: one line when some or all couldn't be defined.</param>
+    /// <returns>Whether Kiln took every size.</returns>
     public static bool Define(Action<string> warn)
     {
-        Defined = false;
-        var define = DefineOverride;
-        int failed = 0;
+        taken.Clear();
+        var define = DefineOverride ?? InKiln;
         string why = "";
-        try
-        {
-            if (define is null)
-            {
-                if (!Content.GameDataAvailable || !Capabilities.Is(Capability))
-                {
-                    warn("Kiln Shaper: invisible walls and floors in your own sizes are off: this Kiln can't copy the game's templates here.");
-                    return false;
-                }
-                define = clone => Content.Templates.Define(clone);
-            }
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            warn($"Kiln Shaper: invisible walls and floors in your own sizes are off: {e.Message}");
-            return false;
-        }
         foreach (var piece in All)
         {
-            try { define(Clone(piece)); }
-            catch (Exception e) when (e is not OutOfMemoryException) { failed++; why = e.Message; }
+            try
+            {
+                define(Clone(piece));
+                taken.Add(piece.Id);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { why = e.Message; }
         }
-        if (failed > 0)
-            warn($"Kiln Shaper: invisible walls and floors in your own sizes are off: {failed} of {All.Count} couldn't be defined ({why}).");
-        return Defined = failed == 0;
+        if (taken.Count < All.Count) warn(Missing(All.Count - taken.Count, why));
+        return taken.Count == All.Count;
     }
+
+    // No check first, on purpose: Kiln keeps a definition until a world loads and says itself when it can't.
+#pragma warning disable KILN121
+    private static void InKiln(GameDataClone clone) => Content.Templates.Define(clone);
+#pragma warning restore KILN121
+
+    /// <summary>The server's log line about sizes that aren't there: what that means for a world that holds them.</summary>
+    internal static string Missing(int count, string why) =>
+        $"Kiln Shaper: {count} of the {All.Count} sizes of invisible walls and floors aren't there ({why}). They aren't offered, and " +
+        "any that stand in a world loaded now are missing from it and from its next save.";
 
     /// <summary>The copy of the game's invisible wall that is <paramref name="piece"/>.</summary>
     internal static GameDataClone Clone(InvisiblePiece piece)
@@ -146,9 +149,16 @@ internal static class InvisiblePieces
     }
 
     /// <summary>The server's template list with the pieces in it: Kiln's own gains a copy only once it reads the game's templates
-    /// again.</summary>
-    public static IReadOnlyList<TemplateInfo> With(IReadOnlyList<TemplateInfo> templates) =>
-        !Defined || templates.Count == 0 ? templates : [.. templates.Where(t => Find(t.Id) is null), .. Listed()];
+    /// again. A size the game couldn't take is left out, and only that one.</summary>
+    /// <param name="refused">Those sizes (<see cref="Refused"/>).</param>
+    public static IReadOnlyList<TemplateInfo> With(IReadOnlyList<TemplateInfo> templates, IReadOnlyCollection<Guid>? refused = null) =>
+        !Defined || templates.Count == 0 ? templates
+            : [.. templates.Where(t => Find(t.Id) is null), .. Listed().Where(t => taken.Contains(t.Id) && refused?.Contains(t.Id) != true)];
+
+    /// <summary>The sizes that didn't get into the game when its world loaded (its room for objects was full, say), and why.</summary>
+    public static IReadOnlyDictionary<Guid, string> Refused(IEnumerable<GameDataDefinition> definitions) =>
+        definitions.Where(d => d.Section == GameDataSection.Templates && d.State == "error" && Find(d.Guid) is not null)
+            .GroupBy(d => d.Guid).ToDictionary(g => g.Key, g => g.First().Error ?? "no reason given");
 
     internal static IEnumerable<TemplateInfo> Listed() => All.Select(p =>
         new TemplateInfo(p.Id, p.Name, p.Template.DisplayName, TemplateKind.Other, false, false, false));

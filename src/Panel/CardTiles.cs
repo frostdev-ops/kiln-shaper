@@ -55,18 +55,26 @@ internal sealed class CardTiles
         texts.Begin(k);
     }
 
-    /// <summary>The next picture; true when it was clicked. <paramref name="icon"/>: the item it shows (0: a hammer).</summary>
-    public bool Tile(string id, uint icon, string name, bool selected)
+    /// <summary>The next picture; true when it was clicked. <paramref name="icon"/>: the item it shows (0: <paramref name="glyph"/>, or a
+    /// hammer).</summary>
+    public bool Tile(string id, uint icon, string name, bool selected, UiImage? glyph = null)
     {
         var k = kit!;
         float x = left + count % grid.Columns * k.U(grid.Place + CardTileGrid.GapUnits), y = top + count / grid.Columns * k.U(grid.Row), side = k.U(grid.Side);
         count++;
         var (clicked, item) = FeelDraw.Slot(k, id, x, y, x + side, y + side, icon == 0 ? null : Ui.ItemImage(new(icon)), selected);
-        if (icon == 0) k.IconOr("icons.genericIcons.build", x + side * .2f, y + side * .2f, side * .6f, Color.White);
+        if (icon == 0) Drawn(k, glyph, x, y, side);
         var words = texts.Fit(name, GameTextStyle.UiControl, CardTileGrid.NameUnits * text, CardTileGrid.NameLeast, k.U(grid.Place), k.U(grid.NameHeight), CardTileGrid.NameLines);
         BlueprintTexts.Draw(k, words, x, y + side + k.U(CardTileGrid.NameGapUnits), GameTextStyle.UiControl, selected ? UiToken.Ink : UiToken.Sub);
         if (item.Hovered && words.Cut) k.Tip(x, y - k.U(22), name, right); // a name of a mod's own, longer than any the game has
         return clicked;
+    }
+
+    /// <summary>What a slot shows without an item: Shaper's own icon, or a hammer.</summary>
+    internal static void Drawn(UiKit k, UiImage? glyph, float x, float y, float side)
+    {
+        if (glyph is null) k.IconOr("icons.genericIcons.build", x + side * .2f, y + side * .2f, side * .6f, Color.White);
+        else PanelLayout.Picture(k.Draw, k, glyph, x + side * .14f, y + side * .14f, side * .72f);
     }
 
     /// <summary>The pictures' space, as an item: the card never ends on a bare cursor move.</summary>

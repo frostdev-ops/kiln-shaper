@@ -435,7 +435,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         int keptItems = 0;
         if (Id == "prop-place")
         {
-            var template = ResolvePlaceable(args.GetString("template")) ?? throw new ArgumentException(ShaperLocale.In(language, "props.refusals.pick_prop"));
+            var template = ResolvePlaceable(args.GetString("template")) ?? throw new ArgumentException(MissingSize(args.GetString("template"), language)
+                ?? ShaperLocale.In(language, "props.refusals.pick_prop"));
             var pos = Position(args, "x", "y", "z", required: true);
             // prop-hands: Place more sends the size it read from an object; bounded here, the server's call.
             float size = 1;
@@ -560,6 +561,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         bool resized = args.Has("piece") || args.Has("quarter");
         if (resized)
         {
+            if (InvisiblePieces.Find(prop.Template) is not null && MissingSize(args.GetString("piece"), language) is { } missing) throw new ArgumentException(missing);
             if (InvisiblePieces.Find(prop.Template) is null || ResolvePlaceable(args.GetString("piece")) is not { } other ||
                 InvisiblePieces.Find(other.Id) is null || !args.TryGetLong("quarter", out long quarters) || quarters is < -1 or > 1)
                 throw new ArgumentException(ShaperLocale.In(language, "props.hands.pick_again"));
@@ -586,6 +588,12 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
     /// edit takes (Place more's eyedropper: trees, stations, chests).</summary>
     private PropTemplate? ResolvePlaceable(string value) =>
         Props.Catalogue.Resolve(value) ?? (Guid.TryParse(value, out var id) ? Props.Catalogue.ResolveObject(id) : null);
+
+    /// <summary>What to say when <paramref name="value"/> is a size of Shaper's invisible pieces that can't be placed here: the server
+    /// leaves it out, or it didn't get into the game. Null: it can, or it is no piece.</summary>
+    private string? MissingSize(string value, string language) =>
+        (Guid.TryParse(value, out var id) ? InvisiblePieces.Find(id) : InvisiblePieces.Find(value)) is not null && ResolvePlaceable(value) is null
+            ? ShaperLocale.In(language, "props.refusals.no_size") : null;
 
     /// <summary>prop-hands: forgets the staged put-down of the pick-up <paramref name="token"/> (the player put the object back),
     /// so an Enter after that can't move it. True when there was one.</summary>

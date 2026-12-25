@@ -243,10 +243,10 @@ public sealed class PropsClientModel : IDisposable
             if (disposed || held is not null && tool.Template?.Id == tile.Id) return;
             var was = held is not null && before is { } b ? b : tool;
             var own = was.Own ?? new(was.Yaw, was.Pitch, was.Roll, was.FreeRotation);
-            double yaw = was.IsPiece ? was.Yaw : own.Yaw;
+            var (yaw, free) = was.IsPiece ? (was.Yaw, was.FreeRotation) : (own.Yaw, own.Free);
             tool = tool with
             {
-                Template = tile, Yaw = yaw, Pitch = tile.Id == InvisiblePieces.FloorTile.Id ? 90 : 0, Roll = 0, FreeRotation = yaw % 15 != 0,
+                Template = tile, Yaw = yaw, Pitch = tile.Id == InvisiblePieces.FloorTile.Id ? 90 : 0, Roll = 0, FreeRotation = free || yaw % 15 != 0,
                 Scale = 1, Refund = false, FreeHammer = false, Own = own,
             };
         }
@@ -466,7 +466,7 @@ public sealed class PropsClientModel : IDisposable
                 if (before is { } b)
                 {
                     // a size the player changed on the held piece stays the last one picked
-                    var resized = tool.Piece is { } piece && piece.Id != h.Template.Id ? tool : null;
+                    var resized = tool.Piece is { } piece && (piece.Id != h.Template.Id || tool.Quarter != h.Quarters) ? tool : null;
                     tool = Restored(tool, b);
                     if (resized is not null) tool = resized.IsFloor ? tool with { Floor = resized.Floor } : tool with { Wall = resized.Wall };
                 }

@@ -18,6 +18,9 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
     /// refused one that <see cref="Anyway"/> is for. Null: none.</summary>
     internal PanelDraft? ShownChange { get; init; }
 
+    /// <summary>One of Shaper's own line icons (<see cref="PanelArt"/>), for a tile or an entry the game has no picture for.</summary>
+    internal Func<string, UiImage?> Glyph { get; init; } = static _ => null;
+
     /// <summary>The side of the world that is on the player's side (null: they look north), for left, right and away.</summary>
     internal Selections.ShaperFace? ToViewer { get; init; }
 

@@ -48,7 +48,7 @@ internal sealed class PropPreviewLookup
 
     public void Update(IShaperSession session, string? key, long now)
     {
-        if (string.IsNullOrEmpty(key)) { Clear(); return; }
+        if (string.IsNullOrEmpty(key) || InvisiblePieces.Find(key) is not null) { Clear(); return; } // Read knows Shaper's own pieces
         var old = Volatile.Read(ref current);
         if (old is not null && old.Key == key && now < old.NextRead) return;
         // Keep a good outline visible during a periodic refresh, but never for a different template.
@@ -72,15 +72,15 @@ internal sealed class PropPreviewLookup
 
     internal PropModelBox? Read(string? key)
     {
+        // Shaper's own pieces by their size, at once: another size is another template, and its outline would be gone for a tick.
+        if (InvisiblePieces.Find(key) is { } piece) return InvisiblePieces.ModelBox(piece);
         var found = Volatile.Read(ref current);
         return found?.Key == key ? found?.Box : null;
     }
 
     private static PropModelBox? Measure(string name)
     {
-        // Shaper's own pieces by their size: the game data of a copy may still show the box it was copied from.
-        if (InvisiblePieces.Find(name) is { } piece) return InvisiblePieces.ModelBox(piece);
-        // An invisible wall has no model: what it blocks is all there is to show.
+        // An invisible wall of the game's has no model: what it blocks is all there is to show.
         if (PropCatalogue.IsWall(name))
             return Capabilities.Is("kiln.gamedata") ? WallBox(Content.Templates.Get(name)?.GetJson("ColliderResourceComponent")) : null;
         if (!Capabilities.Is("visuals.model_ref")) return null;

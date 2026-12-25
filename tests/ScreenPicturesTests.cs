@@ -150,6 +150,15 @@ public sealed class ScreenPicturesTests
             ("16x-props-floor-stopped-position", true, s => { s.ModeOn(); s.PieceInHand(floor: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),
             ("16y-props-wall-held-stopped-position", true, s => { s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),
             ("16z-props-wall-held-stopped-choose-korean", true, s => { s.Korean(); s.ModeOn(); s.PieceHeld(); s.Calm(); s.Open("props"); s.Run(300); s.ZoneStops(); }),
+            // any other prop held on the same page, which has the most rows: moved, copied, at a size of its own, after a refusal
+            ("16za-props-held-position", true, s => { s.ModeOn(); s.PropHeld(copy: false); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zb-props-held-copy-position", true, s => { s.ModeOn(); s.PropHeld(copy: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zc-props-held-copy-sized-position", true, s => { s.ModeOn(); s.PropHeld(copy: true, size: 1.5f); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zd-props-held-copy-sized-stopped-position", true, s => { s.ModeOn(); s.PropHeld(copy: true, size: 1.5f); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),
+            ("16ze-props-held-copy-sized-position-korean", true, s => { s.Korean(); s.ModeOn(); s.PropHeld(copy: true, size: 1.5f); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zf-props-held-change", true, s => { s.ModeOn(); s.PropHeld(copy: false); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
+            ("16zg-props-wall-held-copy-position", true, s => { s.ModeOn(); s.PieceHeld(copy: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zh-props-floor-korean", true, s => { s.Korean(); s.ModeOn(); s.PieceInHand(floor: true); s.Calm(); s.Open("props"); }),
             ("16n-props-opened-when-stopped-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(() => s.ZoneStops()); s.PropStopped(); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("17b-area-grid-card", true, s => { s.ModeOn(); s.MarkArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.Open("area"); }),
@@ -947,21 +956,29 @@ internal sealed unsafe class ScreenStage : IDisposable
 
     /// <summary>One of them picked up from the world, as the pick-up key leaves the tool. The harness has no living player, so the
     /// hand is filled for the picture itself: a tick would put the object back.</summary>
-    public void PieceHeld()
+    public void PieceHeld(bool copy = false)
     {
         PieceInHand(floor: false);
         On(() => KilnShaper.Props.PropsClientModels.For(client!).Edit(t => t with { Wall = new(16, 12) }));
-        beforeShot = () =>
-        {
-            var model = KilnShaper.Props.PropsClientModels.For(client!);
-            var piece = KilnShaper.Props.InvisiblePieces.Of(16, 12)!;
-            var held = new KilnShaper.Props.PropHeld(41, "Invisible wall 16 × 12 m", piece.Template, System.Numerics.Quaternion.Identity, 1, false, "shown")
-            { Tile = KilnShaper.Props.InvisiblePieces.WallTile };
-            var field = model.GetType().GetField("held", ScreenLibrary.Any)!;
-            field.SetValue(model, held);
-            for (int i = 0; i < 3; i++) Frame(); // the card's height follows what it drew last
-        };
+        Held(new(41, "Invisible wall 16 × 12 m", KilnShaper.Props.InvisiblePieces.Of(16, 12)!.Template, System.Numerics.Quaternion.Identity, 1, copy, "shown")
+            { Tile = KilnShaper.Props.InvisiblePieces.WallTile });
     }
+
+    /// <summary>A prop picked up from the world, the same way.</summary>
+    public void PropHeld(bool copy, float size = 1)
+    {
+        PropInHand();
+        On(() => KilnShaper.Props.PropsClientModels.For(client!).Edit(t => t with { Scale = size }));
+        var template = KilnShaper.Props.PropsClientModels.For(client!).Tool.Template!;
+        Held(new(41, template.DisplayName, template, System.Numerics.Quaternion.Identity, size, copy, "shown"));
+    }
+
+    private void Held(KilnShaper.Props.PropHeld held) => beforeShot = () =>
+    {
+        var model = KilnShaper.Props.PropsClientModels.For(client!);
+        model.GetType().GetField("held", ScreenLibrary.Any)!.SetValue(model, held);
+        for (int i = 0; i < 24; i++) Frame(); // the card's height follows what it drew last
+    };
     private Action? beforeShot;
 
     /// <summary>A click on a card's tile: the tool, and the card stays.</summary>
@@ -1100,10 +1117,14 @@ internal static class MadeUp
                 string kind = r.Args.Get("category") ?? "All", search = r.Args.GetString("search");
                 var props = PropNames.Select((n, i) => new PropTemplate(new Guid(i + 1, 1, 1, new byte[8]), n.Replace(" ", ""), Name(n), Name(Kinds[i % Kinds.Length]), 6000u + (uint)i))
                     .Where(p => (kind == "All" || p.Category == kind) && p.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+                // Shaper's two pictures and the game's walls, first in the list as in their own category
+                PropTemplate[] walls = [KilnShaper.Props.InvisiblePieces.WallTile, KilnShaper.Props.InvisiblePieces.FloorTile,
+                    .. new[] { "", "_Wide", "_mini" }.Select((n, i) => new PropTemplate(new Guid(i + 1, 2, 1, new byte[8]), "Collider_OpenWorld_Blocking" + n, "Blocking" + n, KilnShaper.Props.InvisiblePieces.Category))];
+                if (kind == "All" || kind == KilnShaper.Props.InvisiblePieces.Category) props = [.. walls, .. props];
                 int offset = Math.Clamp(r.Args.GetInt("offset"), 0, props.Length);
                 var page = props.Skip(offset).Take(PropChoiceWire.PageSize).ToArray();
                 var data = new ShaperArgs().Set("kind", r.Op).Set("offset", offset).Set("next", offset + page.Length < props.Length ? offset + page.Length : -1).Set("total", props.Length)
-                    .Set("categories", JsonSerializer.Serialize(Kinds.Select(Name))).Set("cellSize", .5).Set("originX", 0d).Set("originY", 0d).Set("originZ", 0d);
+                    .Set("categories", JsonSerializer.Serialize(Kinds.Select(Name).Append(KilnShaper.Props.InvisiblePieces.Category))).Set("cellSize", .5).Set("originX", 0d).Set("originY", 0d).Set("originZ", 0d);
                 for (int i = 0; i < page.Length; i++) data.Set("p" + i, PropChoiceWire.Encode(page[i]));
                 return Ok(r, Text("props.list_ready"), data);
             case "chest-catalog":
