@@ -349,7 +349,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
             container.Foot.Say(ShaperLocale.Get("props.panel.how", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
 
-        // 1.13.0: an invisible wall's or floor's two sides, where the player looks after picking its picture or picking one up.
+        // 1.13.0: an invisible wall's or floor's two sides, where the player looks after picking its picture or picking one up; and
+        // beside them whether it holds water (1.14.0).
         void Sizes()
         {
             if (!tool.IsPiece) return;
@@ -360,8 +361,9 @@ public sealed class PropsPanelTab : IShaperPanelTab
             // as the hint row and its name say it: a wall tilted until it lies flat has a length
             int second = Side("props.piece.second", PiecePlacing.Flat(PiecePlacing.Turn(tool, model.Held)) ? ShaperLocale.Get("props.panel.piece_length") : ShaperLocale.Get("props.panel.piece_height"),
                 sides.Second, beside: true);
-            if (width == 0 && second == 0) return;
-            tool = tool.Sized(new(InvisiblePieces.Step(sides.Width, width), InvisiblePieces.Step(sides.Second, second)));
+            bool water = tool.HoldsWater, switched = CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.piece_water") + "##props.piece.water", ref water, beside: true);
+            if (width == 0 && second == 0 && !switched) return;
+            tool = tool.Sized(new(InvisiblePieces.Step(sides.Width, width), InvisiblePieces.Step(sides.Second, second))) with { HoldsWater = water };
             Commit();
             Resized();
 
@@ -372,7 +374,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             }
         }
 
-        // The preview this card asked for shows the old size: it is asked for again for the same spot. What the placement tool set
+        // The preview this card asked for shows the old piece: it is asked for again for the same spot. What the placement tool set
         // down asks again by itself (PropsPlacementTool.Tick).
         void Resized()
         {

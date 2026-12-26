@@ -159,6 +159,10 @@ public sealed class ScreenPicturesTests
             ("16zf-props-held-change", true, s => { s.ModeOn(); s.PropHeld(copy: false); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
             ("16zg-props-wall-held-copy-position", true, s => { s.ModeOn(); s.PieceHeld(copy: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
             ("16zh-props-floor-korean", true, s => { s.Korean(); s.ModeOn(); s.PieceInHand(floor: true); s.Calm(); s.Open("props"); }),
+            // one that holds water, with its name over the world
+            ("16zi-props-wall-water", true, s => { s.ModeOn(); s.PieceInHand(floor: false, water: true); s.Calm(); s.Open("props"); }),
+            ("16zj-props-floor-water-korean", true, s => { s.Korean(); s.ModeOn(); s.PieceInHand(floor: true, water: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zk-props-wall-water-in-hand", false, s => { s.ModeOn(); s.PieceInHand(floor: false, water: true); s.Calm(); }),
             ("16n-props-opened-when-stopped-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(() => s.ZoneStops()); s.PropStopped(); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("17b-area-grid-card", true, s => { s.ModeOn(); s.MarkArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.Open("area"); }),
@@ -951,8 +955,12 @@ internal sealed unsafe class ScreenStage : IDisposable
     });
 
     /// <summary>One of Shaper's invisible pieces picked from the pictures.</summary>
-    public void PieceInHand(bool floor) => On(() => KilnShaper.Props.PropsClientModels.For(client!)
-        .ChoosePiece(floor ? KilnShaper.Props.InvisiblePieces.FloorTile : KilnShaper.Props.InvisiblePieces.WallTile));
+    public void PieceInHand(bool floor, bool water = false) => On(() =>
+    {
+        var model = KilnShaper.Props.PropsClientModels.For(client!);
+        model.ChoosePiece(floor ? KilnShaper.Props.InvisiblePieces.FloorTile : KilnShaper.Props.InvisiblePieces.WallTile);
+        if (water) model.Edit(t => t with { HoldsWater = true });
+    });
 
     /// <summary>One of them picked up from the world, as the pick-up key leaves the tool. The harness has no living player, so the
     /// hand is filled for the picture itself: a tick would put the object back.</summary>

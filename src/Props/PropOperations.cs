@@ -557,7 +557,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             throw new ArgumentException(far);
         var template = Props.Catalogue.ResolveObject(prop.Template) ?? throw new ArgumentException(ShaperLocale.In(language, "props.hands.cant_pick_up"));
         var rotation = Quaternion.Normalize(Rotation(args) * prop.Rotation);
-        // Another size for an invisible piece: only a piece becomes a piece, with the quarter its new sides stand for.
+        // Another size for an invisible piece, or the same that holds water: only a piece becomes a piece, with the quarter its new sides
+        // stand for.
         bool resized = args.Has("piece") || args.Has("quarter");
         if (resized)
         {
@@ -592,8 +593,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
     /// <summary>What to say when <paramref name="value"/> is a size of Shaper's invisible pieces that can't be placed here: the server
     /// leaves it out, or it didn't get into the game. Null: it can, or it is no piece.</summary>
     private string? MissingSize(string value, string language) =>
-        (Guid.TryParse(value, out var id) ? InvisiblePieces.Find(id) : InvisiblePieces.Find(value)) is not null && ResolvePlaceable(value) is null
-            ? ShaperLocale.In(language, "props.refusals.no_size") : null;
+        (Guid.TryParse(value, out var id) ? InvisiblePieces.Find(id) : InvisiblePieces.Find(value)) is { } piece && ResolvePlaceable(value) is null
+            ? piece.Water ? ShaperLocale.In(language, "props.refusals.no_size_water") : ShaperLocale.In(language, "props.refusals.no_size") : null;
 
     /// <summary>prop-hands: forgets the staged put-down of the pick-up <paramref name="token"/> (the player put the object back),
     /// so an Enter after that can't move it. True when there was one.</summary>

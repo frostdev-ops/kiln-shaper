@@ -295,12 +295,17 @@ the category **Invisible walls**, and a search for wall, floor, roof or ceiling 
 | **Width** and **Height** or **Length** on the card | Set the size |
 | <kbd>Shift</kbd> + wheel | Wider or narrower |
 | <kbd>Shift</kbd> + <kbd>Q</kbd> + wheel | Taller, or longer for a floor |
+| **Holds water** on the card | On: water can't run through it. Off: it does |
 
 With **On a surface** it stands or lies on the ground you aim at, hangs under a ceiling, and touches a wall you aim at
 from the side. With **On the grid** and a straight turn its faces lie on the grid. To change the size of one that
 stands, pick it up with <kbd>F</kbd>, set the size and put it down: it is replaced, and Undo brings the old one back.
 <kbd>C</kbd> copies it, also in another size, and <kbd>E</kbd> places more of the same size and turn. Nobody sees a
 piece in the game; Shaper draws its outline while you use the Props tool.
+
+**Holds water** is off until you turn it on. To change a wall or floor that stands, also one from before 1.14.0, pick it
+up, turn the switch and put it down. Water finds every gap, so let the pieces of a basin touch each other and the ground:
+**On the grid** and a straight turn do that.
 
 These pieces are part of Kiln Shaper: a world loses them when the mod is removed, or when an older version is put back.
 

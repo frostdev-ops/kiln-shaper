@@ -3521,6 +3521,8 @@
       "not_a_prop": "This object can't be edited as a prop.",
       "pick_prop": "Choose an available prop first.",
       "no_size": "This server doesn't have invisible walls and floors in that size. Choose another size.",
+      // "Holds water" as in props.panel.piece_water
+      "no_size_water": "This server doesn't have invisible walls and floors that hold water in that size. Choose another size, or turn Holds water off.",
       "bad_size": "Choose a valid size.",
       "aim_prop": "Aim at a prop first.",
       "prop_not_there": "That prop is no longer there.",
@@ -3726,6 +3728,9 @@
       "floor": "Invisible floor",
       "wall_size": "Invisible wall {0} × {1} m",
       "floor_size": "Invisible floor {0} × {1} m",
+      // the same for one that holds water
+      "wall_size_water": "Invisible wall {0} × {1} m, holds water",
+      "floor_size_water": "Invisible floor {0} × {1} m, holds water",
       "game_wall": "Game's invisible wall {0} × {1} m",
       "game_block": "Game's invisible block {0} m",
       // the same under a picture, where the full names don't fit
@@ -3768,6 +3773,8 @@
       "piece_width": "Width",
       "piece_height": "Height",
       "piece_length": "Length",
+      // a switch beside the two sides: water can't run through it
+      "piece_water": "Holds water",
       "metres": "{0} m",
       // A label before three buttons: "On a surface", "On the grid", "In the air".
       "where": "Put it",

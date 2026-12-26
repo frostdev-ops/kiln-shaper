@@ -7,19 +7,20 @@ using Kiln;
 namespace KilnShaper.Props;
 
 /// <summary>One size of Shaper's invisible wall, which is its floor and its roof too: the two sides in metres, the longer first. Its own
-/// point is its middle; its local X is the long side, Y the short side, Z its thickness. <paramref name="Name"/> and
-/// <paramref name="Id"/> are written into players' saves: they may never change.</summary>
-internal sealed record InvisiblePiece(int Long, int Short, string Name, Guid Id, uint Hash)
+/// point is its middle; its local X is the long side, Y the short side, Z its thickness. <paramref name="Water"/>: it holds water back
+/// (1.14.0). <paramref name="Name"/> and <paramref name="Id"/> are written into players' saves: they may never change.</summary>
+internal sealed record InvisiblePiece(int Long, int Short, bool Water, string Name, Guid Id, uint Hash)
 {
     /// <summary>Half its box, along its own axes.</summary>
     public Vector3 Half => new(Long / 2f, Short / 2f, InvisiblePieces.Thickness / 2);
 
     /// <summary>It as the placement tool and the server's lists know a kind of object.</summary>
-    public PropTemplate Template { get; } = new(Id, Name, FormattableString.Invariant($"Invisible wall {Long} × {Short} m"), InvisiblePieces.Category);
+    public PropTemplate Template { get; } = new(Id, Name, FormattableString.Invariant($"Invisible wall {Long} × {Short} m{(Water ? ", holds water" : "")}"), InvisiblePieces.Category);
 }
 
 /// <summary>Shaper's own invisible walls and floors in the sizes a player picks (1.13.0): copies of the game's invisible wall, each with a
-/// box of its own. A save names an object's template by its GUID and drops the objects of one it can't find, so every size is defined
+/// box of its own. Each size is there twice: water runs through the first ones, as they were released, and the others hold it back (1.14.0),
+/// so what stands in a world stays what it was. A save names an object's template by its GUID and drops the objects of one it can't find, so every size is defined
 /// at load, on the server and on every client, whether or not anyone uses it.</summary>
 internal static class InvisiblePieces
 {
@@ -29,6 +30,9 @@ internal static class InvisiblePieces
     /// <summary>The game's copies need this of Kiln.</summary>
     public const string Capability = "gamedata.template_clones";
     private const string Prefix = "KilnShaper_Invisible_";
+    private const string WaterPrefix = Prefix + "Water_";
+    // The game's part that keeps water out of the cells its box covers: its doors and the barriers of its water temples have it.
+    private const string WaterPart = "BlockWater";
     private const string Base = "Collider_OpenWorld_Blocking";
     private const float BallRadius = 0.1f;
 
@@ -37,9 +41,9 @@ internal static class InvisiblePieces
     /// <summary>The sides a player can pick, in metres.</summary>
     public static IReadOnlyList<int> Sides { get; } = Array.AsReadOnly(sides);
 
-    /// <summary>Every size there is: one for each pair of sides.</summary>
+    /// <summary>Every piece there is: one for each pair of sides, then the same again for those that hold water.</summary>
     public static IReadOnlyList<InvisiblePiece> All { get; } = Array.AsReadOnly(
-        sides.SelectMany(a => sides.Where(b => b <= a).Select(b => Make(a, b))).ToArray());
+        new[] { false, true }.SelectMany(water => sides.SelectMany(a => sides.Where(b => b <= a).Select(b => Make(a, b, water)))).ToArray());
 
     private static readonly Dictionary<Guid, InvisiblePiece> byId = All.ToDictionary(p => p.Id);
     private static readonly Dictionary<string, InvisiblePiece> byName = All.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
@@ -55,8 +59,9 @@ internal static class InvisiblePieces
     public static bool IsPieceName(string name) => name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The size with these two sides, in either order; null when one of them isn't a side a player can pick.</summary>
-    public static InvisiblePiece? Of(int one, int other) =>
-        byName.GetValueOrDefault(NameOf(Math.Max(one, other), Math.Min(one, other)));
+    /// <param name="water">The one that holds water.</param>
+    public static InvisiblePiece? Of(int one, int other, bool water = false) =>
+        byName.GetValueOrDefault(NameOf(Math.Max(one, other), Math.Min(one, other), water));
 
     public static InvisiblePiece? Find(Guid id) => byId.GetValueOrDefault(id);
     public static InvisiblePiece? Find(string? name) => name is null ? null : byName.GetValueOrDefault(name);
@@ -121,14 +126,14 @@ internal static class InvisiblePieces
 
     /// <summary>The server's log line about sizes that aren't there: what that means for a world that holds them.</summary>
     internal static string Missing(int count, string why) =>
-        $"Kiln Shaper: {count} of the {All.Count} sizes of invisible walls and floors aren't there ({why}). They aren't offered, and " +
+        $"Kiln Shaper: {count} of the {All.Count} invisible walls and floors aren't there ({why}). They aren't offered, and " +
         "any that stand in a world loaded now are missing from it and from its next save.";
 
     /// <summary>The copy of the game's invisible wall that is <paramref name="piece"/>.</summary>
     internal static GameDataClone Clone(InvisiblePiece piece)
     {
         const string group = "ColliderResourceComponent.colliders[0]";
-        var clone = new GameDataClone { Guid = piece.Id, Name = piece.Name, Base = Base };
+        var clone = new GameDataClone { Guid = piece.Id, Name = piece.Name, Base = Base, AddComponents = piece.Water ? [WaterPart] : [] };
         void Set(string path, double value) => clone.Fields[$"{group}.{path}"] = JsonValue.Create(value);
         var half = piece.Half;
         // The box: all there is to it, around its own point.
@@ -145,6 +150,16 @@ internal static class InvisiblePieces
         Set("dataArray[1].shape.radius", BallRadius);
         // The physics engine keeps shapes by this number.
         Set("joltObjects[0].hash", piece.Hash);
+        if (!piece.Water) return clone;
+        // The same box once more, in cells of half a metre from its own point: the water's own idea of what is in its way.
+        void Water(string path, JsonNode value) => clone.Fields[$"{WaterPart}.{path}"] = value;
+        Water("customColliderOffset.x", (double)-piece.Long);
+        Water("customColliderOffset.y", (double)-piece.Short);
+        Water("customColliderOffset.z", -(double)Thickness);
+        Water("customColliderSize.x", piece.Long * 2);
+        Water("customColliderSize.y", piece.Short * 2);
+        Water("customColliderSize.z", 1);
+        Water("isEnabled", true);
         return clone;
     }
 
@@ -163,12 +178,13 @@ internal static class InvisiblePieces
     internal static IEnumerable<TemplateInfo> Listed() => All.Select(p =>
         new TemplateInfo(p.Id, p.Name, p.Template.DisplayName, TemplateKind.Other, false, false, false));
 
-    private static string NameOf(int longer, int shorter) => FormattableString.Invariant($"{Prefix}{longer}x{shorter}");
+    private static string NameOf(int longer, int shorter, bool water) =>
+        FormattableString.Invariant($"{(water ? WaterPrefix : Prefix)}{longer}x{shorter}");
 
-    private static InvisiblePiece Make(int longer, int shorter)
+    private static InvisiblePiece Make(int longer, int shorter, bool water)
     {
-        string name = NameOf(longer, shorter);
-        return new(longer, shorter, name, IdOf(name),
+        string name = NameOf(longer, shorter, water);
+        return new(longer, shorter, water, name, IdOf(name),
             // the name and the shape: a changed shape is another number
             Fnv(FormattableString.Invariant($"{name} box {longer / 2f} {shorter / 2f} {Thickness / 2} ball {BallRadius}")));
     }

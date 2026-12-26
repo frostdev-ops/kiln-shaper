@@ -21,12 +21,14 @@ public sealed record PropsToolSettings(PropTemplate? Template = null, double Dis
     // 1.13.0: the sides last picked for an invisible wall (width, height) and floor (width, length), each kept for the session.
     internal PieceSides Wall { get; init; } = new(4, 3);
     internal PieceSides Floor { get; init; } = new(4, 4);
+    /// <summary>1.14.0: the invisible wall or floor holds water back; kept for the session, as the sides are.</summary>
+    internal bool HoldsWater { get; init; }
 
     /// <summary>One of the two pictures of Shaper's invisible pieces is in the hand.</summary>
     internal bool IsPiece => InvisiblePieces.IsTile(Template);
     internal bool IsFloor => Template?.Id == InvisiblePieces.FloorTile.Id;
     internal PieceSides Sides => IsFloor ? Floor : Wall;
-    internal InvisiblePiece? Piece => IsPiece ? InvisiblePieces.Of(Sides.Width, Sides.Second) : null;
+    internal InvisiblePiece? Piece => IsPiece ? InvisiblePieces.Of(Sides.Width, Sides.Second, HoldsWater) : null;
     /// <summary>The quarter turn a piece gets before the player's own turn: its long side is the second one.</summary>
     internal int Quarter => IsPiece && Sides.Second > Sides.Width ? 1 : 0;
     /// <summary>The kind that is placed: for a picture the size picked, else the template itself.</summary>
@@ -121,6 +123,7 @@ public sealed class PropsClientModel : IDisposable
         Scale = edited.Scale != was.Scale ? edited.Scale : now.Scale,
         Wall = edited.Wall != was.Wall ? edited.Wall : now.Wall,
         Floor = edited.Floor != was.Floor ? edited.Floor : now.Floor,
+        HoldsWater = edited.HoldsWater != was.HoldsWater ? edited.HoldsWater : now.HoldsWater,
         KeepCopying = edited.KeepCopying != was.KeepCopying ? edited.KeepCopying : now.KeepCopying,
     };
     public PropsClientSnapshot Snapshot { get { lock (gate) return state; } }
@@ -192,11 +195,11 @@ public sealed class PropsClientModel : IDisposable
             tool = tool with { Template = template, Yaw = 0, Pitch = 0, Roll = 0, Scale = look.Size, Refund = false, FreeHammer = false, Own = null };
             if (InvisiblePieces.Find(template.Id) is { } piece)
             {
-                // the tool carries its picture and its sides: the card and the wheel can resize it
+                // the tool carries its picture, its sides and whether it holds water: the card and the wheel can change them
                 var (flat, sides, quarters) = PiecePlacing.Read(look.Rotation, piece);
                 var tile = flat ? InvisiblePieces.FloorTile : InvisiblePieces.WallTile;
                 held = held with { Tile = tile, Quarters = quarters };
-                tool = (tool with { Template = tile }).Sized(sides);
+                tool = (tool with { Template = tile, HoldsWater = piece.Water }).Sized(sides);
             }
             Say(copy ? ShaperLocale.Get("props.hands.copying", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")) : ShaperLocale.Get("props.hands.holding", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
@@ -223,6 +226,7 @@ public sealed class PropsClientModel : IDisposable
                 tool = (PropTurn.Like(tool, PiecePlacing.Turned(look.Rotation, -quarters)) with
                 {
                     Template = flat ? InvisiblePieces.FloorTile : InvisiblePieces.WallTile, Scale = 1, Refund = false, FreeHammer = false, Own = own,
+                    HoldsWater = piece.Water,
                 }).Sized(sides);
             }
             else tool = PropTurn.Like(tool, look.Rotation) with { Template = template, Scale = look.Size, Refund = false, FreeHammer = false, Own = own };
@@ -308,7 +312,7 @@ public sealed class PropsClientModel : IDisposable
             Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
             args["free"] = tool.FreeRotation ? "1" : "0";
             args["held"] = h.Token;
-            // another size: the server puts that one down in its place
+            // another size, or one that holds water instead of one that doesn't: the server puts that one down in its place
             if (tool.Piece is { } piece && (piece.Id != h.Template.Id || tool.Quarter != h.Quarters))
             {
                 args["piece"] = piece.Id.ToString("D");
@@ -331,7 +335,7 @@ public sealed class PropsClientModel : IDisposable
     private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
     {
         Template = was.Template, Yaw = was.Yaw, Pitch = was.Pitch, Roll = was.Roll, FreeRotation = was.FreeRotation,
-        Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer, Own = was.Own, Wall = was.Wall, Floor = was.Floor,
+        Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer, Own = was.Own, Wall = was.Wall, Floor = was.Floor, HoldsWater = was.HoldsWater,
     };
     public void Target(WorldPosition? target, Vector3 normal) => Target(target, normal, null);
     internal void Target(WorldPosition? target, Vector3 normal, PieceAim? aim) { lock (gate) state = state with { Target = target, Normal = normal, Aim = aim }; }
@@ -466,10 +470,15 @@ public sealed class PropsClientModel : IDisposable
                 held = null;
                 if (before is { } b)
                 {
-                    // a size the player changed on the held piece stays the last one picked
-                    var resized = tool.Piece is { } piece && (piece.Id != h.Template.Id || tool.Quarter != h.Quarters) ? tool : null;
+                    // a size the player changed on the held piece stays the last one picked, and so does the switch for water
+                    var (had, has, changed) = (InvisiblePieces.Find(h.Template.Id), tool.Piece, tool);
                     tool = Restored(tool, b);
-                    if (resized is not null) tool = resized.IsFloor ? tool with { Floor = resized.Floor } : tool with { Wall = resized.Wall };
+                    if (had is not null && has is not null)
+                    {
+                        if ((has.Long, has.Short, changed.Quarter) != (had.Long, had.Short, h.Quarters))
+                            tool = changed.IsFloor ? tool with { Floor = changed.Floor } : tool with { Wall = changed.Wall };
+                        if (has.Water != had.Water) tool = tool with { HoldsWater = has.Water };
+                    }
                 }
                 before = null;
             }

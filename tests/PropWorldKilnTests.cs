@@ -415,7 +415,7 @@ public sealed class PropWorldKilnTests
                 Assert.Null(offering.Catalogue.ResolveObject(full.Id));
             }
             string line = Assert.Single(told, l => l.Contains("invisible", StringComparison.Ordinal));
-            Assert.Contains("1 of the 55", line);
+            Assert.Contains("1 of the 110", line);
             Assert.Contains("the table is full", line);
         }
         finally { InvisiblePieces.Forget(); }

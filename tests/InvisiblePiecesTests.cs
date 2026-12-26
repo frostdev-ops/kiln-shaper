@@ -67,6 +67,62 @@ public sealed class InvisiblePiecesTests
         ("KilnShaper_Invisible_32x16", "4c847f2c-2fc7-85bc-8425-58becc03a18d"),
         ("KilnShaper_Invisible_32x24", "63c036af-8f02-8dc1-92fe-bb5a7b7903a0"),
         ("KilnShaper_Invisible_32x32", "d46bf3ba-d712-8410-946f-99837dbab2e1"),
+        // 1.14.0: those that hold water
+        ("KilnShaper_Invisible_Water_1x1", "bf9792fc-bb19-8c72-82fc-5ab920878a19"),
+        ("KilnShaper_Invisible_Water_2x1", "f696bd7e-d16f-817a-ada6-0bb6813fe9c1"),
+        ("KilnShaper_Invisible_Water_2x2", "8f196029-1fee-8092-9019-bbf88c0ab969"),
+        ("KilnShaper_Invisible_Water_3x1", "f4a663c3-93af-8cae-858a-a7188cf68219"),
+        ("KilnShaper_Invisible_Water_3x2", "9d65841b-08a0-8d60-bf68-572b19ce7dc4"),
+        ("KilnShaper_Invisible_Water_3x3", "cdec0662-9802-8b01-92b2-c25e06410abd"),
+        ("KilnShaper_Invisible_Water_4x1", "b57b0a03-1f5e-8c8e-b99c-f2709cc8dcdb"),
+        ("KilnShaper_Invisible_Water_4x2", "66fcf476-4cc8-8d5e-a86b-68c67be390c5"),
+        ("KilnShaper_Invisible_Water_4x3", "d06c78a7-e2bb-8a72-88d5-d93891da16b0"),
+        ("KilnShaper_Invisible_Water_4x4", "954492cf-6894-899a-b831-1e96e93b365f"),
+        ("KilnShaper_Invisible_Water_6x1", "71fe946b-623f-811f-9da8-cd000b7156fc"),
+        ("KilnShaper_Invisible_Water_6x2", "6eaaaa23-b2ce-857b-990d-a9e8592aa933"),
+        ("KilnShaper_Invisible_Water_6x3", "85cdfe33-2095-80ae-b2cd-96eba45bd9c4"),
+        ("KilnShaper_Invisible_Water_6x4", "8a28359d-ad38-8440-b856-42c8259121cc"),
+        ("KilnShaper_Invisible_Water_6x6", "ca8c38f6-0520-8ace-9eca-b966c7f2ac0f"),
+        ("KilnShaper_Invisible_Water_8x1", "de09b134-3ccd-86c9-9bb4-e1f540fa1eef"),
+        ("KilnShaper_Invisible_Water_8x2", "833e4846-6b79-8e6b-bb32-f28abc6f94f1"),
+        ("KilnShaper_Invisible_Water_8x3", "711b7690-5115-8745-8e14-28ec16ff9dc7"),
+        ("KilnShaper_Invisible_Water_8x4", "c2edb6fb-4b06-8a78-be9f-4e438591e3e5"),
+        ("KilnShaper_Invisible_Water_8x6", "e867637a-656d-8274-b41c-eb198ecac873"),
+        ("KilnShaper_Invisible_Water_8x8", "5bb46117-85ac-84b5-a102-994ca5466ae6"),
+        ("KilnShaper_Invisible_Water_12x1", "7b6dbd0e-dab8-8c97-95b0-8eb6bd3103ee"),
+        ("KilnShaper_Invisible_Water_12x2", "a75254d7-3e41-8014-b433-30c35e178116"),
+        ("KilnShaper_Invisible_Water_12x3", "d69b05d6-56d2-800f-8bfb-a7f97e13f8fd"),
+        ("KilnShaper_Invisible_Water_12x4", "087f74ad-6e71-8b55-a7b2-91fb63b6ab05"),
+        ("KilnShaper_Invisible_Water_12x6", "031d95a9-9bb8-8b72-8c99-06b0de14c121"),
+        ("KilnShaper_Invisible_Water_12x8", "0a2a3085-834f-8ffb-8791-1d8fde2c6dc4"),
+        ("KilnShaper_Invisible_Water_12x12", "01b4b128-b1c8-80f1-959f-ec16c6cc9150"),
+        ("KilnShaper_Invisible_Water_16x1", "11d22c0f-9d7a-8db4-b156-bfed7b8e26be"),
+        ("KilnShaper_Invisible_Water_16x2", "fc45126b-bdab-8f17-964e-70f9310408aa"),
+        ("KilnShaper_Invisible_Water_16x3", "e8b34fb9-92ee-83d5-852a-e321e9ae7f75"),
+        ("KilnShaper_Invisible_Water_16x4", "83f8dfe9-cd38-8b95-9ff0-e674fa885c97"),
+        ("KilnShaper_Invisible_Water_16x6", "e1b815fd-a0f9-8873-a301-68474a28558b"),
+        ("KilnShaper_Invisible_Water_16x8", "f789d361-65f7-80c4-b969-458ffffeafca"),
+        ("KilnShaper_Invisible_Water_16x12", "076fc738-0ca9-8eec-9b5e-4abe30097c86"),
+        ("KilnShaper_Invisible_Water_16x16", "ed23b7fe-1a8d-82d8-98e9-a6aa35043171"),
+        ("KilnShaper_Invisible_Water_24x1", "b3449b45-e40f-86b5-bbc4-5e797583ad5c"),
+        ("KilnShaper_Invisible_Water_24x2", "3ab2ba51-bd44-889f-9606-1c4144c16d8c"),
+        ("KilnShaper_Invisible_Water_24x3", "f9543dbd-bd57-8718-b76b-e5215562a533"),
+        ("KilnShaper_Invisible_Water_24x4", "44fbe209-b7d8-8908-98a1-5cea169099dd"),
+        ("KilnShaper_Invisible_Water_24x6", "fa114bb0-529d-83a3-8c65-68ec8e01c0ed"),
+        ("KilnShaper_Invisible_Water_24x8", "fb5d948f-c879-8507-be30-c8e464cb2145"),
+        ("KilnShaper_Invisible_Water_24x12", "72dabd50-529c-8a17-927f-f000a370437d"),
+        ("KilnShaper_Invisible_Water_24x16", "78679d26-5451-8400-b019-db30e4801405"),
+        ("KilnShaper_Invisible_Water_24x24", "8f6a5ba8-ece1-801f-ab58-e184ade09ed1"),
+        ("KilnShaper_Invisible_Water_32x1", "f46a2cc8-f6a2-8529-b97e-40ccc23fa97f"),
+        ("KilnShaper_Invisible_Water_32x2", "61294a93-1a28-8222-8a04-7208e7b9a2fd"),
+        ("KilnShaper_Invisible_Water_32x3", "d101c8f7-6025-87b3-825c-7c7841c88b77"),
+        ("KilnShaper_Invisible_Water_32x4", "04551361-0ddd-87c5-a75a-44037f0948ac"),
+        ("KilnShaper_Invisible_Water_32x6", "d177a859-f805-8511-8901-8ad81c2d6c44"),
+        ("KilnShaper_Invisible_Water_32x8", "2f0eba0b-f0d7-8c32-82c5-f1d8c00cea55"),
+        ("KilnShaper_Invisible_Water_32x12", "4e4610a7-04bb-8b44-a075-c70d9825e1fb"),
+        ("KilnShaper_Invisible_Water_32x16", "5119d24e-4527-84a1-8da1-e5af0763e186"),
+        ("KilnShaper_Invisible_Water_32x24", "ec45e9e0-338c-87b6-b196-c9f049614269"),
+        ("KilnShaper_Invisible_Water_32x32", "8f7f1dbf-7489-80bd-a399-654142895ec1"),
     ];
 
     [Fact]
@@ -77,12 +133,12 @@ public sealed class InvisiblePiecesTests
     }
 
     [Fact]
-    public void There_is_one_piece_for_every_pair_of_sides_and_each_has_its_own_number_for_the_physics()
+    public void There_is_a_piece_for_every_pair_of_sides_and_one_that_holds_water_and_each_has_its_own_number_for_the_physics()
     {
         Assert.Equal([1, 2, 3, 4, 6, 8, 12, 16, 24, 32], InvisiblePieces.Sides);
-        Assert.Equal(55, InvisiblePieces.All.Count);
+        Assert.Equal(110, InvisiblePieces.All.Count);
         Assert.All(InvisiblePieces.All, p => Assert.True(p.Long >= p.Short));
-        Assert.Equal(55, InvisiblePieces.All.Select(p => p.Hash).Distinct().Count());
+        Assert.Equal(110, InvisiblePieces.All.Select(p => p.Hash).Distinct().Count());
         // the physics engine keeps a shape by its number: a released size keeps both
         Assert.Equal(InvisiblePieces.Of(4, 3)!.Hash, InvisiblePieces.Of(3, 4)!.Hash);
         Assert.Equal(new Vector3(2, 1.5f, .25f), InvisiblePieces.Of(3, 4)!.Half);
@@ -96,6 +152,11 @@ public sealed class InvisiblePiecesTests
         Assert.Same(piece, InvisiblePieces.Find(piece.Id));
         Assert.Same(piece, InvisiblePieces.Find("kilnshaper_invisible_4X3"));
         Assert.Null(InvisiblePieces.Of(5, 1));
+        var water = InvisiblePieces.Of(3, 4, water: true)!;
+        Assert.Equal((4, 3, true, "KilnShaper_Invisible_Water_4x3"), (water.Long, water.Short, water.Water, water.Name));
+        Assert.Same(water, InvisiblePieces.Find(water.Id));
+        Assert.False(piece.Water);
+        Assert.True(PropCatalogue.IsWall(water.Name));
         Assert.Null(InvisiblePieces.Find("Collider_OpenWorld_Blocking"));
         Assert.Null(InvisiblePieces.Find(InvisiblePieces.WallTile.Id)); // a picture is no template
         Assert.Equal(6, InvisiblePieces.Step(4, 1));
@@ -122,6 +183,24 @@ public sealed class InvisiblePiecesTests
         Assert.Equal((4, 1, .25), (At("dataArray[0].shape.halfSize.x"), At("dataArray[0].shape.halfSize.y"), At("dataArray[0].shape.halfSize.z")));
         Assert.Equal(.1, At("dataArray[1].shape.radius"), 5);
         Assert.Equal(piece.Hash, At("joltObjects[0].hash"));
+        // as it was released: water runs through what stands in a world
+        Assert.Empty(clone.AddComponents);
+        Assert.DoesNotContain(clone.Fields, f => f.Key.Contains("Water", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void One_that_holds_water_is_the_same_wall_with_the_game_s_part_for_that_over_the_same_box()
+    {
+        var piece = InvisiblePieces.Of(8, 2, water: true)!;
+        var (clone, plain) = (InvisiblePieces.Clone(piece), InvisiblePieces.Clone(InvisiblePieces.Of(8, 2)!));
+        Assert.Equal((piece.Id, "KilnShaper_Invisible_Water_8x2", "Collider_OpenWorld_Blocking"), (clone.Guid, clone.Name, clone.Base));
+        Assert.Equal(["BlockWater"], clone.AddComponents);
+        foreach (var (path, value) in plain.Fields.Where(f => !f.Key.EndsWith(".hash", StringComparison.Ordinal))) Assert.Equal(value!.ToJsonString(), clone.Fields[path]!.ToJsonString());
+        string At(string path) => clone.Fields["BlockWater." + path]!.ToJsonString();
+        // cells of half a metre, from the piece's middle
+        Assert.Equal(("-8", "-2", "-0.5"), (At("customColliderOffset.x"), At("customColliderOffset.y"), At("customColliderOffset.z")));
+        Assert.Equal(("16", "4", "1"), (At("customColliderSize.x"), At("customColliderSize.y"), At("customColliderSize.z")));
+        Assert.Equal("true", At("isEnabled"));
     }
 
     [Fact]
@@ -134,23 +213,23 @@ public sealed class InvisiblePiecesTests
             InvisiblePieces.DefineOverride = clone => made.Add(clone.Name);
             Assert.True(InvisiblePieces.Define(warned.Add));
             Assert.True(InvisiblePieces.Defined);
-            Assert.Equal(55, made.Count);
+            Assert.Equal(110, made.Count);
             Assert.Empty(warned);
 
             made.Clear();
             InvisiblePieces.DefineOverride = clone =>
             {
-                if (clone.Name.EndsWith("_8x2", StringComparison.Ordinal)) throw new InvalidOperationException("no room");
+                if (clone.Name == "KilnShaper_Invisible_8x2") throw new InvalidOperationException("no room");
                 made.Add(clone.Name);
             };
             Assert.False(InvisiblePieces.Define(warned.Add));
             Assert.True(InvisiblePieces.Defined);
-            Assert.Equal(54, made.Count); // a save may hold any of them
+            Assert.Equal(109, made.Count); // a save may hold any of them
             string line = Assert.Single(warned);
-            Assert.Contains("1 of the 55", line);
+            Assert.Contains("1 of the 110", line);
             Assert.Contains("no room", line);
             var listed = InvisiblePieces.With([Theirs]);
-            Assert.Equal(55, listed.Count); // the chair and the other 54
+            Assert.Equal(110, listed.Count); // the chair and the other 109
             Assert.DoesNotContain(listed, t => t.Id == InvisiblePieces.Of(8, 2)!.Id);
         }
         finally { InvisiblePieces.Forget(); }
@@ -174,7 +253,7 @@ public sealed class InvisiblePiecesTests
                 Told(InvisiblePieces.Of(2, 1)!.Id, "pending"), Told(Guid.NewGuid(), "error", "another mod's")]);
             Assert.Equal((full, "the table is full"), (Assert.Single(refused).Key, refused[full]));
             var listed = InvisiblePieces.With([Theirs], [.. refused.Keys]);
-            Assert.Equal(55, listed.Count);
+            Assert.Equal(110, listed.Count);
             Assert.DoesNotContain(listed, t => t.Id == full);
             Assert.Contains(listed, t => t.Id == fine);
         }
@@ -188,7 +267,7 @@ public sealed class InvisiblePiecesTests
         var warned = new List<string>();
         Assert.False(InvisiblePieces.Define(warned.Add));
         Assert.False(InvisiblePieces.Defined);
-        Assert.Contains("55 of the 55", Assert.Single(warned));
+        Assert.Contains("110 of the 110", Assert.Single(warned));
         IReadOnlyList<TemplateInfo> theirs = [new(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, true)];
         Assert.Same(theirs, InvisiblePieces.With(theirs));
     }
@@ -204,7 +283,7 @@ public sealed class InvisiblePiecesTests
             // Kiln's list, once it has read the game's templates again, names a copy too
             TemplateInfo chair = new(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, true);
             var all = InvisiblePieces.With([chair, new(one.Id, one.Name, "made up", TemplateKind.Other, false, false)]);
-            Assert.Equal(56, all.Count);
+            Assert.Equal(111, all.Count);
             Assert.Equal("Invisible wall 4 × 3 m", Assert.Single(all, t => t.Id == one.Id).DisplayName);
             Assert.Empty(InvisiblePieces.With([])); // still loading
         }

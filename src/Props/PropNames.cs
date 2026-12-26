@@ -27,9 +27,16 @@ internal static class PropNames
     {
         if (tool.Piece is null) return null;
         var sides = tool.Sides;
-        return ShaperLocale.Resolve(PiecePlacing.Flat(PiecePlacing.Turn(tool, held)) ? TextRef.Of("props.pieces.floor_size", sides.Width, sides.Second)
-            : TextRef.Of("props.pieces.wall_size", sides.Width, sides.Second));
+        return ShaperLocale.Resolve(Sized(PiecePlacing.Flat(PiecePlacing.Turn(tool, held)), sides, tool.HoldsWater));
     }
+
+    private static TextRef Sized(bool flat, PieceSides sides, bool water) => (flat, water) switch
+    {
+        (true, true) => TextRef.Of("props.pieces.floor_size_water", sides.Width, sides.Second),
+        (true, false) => TextRef.Of("props.pieces.floor_size", sides.Width, sides.Second),
+        (false, true) => TextRef.Of("props.pieces.wall_size_water", sides.Width, sides.Second),
+        _ => TextRef.Of("props.pieces.wall_size", sides.Width, sides.Second),
+    };
 
     /// <summary>The name of an object or a kind of object by its template's name; <paramref name="fallback"/> for every other.</summary>
     /// <param name="turn">How it is turned: a piece that lies flat is a floor, and the turn tells which side is which.</param>
@@ -43,7 +50,7 @@ internal static class PropNames
         {
             var (flat, sides) = (false, new PieceSides(piece.Long, piece.Short));
             if (turn is { } t) (flat, sides, _) = PiecePlacing.Read(t, piece);
-            return Say(flat ? TextRef.Of("props.pieces.floor_size", sides.Width, sides.Second) : TextRef.Of("props.pieces.wall_size", sides.Width, sides.Second));
+            return Say(Sized(flat, sides, piece.Water));
         }
         if (Is("Collider_OpenWorld_Blocking")) return Say(TextRef.Of("props.pieces.game_wall", 8, 12));
         if (Is("Collider_OpenWorld_Blocking_Wide")) return Say(TextRef.Of("props.pieces.game_wall", 32, 12));

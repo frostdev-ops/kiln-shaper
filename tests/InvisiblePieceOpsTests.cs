@@ -14,10 +14,10 @@ namespace KilnShaper.Tests;
 /// hand.</summary>
 public sealed class InvisiblePieceOpsTests
 {
-    private static InvisiblePiece P(int one, int other) => InvisiblePieces.Of(one, other)!;
+    private static InvisiblePiece P(int one, int other, bool water = false) => InvisiblePieces.Of(one, other, water)!;
 
     private static PropCatalogue Catalogue(Func<IReadOnlyList<string>>? blocked = null) => new(
-        [PropsCatalogueTests.Chair, P(4, 3).Template, P(8, 3).Template,
+        [PropsCatalogueTests.Chair, P(4, 3).Template, P(8, 3).Template, P(4, 3, water: true).Template,
             new(Guid.Parse("0a0a0a0a-0000-4000-8000-000000000001"), "Collider_OpenWorld_Blocking", "Blocking collider", InvisiblePieces.Category, 0)],
         blocked ?? (() => []));
 
@@ -69,6 +69,21 @@ public sealed class InvisiblePieceOpsTests
         Assert.Equal(new[] { old.Entity }, f.Props.Removed);
         Assert.Empty(f.Props.MovedInPlace);
         Assert.Equal(1, f.World.Groups); // one undo brings the old one back, with its size and place
+    }
+
+    /// <summary>What stands in a world lets water through until its player turns the switch on: then the one that holds water takes its
+    /// place, at the same size.</summary>
+    [Fact]
+    public async Task A_held_piece_that_shall_hold_water_is_replaced_by_one_that_does()
+    {
+        var f = Fixture(out var old);
+        f.Props.MoveInPlaceAvailable = true;
+        var result = await Run(new MovePropsOperation(f.Props), f.Context("prop-move", Held(4, P(4, 3, water: true).Id.ToString("D"), 0)));
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(P(4, 3, water: true).Id, Assert.Single(f.Props.PlacedTemplates));
+        Same(old.Rotation, Assert.Single(f.Props.Placements).Rotation);
+        Assert.Equal(new[] { old.Entity }, f.Props.Removed);
+        Assert.Equal(1, f.World.Groups);
     }
 
     [Fact]
@@ -124,6 +139,9 @@ public sealed class InvisiblePieceOpsTests
         Assert.Contains(none, refusal!.Text);
         new PlacePropOperation(f.Props).Footprint(f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", size)), out refusal);
         Assert.Contains(none, refusal!.Text);
+        // the size is there, but not one that holds water
+        new PlacePropOperation(f.Props).Footprint(f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", P(8, 3, water: true).Id.ToString("D"))), out refusal);
+        Assert.Contains(ShaperLocale.Get("props.refusals.no_size_water"), refusal!.Text);
         new PlacePropOperation(f.Props).Footprint(f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", "Prop_Nothing")), out refusal);
         Assert.Contains(ShaperLocale.Get("props.refusals.pick_prop"), refusal!.Text);
         f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3));
@@ -166,7 +184,7 @@ public sealed class InvisiblePieceOpsTests
         Assert.NotNull(list.Resolve(P(8, 3).Id.ToString()));
         Assert.Contains(InvisiblePieces.Category, list.Categories);
 
-        var none = Catalogue(() => [P(4, 3).Id.ToString(), P(8, 3).Id.ToString()]);
+        var none = Catalogue(() => [P(4, 3).Id.ToString(), P(8, 3).Id.ToString(), P(4, 3, water: true).Id.ToString()]);
         Assert.Equal([games], none.Pictures("", InvisiblePieces.Category, "en").Select(t => t.Name));
     }
 
@@ -186,6 +204,9 @@ public sealed class InvisiblePieceOpsTests
         Assert.Equal("Invisible wall 8 × 3 m", Named(Quaternion.Identity));
         Assert.Equal("Invisible wall 3 × 8 m", Named(PiecePlacing.Turned(Quaternion.Identity, 1)));
         Assert.Equal("Invisible floor 8 × 3 m", Named(PropGeometry.Rotation(0, 90, 0, false)));
+        piece = P(8, 3, water: true);
+        Assert.Equal("Invisible wall 3 × 8 m, holds water", Named(PiecePlacing.Turned(Quaternion.Identity, 1)));
+        Assert.Equal("Invisible floor 8 × 3 m, holds water", Named(PropGeometry.Rotation(0, 90, 0, false)));
         Assert.Equal("Invisible wall", PropNames.Of(InvisiblePieces.WallTile));
         Assert.Equal("Invisible floor", PropNames.Of(InvisiblePieces.FloorTile));
         Assert.Equal("Game's invisible wall 8 × 12 m", PropNames.Shown("Collider_OpenWorld_Blocking", "?", null, null));
@@ -203,6 +224,7 @@ public sealed class InvisiblePieceOpsTests
     {
         var tool = new PropsToolSettings(Template: InvisiblePieces.FloorTile, Yaw: 90, Pitch: 90) { Floor = new(8, 3) };
         Assert.Equal("Invisible floor 8 × 3 m", PropNames.InHand(tool, null));
+        Assert.Equal("Invisible floor 8 × 3 m, holds water", PropNames.InHand(tool with { HoldsWater = true }, null));
         Assert.Equal("Invisible wall 4 × 3 m", PropNames.InHand(new(Template: InvisiblePieces.WallTile), null));
         Assert.Null(PropNames.InHand(new(Template: PropsCatalogueTests.Chair), null));
     }
@@ -300,6 +322,45 @@ public sealed class InvisiblePieceOpsTests
         Assert.Equal(new PieceSides(8, 3), model.Tool.Wall);
     }
 
+    [Fact]
+    public void Whether_it_holds_water_is_one_switch_for_walls_and_floors_and_part_of_what_is_placed()
+    {
+        using var model = Model();
+        model.ChoosePiece(InvisiblePieces.WallTile);
+        Assert.Equal(P(4, 3).Id, model.Tool.Actual!.Id); // off until the player turns it on
+        var was = model.Tool;
+        model.Edit(now => PropsClientModel.Merge(now, was, was with { HoldsWater = true }));
+        Assert.Equal(P(4, 3, water: true).Id, model.Tool.Actual!.Id);
+        model.ChoosePiece(InvisiblePieces.FloorTile);
+        Assert.Equal(P(4, 4, water: true).Id, model.Tool.Actual!.Id);
+        model.Edit(t => t with { Template = PropsCatalogueTests.Chair });
+        Assert.Equal(PropsCatalogueTests.ChairId, model.Tool.Actual!.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_picked_up_piece_brings_its_switch_and_turning_it_asks_for_the_other_one(bool water)
+    {
+        var (session, model) = Aimed(Looked(P(8, 3, water), Quaternion.Identity));
+        using var lease = model;
+        model.Tool = new() { HoldsWater = !water };
+        model.PickUp(copy: false);
+        Assert.Equal(water, model.Tool.HoldsWater);
+        Assert.False(model.HeldDraft(new(1, 2, 3), false, false)!.Parameters!.ContainsKey("piece")); // as it stands
+        model.PutBack();
+        Assert.Equal(!water, model.Tool.HoldsWater); // the player's own again
+
+        model.Tool = new() { HoldsWater = water, Wall = new(2, 2) };
+        model.PickUp(copy: false);
+        model.Edit(t => t with { HoldsWater = !water });
+        var draft = model.HeldDraft(new(1, 2, 3), false, false)!;
+        Assert.Equal((P(8, 3, !water).Id.ToString("D"), "0"), (draft.Parameters!["piece"], draft.Parameters["quarter"]));
+        session.Answer(2, "prop-move", new ShaperArgs().Set("kind", "prop-held").Set("held", draft.Parameters["held"]));
+        // what the player turned stays, the size they never touched doesn't
+        Assert.Equal((!water, new PieceSides(2, 2)), (model.Tool.HoldsWater, model.Tool.Wall));
+    }
+
     /// <summary>The same piece stood on its other side is another size to the player.</summary>
     [Fact]
     public void Sides_swapped_on_a_piece_that_is_put_down_stay_the_last_ones()
@@ -326,6 +387,12 @@ public sealed class InvisiblePieceOpsTests
         Assert.Equal(new PieceSides(3, 8), model.Tool.Floor);
         Assert.Equal(P(8, 3).Id, model.Tool.Actual!.Id);
         Same(turn, PiecePlacing.Turn(model.Tool, null));
+        Assert.False(model.Tool.HoldsWater);
+
+        (_, var other) = Aimed(Looked(P(8, 3, water: true), turn));
+        using var second = other;
+        Assert.Null(other.PlaceMore());
+        Assert.Equal(P(8, 3, water: true).Id, other.Tool.Actual!.Id);
     }
 
     [Fact]
