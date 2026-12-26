@@ -127,9 +127,9 @@ internal static class LineAlong
         players * Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)(-PropGeometry.Angles(own).Yaw * Math.PI / 180)) * own);
 
     /// <summary>The places of a row of it; null: more than <paramref name="most"/>.</summary>
-    public static LinePlace[]? Places(PropLine line, in RowThing thing, int most = Most)
+    public static LinePlace[]? Places(PropLine line, in RowThing thing, int most = Most, CancellationToken cancel = default)
     {
-        var places = LinePlaces.Along(line.Points, line.Closed, line.Bent, thing.Width, thing.Depth, thing.Kind != RowKind.Prop, most);
+        var places = LinePlaces.Along(line.Points, line.Closed, line.Bent, thing.Width, thing.Depth, thing.Kind != RowKind.Prop, most, cancel);
         return places is null || thing.Kind != RowKind.Wall ? places : Stacked(places, 2 * thing.HalfHeight, thing.Below, most);
     }
 
@@ -151,11 +151,11 @@ internal static class LineAlong
     }
 
     /// <summary>The row, or why there is none.</summary>
-    public static LineRow Row(PropLine? line, RowThing? thing)
+    public static LineRow Row(PropLine? line, RowThing? thing, CancellationToken cancel = default)
     {
         if (line is null) return LineRow.Not(RowProblem.NoLine);
         if (thing is not { } one) return LineRow.Not(RowProblem.UnknownSize);
-        var places = Places(line, one);
+        var places = Places(line, one, cancel: cancel);
         return places is null ? LineRow.Not(RowProblem.TooLong) : places.Length == 0 ? LineRow.Not(RowProblem.TooShort)
             : new(RowProblem.None, one, places);
     }

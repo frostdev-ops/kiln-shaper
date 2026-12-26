@@ -57,11 +57,11 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         catch (ArgumentException) { return; } // the footprint says why
         double cell = context.World.CellSize;
         var origin = context.World.Origin;
-        rows.AddOrUpdate(context, new(asked, await context.OffTick("shaper.props.row", _ => Places(asked, cell, origin))));
+        rows.AddOrUpdate(context, new(asked, await context.OffTick("shaper.props.row", cancel => Places(asked, cell, origin, cancel))));
     }
 
-    private static LineRow Places(AskedRow asked, double cell, WorldPosition origin) =>
-        LineAlong.Row(LineAlong.Of(asked.Marked?.ToWire(), cell, origin, asked.Straight), asked.Thing);
+    private static LineRow Places(AskedRow asked, double cell, WorldPosition origin, CancellationToken cancel = default) =>
+        LineAlong.Row(LineAlong.Of(asked.Marked?.ToWire(), cell, origin, asked.Straight), asked.Thing, cancel);
 
     /// <summary>Remove objects over the marked area: Clear's sister on the Fill card, in its words ("objects", not "props").</summary>
     private bool ClearsObjects(OperationContext context) => Id == ShaperJobs.RemoveObjects && AreaOf(context) is not null;

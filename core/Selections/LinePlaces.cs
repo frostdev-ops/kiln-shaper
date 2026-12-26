@@ -28,6 +28,9 @@ public static class LinePlaces
     /// is sampled coarsely and can turn a lot between two samples.)</summary>
     private const double Sharp = Math.PI * 2 / 9;
 
+    /// <summary>The most chords between two <see cref="LongWork.Step"/>s: a wide one goes over hundreds of the path's points.</summary>
+    private const int Chords = 64;
+
     /// <summary>The places of things <paramref name="width"/> wide along the line, in order. Empty: the line is too short for one.
     /// Null: there would be more than <paramref name="most"/>.</summary>
     /// <param name="points">The line's points; a closed one doesn't repeat its first.</param>
@@ -35,7 +38,10 @@ public static class LinePlaces
     /// <param name="width">How much of the line one thing takes, in metres.</param>
     /// <param name="depth">How thick it is across the line: what two of them need at a corner.</param>
     /// <param name="gapless">No gap anywhere, they overlap as needed (walls); else they never overlap.</param>
-    public static LinePlace[]? Along(IReadOnlyList<LinePoint> points, bool closed, bool bent, double width, double depth, bool gapless, int most)
+    /// <param name="most">The most places there may be.</param>
+    /// <param name="cancel">Ends the work.</param>
+    public static LinePlace[]? Along(IReadOnlyList<LinePoint> points, bool closed, bool bent, double width, double depth, bool gapless, int most,
+        CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(points);
         if (points.Count < 2 || !(width > 0) || !(depth >= 0) || !double.IsFinite(width) || !double.IsFinite(depth)) return [];
@@ -46,7 +52,7 @@ public static class LinePlaces
         // even without a corner it takes this many: said before anything is made of them
         if (path.Length / width > most + 1.0) return null;
         var made = new List<LinePlace>();
-        bool fits = bent && path.Bends() ? Bent(path, width, depth, gapless, most, made) : Straight(path, width, depth, gapless, most, made);
+        bool fits = bent && path.Bends() ? Bent(path, width, depth, gapless, most, made, cancel) : Straight(path, width, depth, gapless, most, made, cancel);
         return fits ? [.. made] : null;
     }
 
@@ -73,8 +79,9 @@ public static class LinePlaces
 
     private readonly record struct Run(double Start, double Length, double X, double Z);
 
-    private static bool Straight(Path path, double width, double depth, bool gapless, int most, List<LinePlace> made)
+    private static bool Straight(Path path, double width, double depth, bool gapless, int most, List<LinePlace> made, CancellationToken cancel)
     {
+        int looked = 0;
         var runs = new List<Run>();
         for (int i = 0; i + 1 < path.Count; i++)
         {
@@ -138,6 +145,7 @@ public static class LinePlaces
 
         void Add(Run run, double middle)
         {
+            LongWork.Row(ref looked, 1, cancel, LongWork.SlowCells);
             var (x, z) = path.At(run.Start);
             LinePoint On(double along)
             {
@@ -196,11 +204,11 @@ public static class LinePlaces
         return a.B - next >= 2 * Math.Min(Past(turn, depth), width / 4) - Eps && Overlap(a, b, width, depth) >= -Eps;
     }
 
-    private static bool Bent(Path path, double width, double depth, bool gapless, int most, List<LinePlace> made)
+    private static bool Bent(Path path, double width, double depth, bool gapless, int most, List<LinePlace> made, CancellationToken cancel)
     {
         if (!gapless)
         {
-            var things = Spread(path, width, depth, most);
+            var things = Spread(path, width, depth, most, cancel);
             if (things is null) return false;
             foreach (var c in things) made.Add(Place(path, c, width));
             return true;
@@ -209,7 +217,7 @@ public static class LinePlaces
         Chord first = default, last = default;
         foreach (var part in parts)
         {
-            var walls = Walls(part, width, depth, most - made.Count);
+            var walls = Walls(part, width, depth, most - made.Count, cancel);
             if (walls is null) return false;
             if (made.Count == 0) first = walls[0];
             else Corner(last, walls[0], Place(part, walls[0], width));
@@ -259,13 +267,15 @@ public static class LinePlaces
 
     // As few as close the line, their starts spread evenly: the first begins where the line does and the last ends where it does.
     // Where a tight spot stays open after a few more all round, only that spot gets more.
-    private static List<Chord>? Walls(Path path, double width, double depth, int most)
+    private static List<Chord>? Walls(Path path, double width, double depth, int most, CancellationToken cancel)
     {
+        int looked = 0;
         int least = Math.Max(path.Closed ? 2 : 1, (int)Math.Ceiling(path.Length / width - Eps)), enough = least + least / 8 + 3;
         double last = path.Closed ? 0 : Math.Max(0, path.Length - path.Reversed().Ahead(0, width).B);
 
         Chord At(double a, bool ends = false)
         {
+            LongWork.Row(ref looked, 1, cancel, Chords);
             var (b, turn) = path.Ahead(a, width);
             return On(path, a, ends ? path.Length : b, turn);
         }
@@ -308,8 +318,9 @@ public static class LinePlaces
     }
 
     // As many as fit without touching the next, the room left over spread evenly between them.
-    private static List<Chord>? Spread(Path path, double width, double depth, int most)
+    private static List<Chord>? Spread(Path path, double width, double depth, int most, CancellationToken cancel)
     {
+        int looked = 0;
         var fit = Laid(0, most + 1L);
         if (fit.Count > most) return null;
         if (fit.Count == 0)
@@ -353,6 +364,7 @@ public static class LinePlaces
 
         Chord At(double a)
         {
+            LongWork.Row(ref looked, 1, cancel, Chords);
             var (b, turn) = path.Ahead(a, width);
             return On(path, a, b, turn);
         }

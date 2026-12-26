@@ -4,6 +4,7 @@ using Kiln;
 using KilnShaper.Adapters;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
+using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Server;
@@ -89,6 +90,7 @@ public sealed class LongWorkTests : IDisposable
         ["shaper.water.work"] = (t => t.Drain(), 120 * 120, 1),
         ["shaper.water.matches"] = (t => t.Water(), Volume, 1),
         ["shaper.water.preview"] = (t => t.Water(), Volume, 2),
+        ["shaper.props.row"] = (t => t.Row(), 1000, 64), // walls, not cells: a step every 64
     };
 
     /// <summary>Jobs that end what they began: the list of what an edit changes, a Blueprint Kiln reads in one go, and its cells,
@@ -406,6 +408,22 @@ public sealed class LongWorkTests : IDisposable
         await f.Select(0, 0, 0, 199, 3, 199);
         await Ok(f.Run("sel", "ellipsoid"));
         await Ok(f.RunFlags("set", RequestFlags.Preview, "water"));
+    }
+
+    // about 1,000 walls, each a metre wide, along a kilometre of bends
+    private async Task Row()
+    {
+        var f = new PropsFixture();
+        var wall = InvisiblePieces.Of(1, 1)!;
+        f.Props.Catalogue = new([wall.Template], () => []);
+        var line = CoreSelection.FromCurve(Core.Selections.Curve.Create(
+            [.. Enumerable.Range(0, 40).Select(i => new Core.Selections.CurvePoint(new(i * 40, 4, i % 2 * 30)))], Core.Selections.CurveSection.Flat, width: 2, height: 1));
+        var plain = f.Context("prop-place", new ShaperArgs().Set("line", true).Set("template", wall.Name));
+        var context = new OperationContext(plain.Caller, plain.Request, plain.State, f.World, plain.Grant, null, null, null, default, Edits().Services) { Edit = plain.Edit };
+        context.State.SetSelection(line);
+        var warm = new PlacePropOperation(f.Props).WarmUp(context)!;
+        await Task.WhenAny(warm);
+        Assert.True(warm.IsCompletedSuccessfully);
     }
 
     private async Task Drain()
