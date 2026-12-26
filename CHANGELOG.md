@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.14.0 — Invisible walls and floors that hold water
+## 1.14.0 — Walls that hold water, and props along a line
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
