@@ -61,7 +61,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             {
                 if (context.State.Extra.GetValueOrDefault("props.preview") is not SavedPlan saved || saved.Token != token || saved.Operation != Id ||
                     saved.Expires < Environment.TickCount64 || saved.Flags != (context.Request.Flags & ~RequestFlags.Preview) ||
-                    !saved.Arguments.SequenceEqual(Arguments(context.Args)))
+                    !saved.Arguments.SequenceEqual(Arguments(context.Args)) ||
+                    saved.Plan.Line is { } line && !ReferenceEquals(line, context.State.Selection)) // a row of another line
                     throw new ArgumentException(ShaperLocale.In(language, "props.refusals.preview_expired"));
                 plan = saved.Plan;
             }
@@ -101,7 +102,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             var box = plan.Footprint.Box!.Value;
             var lo = context.World.CornerOf(box.Min);
             var hi = context.World.CornerOf(box.End);
-            bool singlePlace = Id == "prop-place" || plan.Held is not null;
+            bool row = plan.Line is not null, singlePlace = !row && Id == "prop-place" || plan.Held is not null;
             // prop-hands: a held object's marker shows its final turn (the object's own, turned further by the tool).
             var heldAngles = plan.Held is not null ? PropGeometry.Angles(plan.Changes[0].Rotation) : default;
             double Angle(string key) => plan.Held is not null ? key switch { "yaw" => heldAngles.Yaw, "pitch" => heldAngles.Pitch, _ => heldAngles.Roll }
@@ -109,15 +110,19 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             string token = Guid.NewGuid().ToString("N");
             context.State.Extra["props.preview"] = new SavedPlan(token, Id, Arguments(context.Args), context.Request.Flags & ~RequestFlags.Preview,
                 plan, Environment.TickCount64 + 30_000);
-            var center = singlePlace ? plan.Changes[0].Position : new WorldPosition((lo.X + hi.X) / 2, (lo.Y + hi.Y) / 2, (lo.Z + hi.Z) / 2);
+            // a row's places are drawn by the client; the marker names it, on the middle one (a box round them all would hide them)
+            var center = row ? plan.Changes[plan.Changes.Length / 2].Position
+                : singlePlace ? plan.Changes[0].Position : new WorldPosition((lo.X + hi.X) / 2, (lo.Y + hi.Y) / 2, (lo.Z + hi.Z) / 2);
             // Only what gets placed can stand outside a base (DATA-3); said here, while another spot can still be chosen.
             string outside = OutsideBases.Note(context, plan.Changes.Where(c => c.Template is not null).Select(c => c.Position).ToArray());
             var data = new ShaperArgs().Set("kind", "props-preview").Set("count", plan.Changes.Length).Set("preview.token", token)
-                .Set("preview", singlePlace ? "prop" : "box").Set("x", center.X).Set("y", center.Y).Set("z", center.Z)
+                .Set("preview", singlePlace ? "prop" : row ? "point" : "box").Set("x", center.X).Set("y", center.Y).Set("z", center.Z)
                 .Set("sizeX", singlePlace ? plan.Changes[0].Scale : hi.X - lo.X).Set("sizeY", singlePlace ? plan.Changes[0].Scale : hi.Y - lo.Y)
                 .Set("sizeZ", singlePlace ? plan.Changes[0].Scale : hi.Z - lo.Z)
                 .Set("yaw", Angle("yaw")).Set("pitch", Angle("pitch")).Set("roll", Angle("roll"))
                 .Set("name", plan.Held?.Name ?? (singlePlace ? PropNames.Shown(plan.Changes[0].Template!.Name, plan.Changes[0].Template!.DisplayName, plan.Changes[0].Rotation, language)
+                    : row ? plan.Changes.Length + " × " + PropNames.Shown(plan.Changes[0].Template!.Name, plan.Changes[0].Template!.DisplayName,
+                        plan.Changes[0].Rotation, language)
                     : ClearsObjects(context) ? AreaObjects.Objects(language, plan.Changes.Length)
                     : ShaperLocale.In(language, "props.preview_name", plan.Changes.Length)));
             if (singlePlace)
@@ -194,6 +199,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             int at = order[step];
             var change = plan.Changes[at];
             if (removes) await pace.Step(withPrevious[step]);
+            else if (plan.Line is not null) await pace.Step(); // a row of thousands goes down over ticks, as removals do
             // A cancel ends the wait: this says what was done, with its undo step.
             if (context.Cancel.IsCancellationRequested) return FinishFailure(ShaperLocale.In(language, "ops.kernel.canceled"));
             // The checks above may be ticks old by now: each object is looked at again right before it changes, and one that
@@ -433,19 +439,12 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         var changes = new List<Change>();
         string note = "";
         int keptItems = 0;
+        if (Id == "prop-place" && args.GetBool("line"))
+            return RowPlan(c, refund);
         if (Id == "prop-place")
         {
-            var template = ResolvePlaceable(args.GetString("template")) ?? throw new ArgumentException(MissingSize(args.GetString("template"), language)
-                ?? ShaperLocale.In(language, "props.refusals.pick_prop"));
+            var (template, size) = Asked(c);
             var pos = Position(args, "x", "y", "z", required: true);
-            // prop-hands: Place more sends the size it read from an object; bounded here, the server's call.
-            float size = 1;
-            if (args.Has("scale"))
-            {
-                if (!args.TryGetDouble("scale", out double asked)) throw new ArgumentException(ShaperLocale.In(language, "props.refusals.bad_size"));
-                if (PropScales.Requested(asked, Props.ScaleAvailable, language) is { } why) throw new ArgumentException(why);
-                size = PropScales.IsNormal((float)asked) ? 1 : (float)asked;
-            }
             // an invisible piece whose second side is the longer one is turned a quarter about its own thickness first
             var rotation = PiecePlacing.Turned(Rotation(args), InvisiblePieces.Find(template.Id) is not null && args.GetBool("quarter") ? 1 : 0);
             changes.Add(new(null, template, pos, rotation, refund ? template.ItemId : uint.MaxValue, false, Scale: size));
@@ -500,6 +499,66 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             note += Unopened(c, changes);
         }
         return new(changes.ToArray(), FootprintOf(c, changes, AreaLimit.Cells(c, AreaOf(c))), note) { KeptItems = keptItems };
+    }
+
+    // The kind and the size prop-place asks for.
+    private (PropTemplate Template, float Size) Asked(OperationContext c)
+    {
+        var args = c.Args;
+        string language = c.Language;
+        var template = ResolvePlaceable(args.GetString("template")) ?? throw new ArgumentException(MissingSize(args.GetString("template"), language)
+            ?? ShaperLocale.In(language, "props.refusals.pick_prop"));
+        // prop-hands: Place more sends the size it read from an object; bounded here, the server's call.
+        float size = 1;
+        if (args.Has("scale"))
+        {
+            if (!args.TryGetDouble("scale", out double asked)) throw new ArgumentException(ShaperLocale.In(language, "props.refusals.bad_size"));
+            if (PropScales.Requested(asked, Props.ScaleAvailable, language) is { } why) throw new ArgumentException(why);
+            size = PropScales.IsNormal((float)asked) ? 1 : (float)asked;
+        }
+        return (template, size);
+    }
+
+    /// <summary>A whole row along the player's marked Curve or Outline, one undo step. The places are worked out here, from the
+    /// server's own copy of the area and never from points a client sends, with the player's turn: <c>line</c>, <c>straight</c> (a
+    /// curve from point to point), <c>lift</c> (up or down) and, for anything but an invisible piece, <c>box</c> (its model's box at
+    /// the size asked, as the client knows it, bounded here). Each place is checked as a single <c>prop-place</c> is.</summary>
+    private Plan RowPlan(OperationContext c, bool refund)
+    {
+        var args = c.Args;
+        string language = c.Language;
+        var (template, size) = Asked(c);
+        var turn = Rotation(args);
+        double lift = 0;
+        if (args.Has("lift") && !(args.TryGetDouble("lift", out lift) && Math.Abs(lift) <= 64))
+            throw new ArgumentException(ShaperLocale.In(language, "props.refusals.bad_position"));
+        RowThing? thing = null;
+        if (InvisiblePieces.Find(template.Id) is { } piece)
+        {
+            int quarter = args.GetBool("quarter") ? 1 : 0;
+            thing = LineAlong.Piece(piece, args.GetDouble("yaw"), args.GetBool("free"), PiecePlacing.Flat(PiecePlacing.Turned(turn, quarter)), quarter);
+        }
+        else
+        {
+            var box = args.GetString("box").Split(',');
+            var n = new float[6];
+            if (box.Length == 6 && box.Select((text, i) => float.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out n[i])).All(read => read))
+                thing = LineAlong.Prop(new(n[0], n[1], n[2]), new(n[3], n[4], n[5]), turn);
+        }
+        var marked = c.State.Selection;
+        var row = LineAlong.Row(LineAlong.Of(marked?.ToWire(), c.World.CellSize, c.World.Origin, args.GetBool("straight")), thing);
+        if (row.Problem != RowProblem.None) throw new ArgumentException(LineRow.Words(row.Problem, language));
+        var changes = new Change[row.Places.Length];
+        for (int i = 0; i < changes.Length; i++)
+        {
+            var (at, rotation) = LineAlong.Stand(row.Places[i], row.Thing, c.World.CellSize, lift);
+            changes[i] = new(null, template, at, rotation, refund ? template.ItemId : uint.MaxValue, false, Scale: size);
+        }
+        var footprint = FootprintOf(c, changes);
+        // checked round each place, as one alone is: not the box round them all
+        var cells = changes.Select(change => BoxMath.Between(c.World.CellOf(new(change.Position.X - .5, change.Position.Y - .5, change.Position.Z - .5)),
+            c.World.CellOf(new(change.Position.X + .5, change.Position.Y + .5, change.Position.Z + .5)))).ToArray();
+        return new(changes, footprint with { Scope = new FootprintScope(new PlacedCells(cells, footprint.Box!.Value), 0) }, "") { Line = marked };
     }
 
     /// <summary>The note for world loot chests nobody opened yet: a moved or turned one is a new, empty chest, and a removed
@@ -638,6 +697,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         public HeldPut? Held { get; init; }
         /// <summary><see cref="AreaObjectPick.KeptItems"/>.</summary>
         public int KeptItems { get; init; }
+        /// <summary>A whole row along this marked area; null: not one.</summary>
+        public KilnShaper.Selections.ISelection? Line { get; init; }
     }
     private sealed record HeldPut(string Token, string Name, bool Fresh);
     private sealed record SavedPlan(string Token, string Operation, KeyValuePair<string, string>[] Arguments, RequestFlags Flags, Plan Plan, long Expires);

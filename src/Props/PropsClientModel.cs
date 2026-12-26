@@ -9,10 +9,17 @@ namespace KilnShaper.Props;
 
 public sealed record PropsToolSettings(PropTemplate? Template = null, double Distance = 6, double Height = 0,
     double Yaw = 0, double Pitch = 0, double Roll = 0, bool FreeRotation = false, PropSnap Snap = PropSnap.Surface,
-    bool FreeHammer = false, bool AlwaysShowWalls = false, bool Refund = false, int Material = 0, float Scale = 1, bool KeepCopying = false)
+    bool FreeHammer = false, bool AlwaysShowWalls = false, bool Refund = false, int Material = 0, float Scale = 1, bool KeepCopying = false, bool WholeLine = false, bool Straight = false)
 {
     // prop-hands: Scale is the size the next placement asks for (Place more's eyedropper: the aimed object's own; 1: the usual
     // size). KeepCopying keeps a copied object in hand after each copy is placed (as Shift on the click does).
+    // With Snap on Line: WholeLine puts a whole row of a new prop along the line at once; Straight takes a curve straight from each
+    // of the player's points to the next.
+
+    /// <summary>What is in the hand goes along the marked line (the free hammer builds as ever).</summary>
+    internal bool OnTheLine => Snap == PropSnap.Line && !FreeHammer;
+    /// <summary>A whole row of it goes down at once: a new prop only.</summary>
+    internal bool WholeRow(PropHeld? held) => OnTheLine && WholeLine && held is null;
 
     /// <summary>The turn the player had before Place more took an object's; null: the turn above is the player's own. The object's
     /// turn goes with its kind, as its size does: another kind, or none, gets the player's own back.</summary>
@@ -125,11 +132,113 @@ public sealed class PropsClientModel : IDisposable
         Floor = edited.Floor != was.Floor ? edited.Floor : now.Floor,
         HoldsWater = edited.HoldsWater != was.HoldsWater ? edited.HoldsWater : now.HoldsWater,
         KeepCopying = edited.KeepCopying != was.KeepCopying ? edited.KeepCopying : now.KeepCopying,
+        WholeLine = edited.WholeLine != was.WholeLine ? edited.WholeLine : now.WholeLine,
+        Straight = edited.Straight != was.Straight ? edited.Straight : now.Straight,
     };
     public PropsClientSnapshot Snapshot { get { lock (gate) return state; } }
 
     /// <summary>prop-hands: the key in use for a hands-on key (null: unbound); the client runtime sets it from Kiln's bindings.</summary>
     public Func<PropHandKey, string?> KeyName { get; set; } = key => PropsPlacementTool.DefaultKey(key);
+
+    /// <summary>The size of a model by its template's name, once known (the runtime sets it from its preview lookup).</summary>
+    internal Func<string, PropModelBox?> Bounds { get; set; } = _ => null;
+
+    private sealed record Rows(SelectionWire? Marked, bool Straight, double Cell, WorldPosition Origin, PropLine? Line, RowThing? Thing, LineRow Row);
+    private Rows? rows;
+
+    /// <summary>The row the marked line takes of what is in the hand, or why there is none. Kept until the line, the thing or the grid
+    /// changes: it is asked for each tick and frame.</summary>
+    internal LineRow Row(PropsToolSettings tool, PropHeld? held)
+    {
+        var (marked, grid) = (session.Selection.Selection, Snapshot);
+        var thing = ThingOf(tool, held);
+        var kept = Volatile.Read(ref rows);
+        bool line = kept is not null && ReferenceEquals(kept.Marked, marked) && kept.Straight == tool.Straight && kept.Cell == grid.CellSize &&
+            kept.Origin == grid.Origin;
+        if (line && kept!.Thing == thing) return kept.Row;
+        var drawn = line ? kept!.Line : LineAlong.Of(marked, grid.CellSize, grid.Origin, tool.Straight);
+        var row = LineAlong.Row(drawn, thing);
+        Volatile.Write(ref rows, new(marked, tool.Straight, grid.CellSize, grid.Origin, drawn, thing, row));
+        return row;
+    }
+
+    // Its box at the size it gets, from its own point; null: not known.
+    private (Vector3 Low, Vector3 High)? BoxOf(PropsToolSettings tool, PropHeld? held)
+    {
+        if ((held?.Template ?? tool.Template) is not { } template || Bounds(template.Name) is not { } model) return null;
+        float scale = held?.Size ?? tool.Scale;
+        if (PropScales.IsNormal(scale))
+        {
+            if (model.TemplateScale is not { } stock) return null;
+            scale = stock;
+        }
+        return (model.Min * scale, model.Max * scale);
+    }
+
+    private RowThing? ThingOf(PropsToolSettings tool, PropHeld? held)
+    {
+        if (tool.Piece is { } piece)
+            return LineAlong.Piece(piece, tool.Yaw, tool.FreeRotation, PiecePlacing.Flat(PiecePlacing.Turn(tool, held)), tool.Quarter);
+        if (BoxOf(tool, held) is not { } box) return null;
+        var turn = PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
+        return LineAlong.Prop(box.Low, box.High, held is null ? turn : LineAlong.Held(held.Rotation, turn));
+    }
+
+    /// <summary>One place of a row: the tool turned as it stands there and where its own point goes, so that its ghost, its preview and
+    /// its request need nothing else. Null: outside the world.</summary>
+    internal (PropsToolSettings Tool, WorldPosition At)? StandAt(LineRow row, int at, PropsToolSettings tool, PropHeld? held)
+    {
+        try
+        {
+            var (spot, turn) = LineAlong.Stand(row.Places[at], row.Thing, Snapshot.CellSize, tool.Height);
+            // what the request's own angles have to be: a piece's quarter is sent beside them, a held object keeps its turn under them
+            var asked = PiecePlacing.Turned(turn, -PiecePlacing.Quarters(tool, held));
+            if (held is not null) asked = Quaternion.Normalize(asked * Quaternion.Conjugate(held.Rotation));
+            var (yaw, pitch, roll) = PropGeometry.Angles(asked);
+            return (tool with { Yaw = yaw, Pitch = pitch, Roll = roll, FreeRotation = true }, spot);
+        }
+        catch (ArgumentException) { return null; }
+    }
+
+    /// <summary>The place of the row nearest <paramref name="aim"/>, as <see cref="StandAt"/>; null: there is no row.</summary>
+    internal (PropsToolSettings Tool, WorldPosition At)? OnLine(PropsToolSettings tool, PropHeld? held, WorldPosition aim)
+    {
+        var row = Row(tool, held);
+        return row.Problem == RowProblem.None ? StandAt(row, LineAlong.Nearest(row.Places, aim), tool, held) : null;
+    }
+
+    /// <summary>What <c>prop-place</c> is asked for a whole row: the server works the places out from its own copy of the marked line,
+    /// with the player's own turn and lift. Null: there is no row (<see cref="Row"/> says why).</summary>
+    internal Dictionary<string, string>? RowArgs(PropsToolSettings tool)
+    {
+        if (Row(tool, null).Problem != RowProblem.None || tool.Actual is not { } kind) return null;
+        var args = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["template"] = kind.Id.ToString("D"), ["free"] = tool.FreeRotation ? "1" : "0", ["line"] = "1",
+        };
+        static string Text(double value) => value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        args["yaw"] = Text(tool.Yaw); args["pitch"] = Text(tool.Pitch); args["roll"] = Text(tool.Roll); args["lift"] = Text(tool.Height);
+        if (tool.Straight) args["straight"] = "1";
+        if (tool.Quarter != 0) args["quarter"] = "1";
+        if (!PropScales.IsNormal(tool.Scale)) args["scale"] = Text(tool.Scale);
+        // the server has no model to measure
+        if (!tool.IsPiece && BoxOf(tool, null) is var (low, high))
+            args["box"] = string.Join(',', Text(low.X), Text(low.Y), Text(low.Z), Text(high.X), Text(high.Y), Text(high.Z));
+        return args;
+    }
+
+    /// <summary>A whole row the card asked the panel to preview. The placement tool takes it over once that preview shows, and keeps it
+    /// as current as one set down in the world (<see cref="PropsPlacementTool.Tick"/>).</summary>
+    internal (PropsPlacementTool.RowAsk Ask, PropsToolSettings Tool, uint Before, long At)? CardRow { get; set; }
+    internal void AskedByCard(PropsPlacementTool.RowAsk ask, PropsToolSettings tool, uint before) =>
+        CardRow = (ask, tool, before, Environment.TickCount64);
+
+    /// <summary>A click that can make nothing: the tab and a toast say why.</summary>
+    internal void Refuse(string words)
+    {
+        lock (gate) if (!disposed) Say(words);
+        ShaperToasts.Refuse(words);
+    }
 
     /// <summary>prop-hands: the object in the player's hands, or null.</summary>
     public PropHeld? Held { get { lock (gate) return held; } }
@@ -300,7 +409,8 @@ public sealed class PropsClientModel : IDisposable
     /// <summary>prop-hands: the put-down of the held object at <paramref name="target"/> as a panel draft (preview first, Enter
     /// applies): <c>prop-move</c> (or <c>prop-duplicate</c> for a copy) with the object's server id, the exact spot and the
     /// tool's turn. <paramref name="keep"/>: Shift on the click, a copy stays in hand after it is placed. Null: nothing held.</summary>
-    public KilnShaper.Panel.PanelDraft? HeldDraft(WorldPosition target, bool keep, bool temporary)
+    /// <param name="turned">The tool with the turn to ask with, where it isn't the tool's own (along a line).</param>
+    public KilnShaper.Panel.PanelDraft? HeldDraft(WorldPosition target, bool keep, bool temporary, PropsToolSettings? turned = null)
     {
         lock (gate)
         {
@@ -309,8 +419,9 @@ public sealed class PropsClientModel : IDisposable
             void Number(string key, double value) => args[key] = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
             args["entity"] = h.Entity.ToString(System.Globalization.CultureInfo.InvariantCulture);
             Number("x", target.X); Number("y", target.Y); Number("z", target.Z);
-            Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
-            args["free"] = tool.FreeRotation ? "1" : "0";
+            var angles = turned ?? tool;
+            Number("yaw", angles.Yaw); Number("pitch", angles.Pitch); Number("roll", angles.Roll);
+            args["free"] = angles.FreeRotation ? "1" : "0";
             args["held"] = h.Token;
             // another size, or one that holds water instead of one that doesn't: the server puts that one down in its place
             if (tool.Piece is { } piece && (piece.Id != h.Template.Id || tool.Quarter != h.Quarters))

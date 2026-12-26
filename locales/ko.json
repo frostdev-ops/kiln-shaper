@@ -3104,6 +3104,12 @@
       "wall_words": "보이지 않는 투명 벽",
       "floor_words": "보이지 않는 투명 바닥 지붕 천장"
     },
+    "line": {
+      "none": "먼저 곡선이나 외곽선을 표시하세요. 그것이 선이 됩니다.",
+      "size": "크기를 알 수 없어 선을 따라 놓을 수 없습니다.",
+      "short": "표시한 선이 너무 짧습니다.",
+      "long": "표시한 선이 너무 깁니다. 더 짧게 표시하세요."
+    },
     "panel": {
       "title": "소품",
       "start": "그림에서 소품을 고르세요.",
@@ -3115,6 +3121,8 @@
       },
       "preview": "소품 미리보기",
       "preview_spot": "위치 미리보기",
+      // a whole row along a marked line
+      "preview_line": "한 줄 미리보기",
       "copying": "복사 중: {0}",
       "moving": "이동 중: {0}",
       "selected": "선택됨: {0}",
@@ -3137,9 +3145,14 @@
       "piece_water": "물 막기",
       "metres": "{0} m",
       "where": "놓는 위치",
+      // "Put it" along the line: how much at once, and a curve from point to point
+      "line_one": "하나씩",
+      "line_whole": "선 전체",
+      "line_straight": "점 사이 직선",
       "snap": {
         "air": "공중",
         "grid": "격자에 맞춤",
+        "line": "선을 따라",
         "surface": "표면에 맞춤"
       },
       "turn_freely": "자유 회전",

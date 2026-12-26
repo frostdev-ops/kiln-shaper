@@ -3740,6 +3740,12 @@
       "wall_words": "invisible wall",
       "floor_words": "invisible floor roof ceiling"
     },
+    "line": {
+      "none": "Mark a Curve or an Outline first: it is the line.",
+      "size": "Its size isn't known, so it can't go along a line.",
+      "short": "The marked line is too short for it.",
+      "long": "The marked line is too long for it. Mark a shorter one."
+    },
     "panel": {
       "title": "Props",
       "start": "Choose a prop from the pictures.",
@@ -3751,6 +3757,8 @@
       },
       "preview": "Preview prop",
       "preview_spot": "Preview the spot",
+      // a whole row along a marked line
+      "preview_line": "Preview the row",
       // {0} the object's name
       "copying": "Copying: {0}",
       "moving": "Moving: {0}",
@@ -3778,9 +3786,14 @@
       "metres": "{0} m",
       // A label before three buttons: "On a surface", "On the grid", "In the air".
       "where": "Put it",
+      // "Put it" along the line: how much at once, and a curve from point to point
+      "line_one": "One at a time",
+      "line_whole": "Whole line",
+      "line_straight": "Straight between points",
       "snap": {
         "air": "In the air",
         "grid": "On the grid",
+        "line": "Along the line",
         "surface": "On a surface"
       },
       "turn_freely": "Turn freely",

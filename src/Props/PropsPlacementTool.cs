@@ -33,6 +33,17 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     {
         /// <summary>For an invisible piece: which way the surface at <see cref="Point"/> faces; null: in the air.</summary>
         public Vector3? Normal { get; init; }
+        /// <summary>Along a line: <see cref="Tool"/> turned as it stands at its place; null: its own turn counts.</summary>
+        public PropsToolSettings? Turned { get; init; }
+        /// <summary>A whole row along the line: what was asked, and of which marked area; null: one thing.</summary>
+        public RowAsk? Row { get; init; }
+    }
+
+    /// <summary>What a row was asked with. It is another one when the request or the marked line is.</summary>
+    internal sealed record RowAsk(IReadOnlyDictionary<string, string> Args, SelectionWire? Marked)
+    {
+        public bool Same(RowAsk other) => ReferenceEquals(Marked, other.Marked) && Args.Count == other.Args.Count &&
+            Args.All(a => other.Args.GetValueOrDefault(a.Key) == a.Value);
     }
 
     private readonly Func<PropHandKey, string?> keyName = keyName ?? DefaultKey;
@@ -89,8 +100,9 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         }
     }
 
-    // It hangs at its own distance; on a surface only where the crosshair meets none.
-    private bool Floats(PropsToolSettings tool) => tool.Snap != PropSnap.Surface || session.Target is { IsAvailable: true, InAir: true };
+    // It hangs at its own distance; on a surface only where the crosshair meets none; along a line never.
+    private bool Floats(PropsToolSettings tool) => !tool.OnTheLine &&
+        (tool.Snap is not (PropSnap.Surface or PropSnap.Line) || session.Target is { IsAvailable: true, InAir: true });
 
     /// <inheritdoc/>
     public HandPreview Own(in HandPreview preview) => Shown is { } it
@@ -108,11 +120,15 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         get
         {
             var (snapshot, tool, _) = model.ReadPreviewState();
-            return Shown is { } it ? (it, tool, Moved(it, tool, it.Held, snapshot) ?? it.Asked, Host()?.PreviewReady == true) : (null, tool, default, false);
+            if (Shown is not { } it) return (null, tool, default, false);
+            var now = Now(it, tool, it.Held, snapshot) ?? it;
+            return (it, now.Turned ?? tool, now.Asked, Host()?.PreviewReady == true);
         }
     }
-    /// <summary>Whether the crosshair is on what it set down (<see cref="HandPreview.IsAimedAt"/>).</summary>
-    internal bool AimedAt(SetDown it) => session.Target is { IsAvailable: true } aim && Own(it).IsAimedAt(aim.Cell, aim.Ray, session.Grid, aim.InAir);
+    /// <summary>Whether the crosshair is on what it set down (<see cref="HandPreview.IsAimedAt"/>). A row doesn't follow the aim: it is
+    /// always the one meant.</summary>
+    internal bool AimedAt(SetDown it) => it.Row is not null ||
+        session.Target is { IsAvailable: true } aim && Own(it).IsAimedAt(aim.Cell, aim.Ray, session.Grid, aim.InAir);
     private HandPreview Own(SetDown it) => new(HandPhase.Ready, Box: BoxOf(it), OfHand: true) { SetDownAt = it.Cell };
 
     public void Primary(ShaperToolClick click)
@@ -121,7 +137,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         var panel = Host();
         if (panel?.Making == true) { panel.SayStillMaking(); return; }
         bool keep = (click.Mods & KeyMods.Shift) != 0;
-        if (Shown is { } it && Own(it).IsAimedAt(click.Cell, click.Ray, session.Grid, click.InAir))
+        if (Shown is { } it && (it.Row is not null || Own(it).IsAimedAt(click.Cell, click.Ray, session.Grid, click.InAir)))
         {
             bool ready = panel!.PreviewReady;
             if (ready && !panel.PreviewSeen(click)) return;
@@ -130,6 +146,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             return;
         }
         var (snapshot, tool, held) = model.ReadPreviewState();
+        if (tool.OnTheLine) { SetOnLine(click, snapshot, tool, held, keep); return; }
         var aimed = snapshot.Target;
         var aim = snapshot.Aim;
         // Plan View: this click's own spot, not the last tick's.
@@ -152,18 +169,42 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         if (Stage(new(0, click.Cell, from, tool, point, held) { Normal = facing }, keep) && held is null) model.Tool = model.Tool with { Refund = false };
     }
 
+    // "Along the line": the place nearest the aim, or the whole row; with no line to go by, the player hears what is missing.
+    private void SetOnLine(ShaperToolClick click, PropsClientSnapshot snapshot, PropsToolSettings tool, PropHeld? held, bool keep)
+    {
+        var row = model.Row(tool, held);
+        if (row.Problem != RowProblem.None) { model.Refuse(LineRow.Words(row.Problem)); return; }
+        bool whole = tool.WholeRow(held);
+        var aim = snapshot.Aim?.Point;
+        // Plan View: this click's own spot, not the last tick's.
+        if (PlanView.PlanViewClientFeature.TryPointed(session, out var pointed)) aim = pointed?.Point;
+        if (aim is null && !whole) return;
+        int at = aim is { } spot ? LineAlong.Nearest(row.Places, spot) : 0;
+        if (model.StandAt(row, at, tool, held) is not { } stand) return;
+        RowAsk? asked = null;
+        if (whole)
+        {
+            if (model.RowArgs(tool) is not { } args) return;
+            asked = new(args, session.Selection.Selection);
+        }
+        var down = new SetDown(0, click.Cell, aim ?? stand.At, tool, stand.At, held) { Turned = stand.Tool, Row = asked };
+        if (Stage(down, keep) && held is null) model.Tool = model.Tool with { Refund = false };
+    }
+
     /// <summary>Asks the panel for its preview, with the tool as it is in <paramref name="it"/>.</summary>
     private bool Stage(SetDown it, bool keep)
     {
         PanelDraft draft;
         if (it.Held is not null)
         {
-            if (model.HeldDraft(it.Asked, keep, session.Temporary) is not { } put) return false;
+            if (model.HeldDraft(it.Asked, keep, session.Temporary, it.Turned) is not { } put) return false;
             draft = put;
         }
+        else if (it.Row is { } row)
+            draft = new("prop-place", Temporary: session.Temporary, Parameters: new Dictionary<string, string>(row.Args), Refund: it.Tool.Refund);
         else
         {
-            var tool = it.Tool;
+            var tool = it.Turned ?? it.Tool;
             if (tool.Actual is not { } kind) return false;
             var args = new Dictionary<string, string>
             {
@@ -174,7 +215,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             Number("x", it.Asked.X); Number("y", it.Asked.Y); Number("z", it.Asked.Z);
             Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
             if (!PropScales.IsNormal(tool.Scale)) Number("scale", tool.Scale);
-            draft = new("prop-place", Temporary: session.Temporary, Parameters: args, Refund: tool.Refund);
+            draft = new("prop-place", Temporary: session.Temporary, Parameters: args, Refund: it.Tool.Refund);
         }
         if (!stage(draft)) return false;
         uint shown = Host()?.PreviewShown ?? 0;
@@ -188,23 +229,43 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     private bool Again(SetDown it)
     {
         var (snapshot, tool, held) = model.ReadPreviewState();
-        return !Other(it, tool, held) && Moved(it, tool, held, snapshot) is { } at &&
-            Stage(it with { Tool = tool with { Refund = it.Tool.Refund }, Asked = at, Held = held }, held?.KeepNext == true);
+        return !Other(it, tool, held) && Now(it, tool, held, snapshot) is { } now && Stage(now, held?.KeepNext == true);
     }
 
-    /// <summary>What was set down is no longer in the hand.</summary>
+    /// <summary>What was set down is no longer in the hand, or one thing became a whole row or the other way round.</summary>
     private static bool Other(SetDown it, PropsToolSettings tool, PropHeld? held) =>
-        held?.Token != it.Held?.Token || held is null && tool.Template?.Id != it.Tool.Template?.Id;
+        held?.Token != it.Held?.Token || held is null && tool.Template?.Id != it.Tool.Template?.Id || tool.WholeRow(held) != (it.Row is not null);
 
-    /// <summary>Where it stands with the tool as it is now; null: lifted or pushed out of the world.</summary>
-    private static WorldPosition? Moved(SetDown it, PropsToolSettings tool, PropHeld? held, PropsClientSnapshot grid)
+    /// <summary>What was set down as it is asked for with the tool as it is now; null: lifted or pushed out of the world, or its line
+    /// is gone.</summary>
+    private SetDown? Now(SetDown it, PropsToolSettings tool, PropHeld? held, PropsClientSnapshot grid)
     {
+        var next = it with { Tool = tool with { Refund = it.Tool.Refund }, Held = held, Turned = null, Row = null };
+        if (tool.OnTheLine)
+        {
+            if (model.OnLine(tool, held, it.Point) is not { } stand) return null;
+            next = next with { Asked = stand.At, Turned = stand.Tool };
+            if (!tool.WholeRow(held)) return next;
+            return model.RowArgs(tool) is { } args ? next with { Row = new(args, session.Selection.Selection) } : null;
+        }
         try
         {
-            return tool.Piece is not null ? PiecePlacing.At(new(it.Point, it.Normal), tool, held, grid.Origin, grid.CellSize)
-                : Placed(it.Point, tool, grid);
+            return next with
+            {
+                Asked = tool.Piece is not null ? PiecePlacing.At(new(it.Point, it.Normal), tool, held, grid.Origin, grid.CellSize)
+                    : Placed(it.Point, tool, grid),
+            };
         }
         catch (ArgumentException) { return null; }
+    }
+
+    // Whether the preview of the one shows the other.
+    private static bool SameAsk(SetDown a, SetDown b)
+    {
+        if (a.Row is { } row) return b.Row is { } other && row.Same(other);
+        static (double, double, double, bool, float, InvisiblePiece?, int) Turn(PropsToolSettings t) =>
+            (t.Yaw, t.Pitch, t.Roll, t.FreeRotation, t.Scale, t.Piece, t.Quarter);
+        return b.Row is null && a.Asked == b.Asked && Turn(a.Turned ?? a.Tool) == Turn(b.Turned ?? b.Tool);
     }
 
     /// <summary>Right click: picks up again what it set down. With nothing set down it chooses the prop aimed at.</summary>
@@ -232,20 +293,37 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     /// the wheel, R or the tab changed the prop it is asked for again where it stands, and Enter waits for that.</summary>
     internal void Tick()
     {
+        TakeCardRow();
         if (down is not { } it) return;
         if (Shown is null || Host() is not { } panel) { down = null; return; } // made, dropped, or another preview's turn
         var (snapshot, tool, held) = model.ReadPreviewState();
         if (Other(it, tool, held)) { PickUp(); return; }
-        var at = Moved(it, tool, held, snapshot);
-        if (at == it.Asked && Turn(tool) == Turn(it.Tool)) { panel.OutOfDate(0); return; }
+        var next = Now(it, tool, held, snapshot);
+        if (next is not null && SameAsk(it, next)) { panel.OutOfDate(0); return; }
         panel.OutOfDate(it.Preview);
         long now = Clock();
         if (rebuiltAt is { } was && now - was < RebuildGapMs) return;
         rebuiltAt = now;
-        if (at is not { } point || !Stage(it with { Tool = tool with { Refund = it.Tool.Refund }, Asked = point, Held = held }, held?.KeepNext == true)) PickUp();
-        static (double, double, double, bool, float, InvisiblePiece?, int) Turn(PropsToolSettings t) =>
-            (t.Yaw, t.Pitch, t.Roll, t.FreeRotation, t.Scale, t.Piece, t.Quarter);
+        if (next is null || !Stage(next, held?.KeepNext == true)) PickUp();
     }
+
+    // The card asked for a whole row: from the moment its preview shows it is the tool's, as one set down in the world.
+    private void TakeCardRow()
+    {
+        if (model.CardRow is not { } card) return;
+        uint shown = Host()?.PreviewShown ?? 0;
+        if (shown != 0 && shown != card.Before)
+        {
+            model.CardRow = null;
+            if (model.Row(card.Tool, null) is not { Places.Length: > 0 } row || model.StandAt(row, 0, card.Tool, null) is not { } stand) return;
+            var made = new SetDown(shown, session.Grid.CellOf(stand.At), stand.At, card.Tool, stand.At, null) { Turned = stand.Tool, Row = card.Ask };
+            down = made;
+            Host()?.AskedBy(shown, () => Again(made));
+        }
+        // refused, or never asked: whatever shows later is another one's
+        else if (Environment.TickCount64 - card.At > CardRowWaitMs) model.CardRow = null;
+    }
+    private const long CardRowWaitMs = 2000;
 
     private static WorldPosition Placed(WorldPosition point, PropsToolSettings tool, PropsClientSnapshot grid)
     {
@@ -261,10 +339,19 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     private CellBox? BoxOf(SetDown it)
     {
         var grid = session.Grid;
+        if (it.Row is not null && model.Row(it.Tool, null) is { Places.Length: > 0 } row)
+        {
+            var (low, high) = (row.Places[0], row.Places[0]);
+            foreach (var p in row.Places)
+                (low, high) = (low with { X = Math.Min(low.X, p.X), Mid = Math.Min(low.Mid, p.Mid), Z = Math.Min(low.Z, p.Z) },
+                    high with { X = Math.Max(high.X, p.X), Mid = Math.Max(high.Mid, p.Mid), Z = Math.Max(high.Z, p.Z) });
+            return CellBox.FromCorners(grid.CellOf(new(low.X, low.Mid, low.Z)), grid.CellOf(new(high.X, high.Mid, high.Z)));
+        }
         if (it.Tool.IsPiece) return CellBox.FromCorners(grid.CellOf(it.Point), grid.CellOf(it.Point));
-        var turn = it.Held?.Turned(it.Tool) ?? PropGeometry.Rotation(it.Tool.Yaw, it.Tool.Pitch, it.Tool.Roll, it.Tool.FreeRotation);
-        string? model = (it.Held?.Template ?? it.Tool.Template)?.Name;
-        if (model is null || PropCatalogue.IsWall(model) || Bounds(model) is not { } bounds || !bounds.TryPlace(it.Asked, turn, new Vector3(it.Held?.Size ?? it.Tool.Scale), out var center, out var size))
+        var angles = it.Turned ?? it.Tool;
+        var turn = it.Held?.Turned(angles) ?? PropGeometry.Rotation(angles.Yaw, angles.Pitch, angles.Roll, angles.FreeRotation);
+        string? name = (it.Held?.Template ?? it.Tool.Template)?.Name;
+        if (name is null || PropCatalogue.IsWall(name) || Bounds(name) is not { } bounds || !bounds.TryPlace(it.Asked, turn, new Vector3(it.Held?.Size ?? it.Tool.Scale), out var center, out var size))
             return CellBox.FromCorners(grid.CellOf(it.Asked), grid.CellOf(it.Asked));
         // Half the box its turned edges span.
         var x = Vector3.Abs(Vector3.Transform(Vector3.UnitX * size.X, turn));

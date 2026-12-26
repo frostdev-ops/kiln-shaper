@@ -78,7 +78,8 @@ their builds. [More about Blueprints](#saving-and-sharing-blueprints).
 <tr>
 <td width="50%" valign="top"><b>Props.</b> Place furniture, lights and decorations from a picture grid, exactly where
 you want them, even in the air. Pick one up or copy it by hand, or place more of the one you aim at. Place the hammer's
-pieces in the air, build them in any ground material, and put up invisible walls, floors and roofs in your own sizes.</td>
+pieces in the air, build them in any ground material, and put up invisible walls, floors and roofs in your own sizes, or
+a whole row of props along a line you draw.</td>
 <td width="50%" valign="top"><b>Zones.</b> Give a box, a ball, a cylinder or a Flame Altar's area its own rules: no
 building, no ground changes, no gliding, no respawning, or visitors who can't take things. <b>Architect altars</b> can stay out of
 the altar count, be hidden from other players, or be closed to fast travel.</td>
@@ -305,9 +306,33 @@ piece in the game; Shaper draws its outline while you use the Props tool.
 
 **Holds water** is off until you turn it on. To change a wall or floor that stands, also one from before 1.14.0, pick it
 up, turn the switch and put it down. Water finds every gap, so let the pieces of a basin touch each other and the ground:
-**On the grid** and a straight turn do that.
+**On the grid** and a straight turn do that. [Along a line](#along-a-line) does it for you around any shape.
 
 These pieces are part of Kiln Shaper: a world loses them when the mod is removed, or when an older version is put back.
+
+### Along a line
+
+Invisible walls, floors and other props can follow a line you draw. First mark the line with **Curve** or **Outline**
+(see [Area shapes](#area-shapes)). Then open **Props**, **Position** and set **Put it** to **Along the line**. What is in
+your hand now goes to the place on the line nearest to where you aim, with its width along the line. Your own turn and
+**Up or down** still count. The places are those a whole row would have, so neighbours touch.
+
+| On the card | Does |
+|---|---|
+| **One at a time** | Place them one by one |
+| **Whole line** | A row along the whole line: preview it, then <kbd>Enter</kbd> or a click places it. One Undo takes all of it away. For a new prop, not one you picked up or copied |
+| **Straight between points** | For a Curve: the row goes straight from each of your points to the next, not along the bend. An Outline is always straight |
+
+Gold outlines show every place before you commit (on a very long line, the 256 nearest).
+
+- **Invisible walls and floors leave no gap**, at corners and around bends too: they overlap where they have to. With
+  **Holds water** on, a closed line of walls makes a basin. That goes for pieces you haven't turned out of the line. A wall stands upright with its foot at the lowest point of
+  the line under it. A floor lies level at the line's height, as a walkway.
+- **Other props don't overlap.** As many as fit are spread evenly. A straight part at least half as long as the prop is
+  wide still gets one, even if that one then reaches into the next part.
+
+A row is one change of that many objects. Rights, zones and bases are checked for every place, and the limit of objects
+in one change counts the whole row.
 
 ## The tools in detail
 

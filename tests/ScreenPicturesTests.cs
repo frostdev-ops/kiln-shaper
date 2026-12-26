@@ -163,6 +163,18 @@ public sealed class ScreenPicturesTests
             ("16zi-props-wall-water", true, s => { s.ModeOn(); s.PieceInHand(floor: false, water: true); s.Calm(); s.Open("props"); }),
             ("16zj-props-floor-water-korean", true, s => { s.Korean(); s.ModeOn(); s.PieceInHand(floor: true, water: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
             ("16zk-props-wall-water-in-hand", false, s => { s.ModeOn(); s.PieceInHand(floor: false, water: true); s.Calm(); }),
+            // what is in the hand along a marked Curve or Outline: a whole row, one at a time, nothing marked, and the fullest page
+            ("16zl-props-line-wall", true, s => { s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zm-props-line-wall-straight", true, s => { s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: false); s.AlongLine(whole: true, straight: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zn-props-line-outline", true, s => { s.ModeOn(); s.MarkOutline(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zo-props-line-wall-in-world", false, s => { s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.PropsInWorld(); }),
+            ("16zp-props-line-outline-in-world", false, s => { s.ModeOn(); s.MarkOutline(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.PropsInWorld(); }),
+            ("16zq-props-line-floor-one-in-world", false, s => { s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: true); s.AlongLine(whole: false); s.Calm(); s.PropsInWorld(new(1.5, 20, 12)); }),
+            ("16zv-props-line-wall-straight-in-world", false, s => { s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: false); s.AlongLine(whole: true, straight: true); s.Calm(); s.PropsInWorld(); }),
+            ("16zr-props-line-nothing-marked", true, s => { s.ModeOn(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16zs-props-line-held-water-stopped", true, s => { s.ModeOn(); s.MarkCurve(); s.PieceHeld(); s.AlongLine(whole: false, water: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),
+            ("16zt-props-line-held-water-stopped-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkCurve(); s.PieceHeld(); s.AlongLine(whole: false, water: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),
+            ("16zu-props-line-wall-stopped-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: false, water: true); s.AlongLine(whole: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),
             ("16n-props-opened-when-stopped-clicked", false, s => { s.ModeOn(); s.MarkArea(); s.PropInHand(); s.Calm(); s.Open("props"); s.Run(300); s.ToRemove(); s.InWorld(() => s.ZoneStops()); s.PropStopped(); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("17b-area-grid-card", true, s => { s.ModeOn(); s.MarkArea(); s.Do(p => p.SetBlockGrid(true)); s.Calm(); s.Open("area"); }),
@@ -638,6 +650,38 @@ internal sealed unsafe class ScreenStage : IDisposable
         foreach (var p in new Vector3[] { new(-3, 20, 9), new(-1, 20, 13), new(3, 20, 14), new(6, 20, 11) }) { LookAt(p); Click(ShaperInput.Left); }
         LookAt(Rest);
     }
+
+    public void MarkCurve() { Pick("area", "area.curve"); Run(600); CurvePoints(); }
+
+    /// <summary>An outline with a slanted side, marked corner by corner and finished.</summary>
+    public void MarkOutline()
+    {
+        Pick("area", "area.polygon"); Run(600);
+        foreach (var p in new Vector3[] { new(-4, 20, 10), new(5, 20, 10), new(6, 20, 15), new(-1, 20, 18), new(-4, 20, 15) }) { LookAt(p); Click(ShaperInput.Left); }
+        Click(ShaperInput.Right);
+        LookAt(Rest);
+    }
+
+    /// <summary>What the props tool draws in the world, with its crosshair on <paramref name="aim"/>. The harness has no living player,
+    /// whom the tool asks for, so it is told that it is in the world for the picture itself.</summary>
+    public void PropsInWorld(WorldPosition? aim = null)
+    {
+        LookFrom(new(-9, 29, 3), new(1.5f, 20, 12), aim ?? new(1.5, 20, 12));
+        var before = beforeShot;
+        beforeShot = () =>
+        {
+            before?.Invoke();
+            var features = (List<IShaperClientFeature>)typeof(ShaperClient).GetField("features", ScreenLibrary.Any)!.GetValue(client)!;
+            var props = features.OfType<KilnShaper.Props.PropsClientRuntime>().Single();
+            typeof(KilnShaper.Props.PropsClientRuntime).GetField("modeOn", ScreenLibrary.Any)!.SetValue(props, true);
+            if (aim is { } at && props.Model.OnLine(props.Model.Tool, null, at) is { } on) props.Model.Target(on.At, Vector3.UnitY, new(at, Vector3.UnitY));
+            for (int i = 0; i < 3; i++) Frame();
+        };
+    }
+
+    /// <summary>"Put it: Along the line", as the card sets it.</summary>
+    public void AlongLine(bool whole, bool straight = false, bool water = false) => On(() => KilnShaper.Props.PropsClientModels.For(client!)
+        .Edit(t => t with { Snap = KilnShaper.Props.PropSnap.Line, WholeLine = whole, Straight = straight, HoldsWater = water || t.HoldsWater }));
 
     public void HoldTab()
     {

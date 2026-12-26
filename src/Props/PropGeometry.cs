@@ -3,8 +3,9 @@ using Kiln;
 
 namespace KilnShaper.Props;
 
-/// <summary>How the preview chooses a point; the server always validates the resulting exact coordinates.</summary>
-public enum PropSnap { Free, Grid, Surface }
+/// <summary>How the preview chooses a point; the server always validates the resulting exact coordinates. <see cref="Line"/>: a place
+/// on the marked Curve or Outline (<see cref="LineAlong"/>), not a point of <see cref="PropGeometry.Snap"/>'s.</summary>
+public enum PropSnap { Free, Grid, Surface, Line }
 
 /// <summary>Game-free placement math. Angles are degrees in the UI and quaternion yaw/pitch/roll in Kiln.</summary>
 public static class PropGeometry

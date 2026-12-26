@@ -111,6 +111,7 @@ public sealed class FootprintReach
         // A selected cell within the border of the part inside the bounds reaches it.
         var search = Intersect(Grow(inside, written ? 0 : border), bounds)!.Value;
         if (selection is TwoPlaces places) return places.Meets(search);
+        if (selection is Props.PlacedCells row) return row.Meets(search);
         if (selection is ChangedCells changed)
         {
             // A look a column: a base is as wide as the hill it stands on, and its box as tall.

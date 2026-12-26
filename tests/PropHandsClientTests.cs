@@ -262,12 +262,12 @@ public sealed class PropHandsClientTests
     public void The_panel_merge_carries_every_setting()
     {
         var was = new PropsToolSettings();
-        var edited = new PropsToolSettings(PropsCatalogueTests.Chair, 7, 1, 15, 30, 45, true, PropSnap.Free, true, true, true, 3, 2, true);
-        var now = new PropsToolSettings(Chest, 8, 2, 16, 31, 46, false, PropSnap.Grid, false, false, false, 4, 3, false);
+        var edited = new PropsToolSettings(PropsCatalogueTests.Chair, 7, 1, 15, 30, 45, true, PropSnap.Free, true, true, true, 3, 2, true, true, true);
+        var now = new PropsToolSettings(Chest, 8, 2, 16, 31, 46, false, PropSnap.Grid, false, false, false, 4, 3, false, false, false);
         Assert.Equal(edited, PropsClientModel.Merge(now, was, edited));
         Assert.Equal(now, PropsClientModel.Merge(now, was, was));
         // A setting added to PropsToolSettings later must be added to Merge too (this count fails until it is).
-        Assert.Equal(14, typeof(PropsToolSettings).GetConstructors().Max(c => c.GetParameters().Length));
+        Assert.Equal(16, typeof(PropsToolSettings).GetConstructors().Max(c => c.GetParameters().Length));
     }
 
     [Fact]

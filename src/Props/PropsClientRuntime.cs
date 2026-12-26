@@ -57,6 +57,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             Host = static () => Panel.ShaperPanelStaging.Host, Bounds = preview.Read,
         };
         Model.KeyName = keys.Name;
+        Model.Bounds = preview.Read;
         Model.ToolChosen += TakeTheMouse;
         Kiln.Client.Tick += OnTick;
         drawing = Events.On<RenderFrameEvent>(OnFrame, EventPriority.High); // before the ring and the strip are drawn, so they lie over it
@@ -105,7 +106,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             {
                 normal = on.Normal;
                 aim = new(on.Point, on.InAir ? null : on.Normal);
-                target = Pointed(tool, Model.Snapshot.Origin, Model.Snapshot.CellSize, on.Point, on.InAir, aim.Value.Normal, carried);
+                target = tool.OnTheLine ? Model.OnLine(tool, carried, on.Point)?.At
+                    : Pointed(tool, Model.Snapshot.Origin, Model.Snapshot.CellSize, on.Point, on.InAir, aim.Value.Normal, carried);
                 if (!on.InAir) aimed = (on.Point, 0u); // a pick names no object: the server finds the nearest
             }
         }
@@ -118,11 +120,14 @@ public sealed class PropsClientRuntime : IShaperClientFeature
                 // Any hit: some objects may not report an entity to the crosshair; the server finds the nearest object.
                 aimed = crosshair.Position is { } on ? (on, crosshair.HasEntity ? crosshair.Entity.Value : 0u) : null;
             }
-            try
+            if (tool.OnTheLine) (aim, target) = AlongLine(tool, carried, hit, camera.Position, camera.Forward);
+            else try
             {
                 var p = PropGeometry.AirTarget(camera.Position, camera.Forward, tool.Distance);
-                // On a surface, with none in sight: it hangs at the wheel's distance, as every other tool does.
-                var snap = tool.Snap == PropSnap.Surface && hit is null ? PropSnap.Free : tool.Snap;
+                // On a surface, with none in sight: it hangs at the wheel's distance, as every other tool does. (The free hammer
+                // with "Along the line" picked builds on a surface.)
+                var snap = tool.Snap == PropSnap.Line ? PropSnap.Surface : tool.Snap;
+                if (snap == PropSnap.Surface && hit is null) snap = PropSnap.Free;
                 aim = snap == PropSnap.Surface && hit is { } surface ? new(surface, normal) : new(p, null);
                 p = PropGeometry.Snap(p, snap, Model.Snapshot.Origin, Model.Snapshot.CellSize, hit);
                 target = tool.Piece is not null && !tool.FreeHammer
@@ -145,7 +150,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         showWalls = permitted && alive && (mode && (ArmedTool is not null || Model.TabShowing(now)) || tool.AlwaysShowWalls);
         modeOn = mode;
         var (_, selected, heldNow) = Model.ReadPreviewState();
-        preview.Update(session, mode && target is not null && !selected.FreeHammer
+        // along a line the model's size is needed before there is a target
+        preview.Update(session, mode && (target is not null || selected.OnTheLine) && !selected.FreeHammer
             ? selected.Piece?.Name ?? heldNow?.Template.Name ?? selected.Template?.Name : null, now);
         // prop-hands: the aimed object's name rides on this request (no extra reads).
         var due = ask.Due(now, showWalls, camera.Valid ? camera.Position : default, lookAt, Model.TakeEdited());
@@ -161,6 +167,17 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         else ClearMaterial();
     }
 
+    // "Along the line": the place nearest what the crosshair is on, or nearest the view with nothing under it. What is aimed at is
+    // kept as that place's middle, so that a click and a later change find the same one.
+    private (PieceAim?, WorldPosition?) AlongLine(PropsToolSettings tool, PropHeld? held, WorldPosition? hit, WorldPosition eye, Vector3 forward)
+    {
+        var row = Model.Row(tool, held);
+        if (row.Problem != RowProblem.None) return (null, null);
+        int at = hit is { } on ? LineAlong.Nearest(row.Places, on) : LineAlong.Nearest(row.Places, eye, forward);
+        var place = row.Places[at];
+        return (new PieceAim(new(place.X, place.Mid, place.Z), null), Model.StandAt(row, at, tool, held)?.At);
+    }
+
     /// <summary>Where the tool puts a prop when Plan View's pointer is on <paramref name="point"/>; null when it can't.</summary>
     /// <param name="normal">Which way the surface there faces, for an invisible piece.</param>
     internal static WorldPosition? Pointed(PropsToolSettings tool, WorldPosition origin, double cellSize, WorldPosition point, bool inAir,
@@ -170,7 +187,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         {
             if (tool.Piece is not null && !tool.FreeHammer) return PiecePlacing.At(new(point, inAir ? null : normal), tool, held, origin, cellSize);
             // on a surface with none under the pointer: it hangs there, as at the crosshair
-            var p = PropGeometry.Snap(point, inAir && tool.Snap == PropSnap.Surface ? PropSnap.Free : tool.Snap, origin, cellSize, inAir ? null : point);
+            var snap = tool.Snap == PropSnap.Line ? PropSnap.Surface : tool.Snap;
+            var p = PropGeometry.Snap(point, inAir && snap == PropSnap.Surface ? PropSnap.Free : snap, origin, cellSize, inAir ? null : point);
             p = new WorldPosition(p.X, p.Y + tool.Height, p.Z);
             PropGeometry.Validate(p);
             return p;
@@ -252,10 +270,16 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         if (showWalls) foreach (var wall in snapshot.Walls) DrawOutline(world, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
         if (modeOn && held is null && snapshot.Look is { } look) DrawLook(world, look, snapshot.Walls, Environment.TickCount64);
         if (!modeOn) return;
+        // every place of the row, set down or not
+        if (tool.WholeRow(held)) { DrawRow(world, snapshot, tool); return; }
         // Set down, it stands there: as this ghost until its preview shows, and at the crosshair only where a click would move it.
         var (down, now, place, ready) = placementTool.Drawn;
         if (down is not null && !ready) Ghost(place, now, down.Held);
-        if (snapshot.Target is { } at && (down is null || !placementTool.AimedAt(down))) Ghost(at, tool, held);
+        if (snapshot.Target is { } at && (down is null || !placementTool.AimedAt(down)))
+        {
+            if (!tool.OnTheLine) Ghost(at, tool, held);
+            else if (snapshot.Aim is { } aim && Model.OnLine(tool, held, aim.Point) is { } on) Ghost(on.At, on.Tool, held);
+        }
 
         void Ghost(WorldPosition at, PropsToolSettings tool, PropHeld? held)
         {
@@ -265,6 +289,36 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             PropPreviewLookup.Draw(world, at, turn, new Vector3(held?.Size ?? tool.Scale), preview.Read(template.Name), KilnShaper.Preview.TargetLook.Gold);
         }
     }
+    /// <summary>The most places of a row drawn at once, the nearest ones; all of them are placed.</summary>
+    internal const int RowDrawn = 256;
+    private (LineRow Of, long X, long Z, Core.Selections.LinePlace[] Near)? nearest;
+
+    private void DrawRow(KilnShaper.Preview.WorldCanvas draw, PropsClientSnapshot grid, PropsToolSettings tool)
+    {
+        var row = Model.Row(tool, null);
+        if (row.Problem != RowProblem.None || (tool.Actual ?? tool.Template) is not { } template) return;
+        var shown = row.Places;
+        if (shown.Length > RowDrawn)
+        {
+            // sorted again only when the player went somewhere else
+            var eye = Render.Camera.Position;
+            long x = (long)Math.Floor(eye.X / 4), z = (long)Math.Floor(eye.Z / 4);
+            if (nearest is not { } kept || !ReferenceEquals(kept.Of, row) || kept.X != x || kept.Z != z)
+                nearest = (row, x, z, [.. shown.OrderBy(p => (p.X - eye.X) * (p.X - eye.X) + (p.Z - eye.Z) * (p.Z - eye.Z)).Take(RowDrawn)]);
+            shown = nearest.Value.Near;
+        }
+        var model = preview.Read(template.Name);
+        foreach (var place in shown)
+        {
+            try
+            {
+                var (at, turn) = LineAlong.Stand(place, row.Thing, grid.CellSize, tool.Height);
+                PropPreviewLookup.Draw(draw, at, turn, new Vector3(tool.Scale), model, KilnShaper.Preview.TargetLook.Gold);
+            }
+            catch (ArgumentException) { } // past the edge of the world
+        }
+    }
+
     /// <summary>ui-target: the object under the crosshair that the hands-on keys would act on, highlighted: its outline when
     /// it is a building piece Shaper knows, the box round its body when it is large, else a ring at its foot; gold when it can
     /// be picked up, copied or placed again, warm when it can't (the hint row says why).</summary>

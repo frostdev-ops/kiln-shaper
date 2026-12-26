@@ -3,6 +3,7 @@ using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 
 namespace KilnShaper.Props;
 
@@ -96,7 +97,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
     internal static int NextPage(int offset, int next, int sent, int page) => sent > page ? offset + page : next;
 
     /// <summary>Where a prop goes, in the order of the buttons: on a surface first, as a new hand starts.</summary>
-    internal static readonly PropSnap[] Snaps = [PropSnap.Surface, PropSnap.Grid, PropSnap.Free];
+    internal static readonly PropSnap[] Snaps = [PropSnap.Surface, PropSnap.Grid, PropSnap.Free, PropSnap.Line];
 
     /// <summary>The hammer's materials on one page: three rows of eight at Text size 100 %.</summary>
     internal const int MaterialsOnPage = 24;
@@ -227,10 +228,18 @@ public sealed class PropsPanelTab : IShaperPanelTab
             string distanceWords = ShaperLocale.Get("props.panel.distance"), heightWords = ShaperLocale.Get("props.panel.height"), where = ShaperLocale.Get("props.panel.where");
             float column = CardRows.Column(kit, "props.position.column", [where, distanceWords, heightWords]);
             int snap = CardRows.Choice(ui, kit, "props.snap", where,
-                [ShaperLocale.Get("props.panel.snap.surface"), ShaperLocale.Get("props.panel.snap.grid"), ShaperLocale.Get("props.panel.snap.air")], Array.IndexOf(Snaps, tool.Snap), column: column);
-            if (snap >= 0) tool = tool with { Snap = Snaps[snap] };
+                [ShaperLocale.Get("props.panel.snap.surface"), ShaperLocale.Get("props.panel.snap.grid"), ShaperLocale.Get("props.panel.snap.air"), ShaperLocale.Get("props.panel.snap.line")],
+                Array.IndexOf(Snaps, tool.Snap), column: column);
+            if (snap >= 0 && Snaps[snap] != tool.Snap)
+            {
+                // a spot along a line means nothing to the other three, and theirs nothing to it
+                if (Snaps[snap] == PropSnap.Line || tool.Snap == PropSnap.Line) container.Drop();
+                tool = tool with { Snap = Snaps[snap] };
+            }
             float distance = (float)tool.Distance, height = (float)tool.Height;
-            if (CardRows.Number(ui, kit, "props.distance", distanceWords, ref distance, 2, 64, .5f, "%.1f", column)) tool = tool with { Distance = distance };
+            // along a line nothing hangs at a distance: how much goes down at once stands there
+            if (tool.Snap == PropSnap.Line) Along();
+            else if (CardRows.Number(ui, kit, "props.distance", distanceWords, ref distance, 2, 64, .5f, "%.1f", column)) tool = tool with { Distance = distance };
             if (CardRows.Number(ui, kit, "props.height", heightWords, ref height, -64, 64, .5f, "%.1f", column)) tool = tool with { Height = height };
             Rotation(ofChosen: false);
             bool may = context.Session.Grant.Admin || context.Session.Grant.PropsRefund, refund = tool.Refund && may;
@@ -239,6 +248,27 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (gives) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
             tool = tool with { Refund = refund };
             InHand(beside: gives);
+        }
+
+        // "Along the line": one at a time or a whole row (a new prop only), and for a curve whether it goes straight between the points.
+        // No label: the two say it themselves, and the switch needs the room beside them on a small screen.
+        void Along()
+        {
+            if (model.Held is null)
+            {
+                int picked = CardRows.Choice(ui, kit, "props.line.many", "",
+                    [ShaperLocale.Get("props.panel.line_one"), ShaperLocale.Get("props.panel.line_whole")], tool.WholeLine ? 1 : 0);
+                if (picked >= 0 && picked == 1 != tool.WholeLine)
+                {
+                    container.Drop();
+                    tool = tool with { WholeLine = picked == 1 };
+                }
+            }
+            if (context.Session.Selection.Selection?.Shape != SelectionShape.Curve) return;
+            bool straight = tool.Straight;
+            if (!CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.line_straight") + "##props.line.straight", ref straight, beside: model.Held is null)) return;
+            container.Drop();
+            tool = tool with { Straight = straight };
         }
 
         // What is in the world already: with the hands, or everything chosen at once.
@@ -334,12 +364,16 @@ public sealed class PropsPanelTab : IShaperPanelTab
             var held = model.Held;
             if (offered) Anyway(beside); // in the place of the line that names what is in hand
             if (held is null && tool.Template is null) return;
-            var spot = Spot(state.Aim, held);
-            string? why = spot is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings")) : null;
+            bool whole = tool.WholeRow(held);
+            var row = tool.OnTheLine ? model.Row(tool, held) : null;
+            var spot = whole ? null : Spot(state.Aim, held);
+            string? why = row is { Problem: not RowProblem.None } ? LineRow.Words(row.Problem)
+                : !whole && spot is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings")) : null;
             container.Foot.ToWorld();
-            if (container.Foot.Press((held is null ? ShaperLocale.Get("props.panel.preview") : ShaperLocale.Get("props.panel.preview_spot")) + "##props.preview", why, UiButtonKind.Secondary))
+            if (container.Foot.Press((whole ? ShaperLocale.Get("props.panel.preview_line") : held is null ? ShaperLocale.Get("props.panel.preview")
+                : ShaperLocale.Get("props.panel.preview_spot")) + "##props.preview", why, UiButtonKind.Secondary))
             {
-                if (held is not null && spot is { } at && model.HeldDraft(at, false, context.Session.Temporary) is { } put) Put(put, state.Aim);
+                if (held is not null && spot is { } at && model.HeldDraft(at.At, false, context.Session.Temporary, at.Turned) is { } put) Put(put, state.Aim);
                 else Stage("prop-place", tool.Template);
             }
             if (offered || tool.IsPiece) return; // the line above the world names a piece, with the sizes set here
@@ -380,7 +414,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
         {
             if (asked is not { } was || !Same(container.ShownChange?.Parameters, was.Args)) return;
             if (model.Held is not { } held) Stage("prop-place", tool.Template, was.Aim);
-            else if (Spot(was.Aim, held) is { } at && model.HeldDraft(at, false, context.Session.Temporary) is { } put) Put(put, was.Aim);
+            else if (Spot(was.Aim, held) is { } at && model.HeldDraft(at.At, false, context.Session.Temporary, at.Turned) is { } put) Put(put, was.Aim);
             else container.Drop();
         }
 
@@ -389,13 +423,25 @@ public sealed class PropsPanelTab : IShaperPanelTab
             shown.GetValueOrDefault("z") == sent.GetValueOrDefault("z") && shown.GetValueOrDefault("template") == sent.GetValueOrDefault("template") &&
             shown.GetValueOrDefault("entity") == sent.GetValueOrDefault("entity");
 
-        // Where the piece in the hand goes for what is aimed at; any other prop goes to the target as it is.
-        WorldPosition? Spot(PieceAim? aim, PropHeld? held)
+        // Where the piece in the hand goes for what is aimed at; any other prop goes to the target as it is. Along a line, the place
+        // nearest the aim, with the turn it has there.
+        (WorldPosition At, PropsToolSettings? Turned)? Spot(PieceAim? aim, PropHeld? held)
         {
-            if (!tool.IsPiece) return state.Target;
+            if (tool.OnTheLine) return aim is { } on && model.OnLine(tool, held, on.Point) is { } stand ? (stand.At, stand.Tool) : null;
+            if (!tool.IsPiece) return state.Target is { } target ? (target, null) : null;
             if (aim is not { } there) return null;
-            try { return PiecePlacing.At(there, tool, held, state.Origin, state.CellSize); }
+            try { return (PiecePlacing.At(there, tool, held, state.Origin, state.CellSize), null); }
             catch (ArgumentException) { return null; }
+        }
+
+        // The whole row: the placement tool takes the preview over, so that it stays with what the world shows.
+        void StageRow()
+        {
+            if (model.RowArgs(tool) is not { } args) return;
+            uint before = ShaperPanelStaging.Host?.PreviewShown ?? 0;
+            if (!container.Preview(new PanelDraft("prop-place", Temporary: context.Session.Temporary, Parameters: args, Refund: tool.Refund))) return;
+            model.AskedByCard(new(args, context.Session.Selection.Selection), tool, before);
+            tool = tool with { Refund = false }; Commit();
         }
 
         void Put(PanelDraft draft, PieceAim? aim)
@@ -407,6 +453,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
         // of: the one object a change is for, when nothing is selected or marked
         void Stage(string op, PropTemplate? template = null, PieceAim? aim = null, PropLook? of = null)
         {
+            if (op == "prop-place" && tool.WholeRow(model.Held)) { StageRow(); return; }
             var args = new Dictionary<string, string>(StringComparer.Ordinal);
             void Set(string key, double value) => args[key] = value.ToString("R", CultureInfo.InvariantCulture);
             Set("yaw", tool.Yaw); Set("pitch", tool.Pitch); Set("roll", tool.Roll); args["free"] = tool.FreeRotation ? "1" : "0";
@@ -419,8 +466,15 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 {
                     // the picture stands for the size picked, with its own middle for what is aimed at
                     if (tool.Actual is not { } sized || (aim ?? state.Aim) is not { } there) return;
-                    (kind, spot, aimed) = (sized, Spot(there, null), there);
+                    (kind, spot, aimed) = (sized, Spot(there, null)?.At, there);
                     if (tool.Quarter != 0) args["quarter"] = "1";
+                }
+                if (tool.OnTheLine)
+                {
+                    // where it goes on the line, and turned as it stands there
+                    if ((aim ?? state.Aim) is not { } there || Spot(there, null) is not { Turned: { } turned } stand) return;
+                    (spot, aimed) = (stand.At, there);
+                    Set("yaw", turned.Yaw); Set("pitch", turned.Pitch); Set("roll", turned.Roll); args["free"] = "1";
                 }
                 if (spot is not { } p) return;
                 args["template"] = kind.Id.ToString("D"); Set("x", p.X); Set("y", p.Y); Set("z", p.Z);
