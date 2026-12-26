@@ -4,7 +4,7 @@
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
-- Invisible walls and floors can hold water. Turn on "Holds water" beside their size in Props: a pool, an aquarium or a dam then keeps its water, also after a restart. Water finds every gap, so let the pieces touch each other and the ground.
+- Invisible walls and floors can hold water. Turn on "Holds water" beside their size in Props: a pool, an aquarium or a dam then keeps its water. Inside a base it does so after a restart too; outside one the game removes the pieces then, like all props. Water finds every gap, so let the pieces touch each other and the ground.
 - The walls and floors you already placed stay as they are: water runs through them. To change one, pick it up, turn "Holds water" on and put it down. Undo brings the old one back.
 - Pieces that hold water are part of Kiln Shaper too: a world loses them if you remove the mod or go back to an older version of it.
 - Walls and props can follow a line you draw. Mark a Curve or an Outline, and in Props set "Put it" to "Along the line": what you hold goes to the line, turned along it.

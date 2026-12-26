@@ -306,7 +306,8 @@ piece in the game; Shaper draws its outline while you use the Props tool.
 
 **Holds water** is off until you turn it on. To change a wall or floor that stands, also one from before 1.14.0, pick it
 up, turn the switch and put it down. Water finds every gap, so let the pieces of a basin touch each other and the ground:
-**On the grid** and a straight turn do that. [Along a line](#along-a-line) does it for you around any shape.
+**On the grid** and a straight turn do that. [Along a line](#along-a-line) does it for you around any shape. Build it inside
+a base if it is to stay: elsewhere the game removes the pieces at the next restart, like all props.
 
 These pieces are part of Kiln Shaper: a world loses them when the mod is removed, or when an older version is put back.
 
