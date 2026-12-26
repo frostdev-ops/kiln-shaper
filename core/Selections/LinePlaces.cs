@@ -40,11 +40,16 @@ public static class LinePlaces
     /// <param name="gapless">No gap anywhere, they overlap as needed (walls); else they never overlap.</param>
     /// <param name="most">The most places there may be.</param>
     /// <param name="cancel">Ends the work.</param>
+    /// <param name="overlap">With <paramref name="gapless"/>: how far two neighbours reach into each other at the least, and half of it
+    /// how much further each goes past a corner. Not where they stand along the world's axes.</param>
+    /// <param name="turned">The things' own turn out of the line, in degrees: it counts for whether they do.</param>
     public static LinePlace[]? Along(IReadOnlyList<LinePoint> points, bool closed, bool bent, double width, double depth, bool gapless, int most,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default, double overlap = 0, double turned = 0)
     {
         ArgumentNullException.ThrowIfNull(points);
         if (points.Count < 2 || !(width > 0) || !(depth >= 0) || !double.IsFinite(width) || !double.IsFinite(depth)) return [];
+        // two of them never take less than half of what they do alone
+        overlap = double.IsFinite(overlap) ? Math.Clamp(overlap, 0, width / 2) : 0;
         foreach (var p in points)
             if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z)) return [];
         var path = new Path(points, closed);
@@ -52,7 +57,8 @@ public static class LinePlaces
         // even without a corner it takes this many: said before anything is made of them
         if (path.Length / width > most + 1.0) return null;
         var made = new List<LinePlace>();
-        bool fits = bent && path.Bends() ? Bent(path, width, depth, gapless, most, made, cancel) : Straight(path, width, depth, gapless, most, made, cancel);
+        bool fits = bent && path.Bends() ? Bent(path, width, depth, overlap, gapless, most, made, cancel)
+            : Straight(path, width, depth, overlap, turned, gapless, most, made, cancel);
         return fits ? [.. made] : null;
     }
 
@@ -79,7 +85,8 @@ public static class LinePlaces
 
     private readonly record struct Run(double Start, double Length, double X, double Z);
 
-    private static bool Straight(Path path, double width, double depth, bool gapless, int most, List<LinePlace> made, CancellationToken cancel)
+    private static bool Straight(Path path, double width, double depth, double overlap, double turned, bool gapless, int most, List<LinePlace> made,
+        CancellationToken cancel)
     {
         int looked = 0;
         var runs = new List<Run>();
@@ -105,8 +112,8 @@ public static class LinePlaces
             double end = after ? Corner(run, runs[(i + 1) % runs.Count]) : 0;
             if (gapless)
             {
-                double span = run.Length + start + end;
-                int n = Math.Max(1, (int)Math.Ceiling(span / width - Eps));
+                double span = run.Length + start + end, over = Over(run);
+                int n = Math.Max(1, (int)Math.Ceiling((span - over) / (width - over) - Eps));
                 if (made.Count + (long)n > most) return false;
                 if (n == 1)
                     // one is longer than the part: from where the line begins, to where it ends, or in the middle between two corners
@@ -138,8 +145,10 @@ public static class LinePlaces
         double Corner(Run a, Run b)
         {
             double turn = Angle((a.X, a.Z), (b.X, b.Z));
-            return gapless ? Past(turn, depth) : Clear(turn, depth);
+            return gapless ? Past(turn, depth) + Math.Max(Over(a), Over(b)) / 2 : Clear(turn, depth);
         }
+
+        double Over(Run run) => Math.Abs(Math.IEEERemainder(Yaw(run.X, run.Z) + turned, 90)) < .01 ? 0 : overlap;
 
         static bool Same(Run run, double x, double z) => Math.Abs(run.X * z - run.Z * x) < 1e-6 && run.X * x + run.Z * z > 0;
 
@@ -197,14 +206,14 @@ public static class LinePlaces
     }
 
     // Both reach the outer face of the other: their stretches of the path overlap by the corner they make, and their boxes meet.
-    private static bool Joined(Chord a, Chord b, double next, double width, double depth)
+    private static bool Joined(Chord a, Chord b, double next, double width, double depth, double overlap)
     {
         double turn = Angle((a.Dx, a.Dz), (b.Dx, b.Dz));
         // never more than a quarter of the width each, so that placing more of them always ends it
-        return a.B - next >= 2 * Math.Min(Past(turn, depth), width / 4) - Eps && Overlap(a, b, width, depth) >= -Eps;
+        return a.B - next >= 2 * Math.Min(Past(turn, depth) + overlap / 2, width / 4) - Eps && Overlap(a, b, width, depth) >= -Eps;
     }
 
-    private static bool Bent(Path path, double width, double depth, bool gapless, int most, List<LinePlace> made, CancellationToken cancel)
+    private static bool Bent(Path path, double width, double depth, double overlap, bool gapless, int most, List<LinePlace> made, CancellationToken cancel)
     {
         if (!gapless)
         {
@@ -213,11 +222,11 @@ public static class LinePlaces
             foreach (var c in things) made.Add(Place(path, c, width));
             return true;
         }
-        var parts = path.BetweenCorners(Sharp, depth);
+        var parts = path.BetweenCorners(Sharp, depth, overlap / 2);
         Chord first = default, last = default;
         foreach (var part in parts)
         {
-            var walls = Walls(part, width, depth, most - made.Count, cancel);
+            var walls = Walls(part, width, depth, overlap, most - made.Count, cancel);
             if (walls is null) return false;
             if (made.Count == 0) first = walls[0];
             else Corner(last, walls[0], Place(part, walls[0], width));
@@ -267,10 +276,10 @@ public static class LinePlaces
 
     // As few as close the line, their starts spread evenly: the first begins where the line does and the last ends where it does.
     // Where a tight spot stays open after a few more all round, only that spot gets more.
-    private static List<Chord>? Walls(Path path, double width, double depth, int most, CancellationToken cancel)
+    private static List<Chord>? Walls(Path path, double width, double depth, double overlap, int most, CancellationToken cancel)
     {
         int looked = 0;
-        int least = Math.Max(path.Closed ? 2 : 1, (int)Math.Ceiling(path.Length / width - Eps)), enough = least + least / 8 + 3;
+        int least = Math.Max(path.Closed ? 2 : 1, (int)Math.Ceiling(path.Length / (width - overlap) - Eps)), enough = least + least / 8 + 3;
         double last = path.Closed ? 0 : Math.Max(0, path.Length - path.Reversed().Ahead(0, width).B);
 
         Chord At(double a, bool ends = false)
@@ -290,8 +299,8 @@ public static class LinePlaces
             // one alone has to reach both ends
             if (!path.Closed && n == 1 && chords[0].B < path.Length - Eps) continue;
             bool closes = true;
-            for (int i = 0; closes && i + 1 < n; i++) closes = Joined(chords[i], chords[i + 1], chords[i + 1].A, width, depth);
-            if (closes && path.Closed) closes = Joined(chords[^1], chords[0], chords[0].A + path.Length, width, depth);
+            for (int i = 0; closes && i + 1 < n; i++) closes = Joined(chords[i], chords[i + 1], chords[i + 1].A, width, depth, overlap);
+            if (closes && path.Closed) closes = Joined(chords[^1], chords[0], chords[0].A + path.Length, width, depth, overlap);
             if (closes) return chords;
             if (n < enough) continue;
 
@@ -306,7 +315,7 @@ public static class LinePlaces
         // Adds b after a, with whatever it takes between them.
         void Between(List<Chord> into, Chord a, Chord b, double next, int halvings)
         {
-            if (halvings < 8 && into.Count <= most && !Joined(a, b, next, width, depth))
+            if (halvings < 8 && into.Count <= most && !Joined(a, b, next, width, depth, overlap))
             {
                 double middle = (a.A + next) / 2;
                 var c = At(middle);
@@ -466,8 +475,8 @@ public static class LinePlaces
         public Path Reversed() => new(this);
 
         /// <summary>The paths between its corners, each carried on past a corner it ends at so that the two sides of one meet
-        /// there; the whole path when it has none.</summary>
-        public List<Path> BetweenCorners(double sharp, double depth)
+        /// there, <paramref name="further"/> further than their thickness takes; the whole path when it has none.</summary>
+        public List<Path> BetweenCorners(double sharp, double depth, double further)
         {
             var pieces = new List<int>();
             for (int i = 0; i + 1 < points.Length; i++)
@@ -488,10 +497,10 @@ public static class LinePlaces
                 var line = new List<LinePoint>();
                 bool before = Closed || c > 0, after = Closed || c < corners.Count;
                 int first = pieces[from % pieces.Count], end = pieces[(to - 1) % pieces.Count];
-                if (before) line.Add(On(points[first], Direction(first), -Past(Turn(from), depth)));
+                if (before) line.Add(On(points[first], Direction(first), -Past(Turn(from), depth) - further));
                 for (int k = from; k < to; k++) line.Add(points[pieces[k % pieces.Count]]);
                 line.Add(points[end + 1]);
-                if (after) line.Add(On(points[end + 1], Direction(end), Past(Turn(to % pieces.Count), depth)));
+                if (after) line.Add(On(points[end + 1], Direction(end), Past(Turn(to % pieces.Count), depth) + further));
                 parts.Add(new Path(line, false));
             }
             return parts;

@@ -15,6 +15,7 @@ public sealed class PropsServerRuntime : IShaperServerFeature
     private readonly PropHammerMaterials leases;
     private readonly IDisposable left, stopping, redone;
     private readonly PastedChestLoot chests;
+    private readonly WaterWallStart walls;
     private bool disposed;
     internal static PropHammerMaterials MaterialsFor(ShaperServices services) =>
         materials.GetValue(services, _ => new(new KilnPropHammerMaterialHost(), () => DateTimeOffset.UtcNow));
@@ -26,6 +27,7 @@ public sealed class PropsServerRuntime : IShaperServerFeature
         context.Tick.Pre += OnTick;
         left = Events.On<PlayerLeftEvent>(e => leases.Leave(e.Player.Entity));
         chests = new PastedChestLoot(services.Log);
+        walls = new WaterWallStart(new KilnWaterWallHost(), () => Environment.TickCount64, services.Log);
         PropHistory.Shared.Log = services.Log;
         redone = Events.On<BuildEditEvent>(e =>
         {
@@ -35,12 +37,13 @@ public sealed class PropsServerRuntime : IShaperServerFeature
         });
         stopping = Events.On<ServerStoppingEvent>(_ =>
         {
-            leases.Reset(); chests.Reset(); PropHistory.Shared.Reset();
+            leases.Reset(); chests.Reset(); walls.Reset(); PropHistory.Shared.Reset();
             KilnPropWorld.For(services).Reset(); Chests.KilnChestBackend.For(services).Reset();
         });
     }
     private void OnTick(in TickInfo _)
     {
+        walls.Tick(); // first: at a server start every tick counts
         leases.Sweep();
         chests.RestoreMatches();
         if (++tick % WatchEveryTicks == 0) PropHistory.Shared.Watch();
@@ -53,7 +56,7 @@ public sealed class PropsServerRuntime : IShaperServerFeature
         disposed = true;
         context.Tick.Pre -= OnTick;
         // Operations keep this services-scoped object too; a restarted feature must be able to renew it.
-        left.Dispose(); stopping.Dispose(); redone.Dispose(); leases.Reset(); chests.Reset(); PropHistory.Shared.Reset();
+        left.Dispose(); stopping.Dispose(); redone.Dispose(); leases.Reset(); chests.Reset(); walls.Release(); PropHistory.Shared.Reset();
     }
 }
 

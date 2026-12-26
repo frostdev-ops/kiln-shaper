@@ -14,9 +14,15 @@ internal sealed record InvisiblePiece(int Long, int Short, bool Water, string Na
     /// <summary>Half its box, along its own axes.</summary>
     public Vector3 Half => new(Long / 2f, Short / 2f, InvisiblePieces.Thickness / 2);
 
+    /// <summary>The cells it takes from the water when it holds it back, along its own axes.</summary>
+    public WaterCells Cells => new((uint)Long * 2, (uint)Short * 2, 1);
+
     /// <summary>It as the placement tool and the server's lists know a kind of object.</summary>
     public PropTemplate Template { get; } = new(Id, Name, FormattableString.Invariant($"Invisible wall {Long} × {Short} m{(Water ? ", holds water" : "")}"), InvisiblePieces.Category);
 }
+
+/// <summary>A number of half-metre cells each way, as the game keeps it in a <c>BlockWater</c> part.</summary>
+internal readonly record struct WaterCells(uint X, uint Y, uint Z);
 
 /// <summary>Shaper's own invisible walls and floors in the sizes a player picks (1.13.0): copies of the game's invisible wall, each with a
 /// box of its own. Each size is there twice: water runs through the first ones, as they were released, and the others hold it back (1.14.0),
@@ -156,9 +162,9 @@ internal static class InvisiblePieces
         Water("customColliderOffset.x", (double)-piece.Long);
         Water("customColliderOffset.y", (double)-piece.Short);
         Water("customColliderOffset.z", -(double)Thickness);
-        Water("customColliderSize.x", piece.Long * 2);
-        Water("customColliderSize.y", piece.Short * 2);
-        Water("customColliderSize.z", 1);
+        Water("customColliderSize.x", piece.Cells.X);
+        Water("customColliderSize.y", piece.Cells.Y);
+        Water("customColliderSize.z", piece.Cells.Z);
         Water("isEnabled", true);
         return clone;
     }

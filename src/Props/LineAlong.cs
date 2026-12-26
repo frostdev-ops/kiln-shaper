@@ -29,8 +29,10 @@ internal enum RowKind
 /// <param name="Centre">A prop's box's middle from its own point, turned.</param>
 /// <param name="HalfHeight">From a wall's middle to its foot.</param>
 /// <param name="Below">How far a wall's foot goes under the surface: one that holds water stands in the ground, not on it.</param>
+/// <param name="Overlap">How far slanted ones reach into each other, and walls that stand on each other.</param>
+/// <param name="Turned">The player's own turn of it out of the line, in degrees.</param>
 internal readonly record struct RowThing(RowKind Kind, Quaternion Turn, double Width, double Depth, Vector3 Centre = default, float HalfHeight = 0,
-    double Below = 0)
+    double Below = 0, double Overlap = 0, double Turned = 0)
 {
     /// <summary>The line's cells lie in front of the surface the player clicked, so it is their bottom face; else they are the cells the
     /// clicks met, and it is their top face.</summary>
@@ -94,10 +96,16 @@ internal static class LineAlong
         return new([.. curve.Path.Take(curve.Closed ? curve.Path.Count - 1 : curve.Path.Count).Select(v => At(v.X, v.Y, v.Z))], curve.Closed, true);
     }
 
+    // The game asks each wall by itself whether it fills most of a cell of its water, half a metre wide. In a seam between two slanted
+    // ones there are cells of which each has a part and none has most: they stay open. From .35 m of overlap on there are none, however
+    // the seam lies in the cells and with the turns as a save rounds them. (Not for floors: in a seam, one of them always has the middle
+    // of the cell and with it most of it.)
+    private const double Sealed = .5;
+
     /// <summary>An invisible wall or floor: of the player's turn only left and right counts, so a wall stands and a floor lies level.</summary>
     public static RowThing Piece(InvisiblePiece piece, double yaw, bool free, bool flat, int quarter, double cellSize)
     {
-        double turned = (free ? yaw % 360 : PropGeometry.SnapDegrees(yaw)) * Math.PI / 180;
+        double degrees = free ? yaw % 360 : PropGeometry.SnapDegrees(yaw), turned = degrees * Math.PI / 180;
         var turn = PiecePlacing.Turned(Quaternion.CreateFromYawPitchRoll((float)turned, flat ? MathF.PI / 2 : 0, 0), quarter);
         // the sides as the player picked them: the width along the line, the other one up, or across for a floor
         double width = quarter == 0 ? piece.Long : piece.Short, other = quarter == 0 ? piece.Short : piece.Long;
@@ -106,7 +114,7 @@ internal static class LineAlong
         // turned out of the line it covers less of it: closer together, so that no gap opens
         double Covers(double along, double beside) => sin < 1e-6 ? along : Math.Min(Math.Max(along * cos, beside * sin), Math.Min(along / cos, beside / sin));
         return new(flat ? RowKind.Floor : RowKind.Wall, turn, Covers(width, across), flat ? Covers(across, width) : across, HalfHeight: PiecePlacing.Extent(turn, piece.Half).Y,
-            Below: piece.Water && !flat ? cellSize : 0);
+            Below: piece.Water && !flat ? cellSize : 0, Overlap: piece.Water && !flat ? Sealed : 0, Turned: degrees);
     }
 
     /// <summary>Another object, from its model's box at the size it gets (metres from its own point) and its turn before the line's.
@@ -129,24 +137,26 @@ internal static class LineAlong
     /// <summary>The places of a row of it; null: more than <paramref name="most"/>.</summary>
     public static LinePlace[]? Places(PropLine line, in RowThing thing, int most = Most, CancellationToken cancel = default)
     {
-        var places = LinePlaces.Along(line.Points, line.Closed, line.Bent, thing.Width, thing.Depth, thing.Kind != RowKind.Prop, most, cancel);
-        return places is null || thing.Kind != RowKind.Wall ? places : Stacked(places, 2 * thing.HalfHeight, thing.Below, most);
+        var places = LinePlaces.Along(line.Points, line.Closed, line.Bent, thing.Width, thing.Depth, thing.Kind != RowKind.Prop, most, cancel,
+            thing.Overlap, thing.Turned);
+        return places is null || thing.Kind != RowKind.Wall ? places : Stacked(places, 2 * thing.HalfHeight, thing.Below, thing.Overlap, most);
     }
 
     // On a steep line the foot of a wall is far below its other end: more of them stand on it, until the top is at least this far over
     // the line all along. Without them there would be a hole there, and the next wall would begin above this one.
     private const double OverTheLine = .25;
 
-    private static LinePlace[]? Stacked(LinePlace[] places, double tall, double below, int most)
+    private static LinePlace[]? Stacked(LinePlace[] places, double tall, double below, double overlap, int most)
     {
-        long High(in LinePlace p) => Math.Max(1, (long)Math.Ceiling(Math.Min((p.High - p.Low + below + OverTheLine) / tall - 1e-6, most + 1.0)));
+        double step = tall - Math.Min(overlap, tall / 2);
+        long High(in LinePlace p) => 1 + Math.Max(0, (long)Math.Ceiling(Math.Min((p.High - p.Low + below + OverTheLine - tall) / step - 1e-6, most + 1.0)));
         long count = 0;
         foreach (var place in places) count += High(place);
         if (count > most) return null;
         if (count == places.Length) return places;
         var all = new List<LinePlace>((int)count);
         foreach (var place in places)
-            for (int k = 0; k < High(place); k++) all.Add(place with { Low = place.Low + k * tall, Mid = place.Mid + k * tall });
+            for (int k = 0; k < High(place); k++) all.Add(place with { Low = place.Low + k * step, Mid = place.Mid + k * step });
         return [.. all];
     }
 
