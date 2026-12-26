@@ -242,6 +242,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         set => Volatile.Write(ref lineUpPick, value ? 1 : 0);
     }
 
+    /// <inheritdoc/>
+    public bool LineInFront
+    {
+        get => lineInFront is var set and >= 0 ? set == 1 : settings.Value.SnapToFace;
+        set => lineInFront = value ? 1 : 0;
+    }
+    private volatile int lineInFront = -1;
+
     private static bool Picked(ref int switched, bool saved)
     {
         int pick = Volatile.Read(ref switched);

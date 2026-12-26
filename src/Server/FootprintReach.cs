@@ -52,6 +52,7 @@ public sealed class FootprintReach
     /// checks on the tick; a sphere, a cylinder and a curve (its walk skips empty buckets) cost one.</summary>
     private static long TestWeight(ISelection s)
     {
+        if (s is Props.PlacedCells row) return Math.Max(1, row.Places);
         if (s is not CoreSelection { Core: { Kind: KilnShaper.Core.Selections.SelectionKind.PolygonPrism } core }) return 1;
         long cells = core.Bounds.Count;
         return cells <= 0 ? 1 : Math.Max(1, core.ScanCells / cells);
@@ -111,7 +112,8 @@ public sealed class FootprintReach
         // A selected cell within the border of the part inside the bounds reaches it.
         var search = Intersect(Grow(inside, written ? 0 : border), bounds)!.Value;
         if (selection is TwoPlaces places) return places.Meets(search);
-        if (selection is Props.PlacedCells row) return row.Meets(search);
+        // a look at each place of the row
+        if (selection is Props.PlacedCells row) return !Spend(row.Places) || row.Meets(search);
         if (selection is ChangedCells changed)
         {
             // A look a column: a base is as wide as the hill it stands on, and its box as tall.

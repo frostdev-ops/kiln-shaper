@@ -291,32 +291,31 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     }
     /// <summary>The most places of a row drawn at once, the nearest ones; all of them are placed.</summary>
     internal const int RowDrawn = 256;
-    private (LineRow Of, long X, long Z, Core.Selections.LinePlace[] Near)? nearest;
+    private sealed record Shown(LineRow Of, double Lift, long X, long Z, (WorldPosition At, Quaternion Turn)[] Places);
+    private Shown? nearest;
 
     private void DrawRow(KilnShaper.Preview.WorldCanvas draw, PropsClientSnapshot grid, PropsToolSettings tool)
     {
         var row = Model.Row(tool, null);
         if (row.Problem != RowProblem.None || (tool.Actual ?? tool.Template) is not { } template) return;
-        var shown = row.Places;
-        if (shown.Length > RowDrawn)
+        // worked out again only for another row, another height, or, with more places than are drawn, a player who went somewhere else
+        bool some = row.Places.Length > RowDrawn;
+        var eye = some ? Render.Camera.Position : default;
+        long x = (long)Math.Floor(eye.X / 4), z = (long)Math.Floor(eye.Z / 4);
+        if (nearest is not { } shown || !ReferenceEquals(shown.Of, row) || shown.Lift != tool.Height || shown.X != x || shown.Z != z)
         {
-            // sorted again only when the player went somewhere else
-            var eye = Render.Camera.Position;
-            long x = (long)Math.Floor(eye.X / 4), z = (long)Math.Floor(eye.Z / 4);
-            if (nearest is not { } kept || !ReferenceEquals(kept.Of, row) || kept.X != x || kept.Z != z)
-                nearest = (row, x, z, [.. shown.OrderBy(p => (p.X - eye.X) * (p.X - eye.X) + (p.Z - eye.Z) * (p.Z - eye.Z)).Take(RowDrawn)]);
-            shown = nearest.Value.Near;
+            var near = !some ? row.Places : row.Places.OrderBy(p => (p.X - eye.X) * (p.X - eye.X) + (p.Z - eye.Z) * (p.Z - eye.Z)).Take(RowDrawn);
+            var places = new List<(WorldPosition, Quaternion)>();
+            foreach (var place in near)
+            {
+                try { places.Add(LineAlong.Stand(place, row.Thing, grid.CellSize, tool.Height)); }
+                catch (ArgumentException) { } // past the edge of the world
+            }
+            nearest = shown = new(row, tool.Height, x, z, [.. places]);
         }
         var model = preview.Read(template.Name);
-        foreach (var place in shown)
-        {
-            try
-            {
-                var (at, turn) = LineAlong.Stand(place, row.Thing, grid.CellSize, tool.Height);
-                PropPreviewLookup.Draw(draw, at, turn, new Vector3(tool.Scale), model, KilnShaper.Preview.TargetLook.Gold);
-            }
-            catch (ArgumentException) { } // past the edge of the world
-        }
+        foreach (var (at, turn) in shown.Places)
+            PropPreviewLookup.Draw(draw, at, turn, new Vector3(tool.Scale), model, KilnShaper.Preview.TargetLook.Gold);
     }
 
     /// <summary>ui-target: the object under the crosshair that the hands-on keys would act on, highlighted: its outline when

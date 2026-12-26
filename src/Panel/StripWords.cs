@@ -235,6 +235,7 @@ public sealed partial class ShaperPanel
             case HandKind.Brush or HandKind.Shape when tool.Id is "brush" or HandWords.Place && tool.Click is { Length: > 0 } click: return click;
             case HandKind.Prop when tool.Id.Length == 0: return ShaperLocale.Get("panel.strip.state.hammer");
         }
+        if (tool.State is { } state) return state;
         return held.AirMetres is { } metres ? ShaperLocale.Get("panel.strip.state.in_air", metres) : ShaperLocale.Get("panel.strip.state.follows");
     }
 }

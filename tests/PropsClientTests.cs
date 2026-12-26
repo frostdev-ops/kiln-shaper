@@ -191,6 +191,7 @@ public sealed class PropsClientTests
         public ShaperGrant Grant => ShaperGrant.None with { CanUse = true, Admin = true, Props = true, Tabs = ShaperTabs.All };
         public ShaperSelectionState Selection { get; set; } = new(0, null, null, null, 0);
         public bool Temporary { get; set; }
+        public bool LineInFront { get; set; }
         public List<(string Op, ShaperArgs Args)> Sent { get; } = [];
         public uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null, long seed = 0)
         { if (Full) return 0; Sent.Add((op, args ?? new())); return (uint)Sent.Count; }

@@ -8,13 +8,13 @@ public sealed class ReleaseTests
     private static string Root => TuningTests.FindRoot();
 
     [Fact]
-    public void Shaper_is_version_1_13_1_and_needs_Kiln_33_7()
+    public void Shaper_is_version_1_14_0_and_needs_Kiln_33_7()
     {
         string project = File.ReadAllText(Path.Combine(Root, "KilnShaper.csproj"));
         Assert.Contains("<Version>1.14.0</Version>", project);
         // The model measurement API needs Kiln 33.7.
         Assert.Contains("<ShaperMinKiln>0.2.0-dev.33.7</ShaperMinKiln>", project);
-        Assert.Equal(new Version(1, 13, 1, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
+        Assert.Equal(new Version(1, 14, 0, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
         var manifests = Directory.GetFiles(Path.Combine(Root, "bin"), "kiln.mod.json", SearchOption.AllDirectories);
         Assert.NotEmpty(manifests);
         foreach (var built in manifests)

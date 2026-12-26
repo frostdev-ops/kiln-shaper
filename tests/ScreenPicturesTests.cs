@@ -171,6 +171,9 @@ public sealed class ScreenPicturesTests
             ("16zp-props-line-outline-in-world", false, s => { s.ModeOn(); s.MarkOutline(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.PropsInWorld(); }),
             ("16zq-props-line-floor-one-in-world", false, s => { s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: true); s.AlongLine(whole: false); s.Calm(); s.PropsInWorld(new(1.5, 20, 12)); }),
             ("16zv-props-line-wall-straight-in-world", false, s => { s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: false); s.AlongLine(whole: true, straight: true); s.Calm(); s.PropsInWorld(); }),
+            // the strip's words for a row, and with no line marked
+            ("16zw-props-line-wall-in-world-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkCurve(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.PropsInWorld(); }),
+            ("16zx-props-line-none-in-world", true, s => { s.ModeOn(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.PropsInWorld(); }),
             ("16zr-props-line-nothing-marked", true, s => { s.ModeOn(); s.PieceInHand(floor: false); s.AlongLine(whole: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
             ("16zs-props-line-held-water-stopped", true, s => { s.ModeOn(); s.MarkCurve(); s.PieceHeld(); s.AlongLine(whole: false, water: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),
             ("16zt-props-line-held-water-stopped-korean", true, s => { s.Korean(); s.ModeOn(); s.MarkCurve(); s.PieceHeld(); s.AlongLine(whole: false, water: true); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); s.ZoneStops(); }),

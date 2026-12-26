@@ -243,6 +243,7 @@ public sealed class OutlineTool : IShaperTool
         var v = view();
         if (v.Drawing ? AreaShapes.TooFar(click.Cell, v.Points, session.Grid.CellSize) && !replaceDrawn.Allows(v.Revision, v.Points.Length)
             : !replaceDrawn.Allows(session.Selection)) return;
+        if (click.InFront is { } front) session.LineInFront = front;
         Send(Act("add").Set("pos", click.Cell), quiet: true);
     }
 

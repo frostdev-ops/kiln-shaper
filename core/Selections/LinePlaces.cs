@@ -7,11 +7,12 @@ public readonly record struct LinePoint(double X, double Y, double Z);
 /// <param name="X">The middle of its foot.</param>
 /// <param name="Z">The middle of its foot.</param>
 /// <param name="Low">The line's lowest height under it.</param>
+/// <param name="High">The line's highest height under it.</param>
 /// <param name="Mid">The line's height at its middle.</param>
 /// <param name="Yaw">The degrees about the upright axis that turn the world's X, its width, along the line.</param>
 /// <param name="From">Where its width begins.</param>
 /// <param name="To">Where its width ends.</param>
-public readonly record struct LinePlace(double X, double Z, double Low, double Mid, double Yaw, LinePoint From, LinePoint To);
+public readonly record struct LinePlace(double X, double Z, double Low, double High, double Mid, double Yaw, LinePoint From, LinePoint To);
 
 /// <summary>The places of a row of things along a line: a wall every width of itself, with no gap, or other things with no overlap.
 /// <para>A line is either straight from point to point, with a corner at every point where it turns, or bent: a smooth path, sampled
@@ -49,9 +50,16 @@ public static class LinePlaces
         return fits ? [.. made] : null;
     }
 
-    // How far past the point of a corner something `depth` thick reaches to meet the outer face of the other side.
-    private static double Reach(double turn, double depth) =>
-        turn >= Math.PI - 1e-3 ? 2 * depth : Math.Min(depth / 2 * Math.Tan(turn / 2), 2 * depth);
+    // How far from the point of a corner the outer faces of its two sides meet, for something `depth` thick; and as far before it
+    // the inner ones do. At most `most`: at a very sharp corner it would be far away.
+    private static double Reach(double turn, double depth, double most) =>
+        turn >= Math.PI - 1e-3 ? most : Math.Min(depth / 2 * Math.Tan(turn / 2), most);
+
+    // Walls and floors reach past the point as far as a square corner needs, a thin wall up to a metre.
+    private static double Past(double turn, double depth) => Reach(turn, depth, Math.Max(depth / 2, 1));
+
+    // Other things keep clear of each other up to corners of 7 degrees, where the two sides are nearly one.
+    private static double Clear(double turn, double depth) => Reach(turn, depth, 8 * depth);
 
     private static double Yaw(double x, double z)
     {
@@ -86,8 +94,8 @@ public static class LinePlaces
         {
             var run = runs[i];
             bool before = i > 0 || path.Closed && runs.Count > 1, after = i < runs.Count - 1 || path.Closed && runs.Count > 1;
-            double start = before ? Reach(Angle((runs[(i + runs.Count - 1) % runs.Count].X, runs[(i + runs.Count - 1) % runs.Count].Z), (run.X, run.Z)), depth) : 0;
-            double end = after ? Reach(Angle((run.X, run.Z), (runs[(i + 1) % runs.Count].X, runs[(i + 1) % runs.Count].Z)), depth) : 0;
+            double start = before ? Corner(runs[(i + runs.Count - 1) % runs.Count], run) : 0;
+            double end = after ? Corner(run, runs[(i + 1) % runs.Count]) : 0;
             if (gapless)
             {
                 double span = run.Length + start + end;
@@ -120,6 +128,12 @@ public static class LinePlaces
         }
         return true;
 
+        double Corner(Run a, Run b)
+        {
+            double turn = Angle((a.X, a.Z), (b.X, b.Z));
+            return gapless ? Past(turn, depth) : Clear(turn, depth);
+        }
+
         static bool Same(Run run, double x, double z) => Math.Abs(run.X * z - run.Z * x) < 1e-6 && run.X * x + run.Z * z > 0;
 
         void Add(Run run, double middle)
@@ -132,7 +146,8 @@ public static class LinePlaces
             }
             double from = run.Start + Math.Clamp(middle - width / 2, 0, run.Length), to = run.Start + Math.Clamp(middle + width / 2, 0, run.Length);
             var centre = On(middle);
-            made.Add(new(centre.X, centre.Z, path.Lowest(from, to), centre.Y, Yaw(run.X, run.Z), On(middle - width / 2), On(middle + width / 2)));
+            var (low, high) = path.Heights(from, to);
+            made.Add(new(centre.X, centre.Z, low, high, centre.Y, Yaw(run.X, run.Z), On(middle - width / 2), On(middle + width / 2)));
         }
     }
 
@@ -154,7 +169,8 @@ public static class LinePlaces
     private static LinePlace Place(Path path, Chord c, double width)
     {
         double half = width / 2, middle = (c.A + c.B) / 2;
-        return new(c.X, c.Z, path.Lowest(c.A, c.B), path.HeightAt(middle), Yaw(c.Dx, c.Dz),
+        var (low, high) = path.Heights(c.A, c.B);
+        return new(c.X, c.Z, low, high, path.HeightAt(middle), Yaw(c.Dx, c.Dz),
             new(c.X - c.Dx * half, path.HeightAt(c.A), c.Z - c.Dz * half), new(c.X + c.Dx * half, path.HeightAt(c.B), c.Z + c.Dz * half));
     }
 
@@ -177,7 +193,7 @@ public static class LinePlaces
     {
         double turn = Angle((a.Dx, a.Dz), (b.Dx, b.Dz));
         // never more than a quarter of the width each, so that placing more of them always ends it
-        return a.B - next >= 2 * Math.Min(Reach(turn, depth), width / 4) - Eps && Overlap(a, b, width, depth) >= -Eps;
+        return a.B - next >= 2 * Math.Min(Past(turn, depth), width / 4) - Eps && Overlap(a, b, width, depth) >= -Eps;
     }
 
     private static bool Bent(Path path, double width, double depth, bool gapless, int most, List<LinePlace> made)
@@ -189,13 +205,56 @@ public static class LinePlaces
             foreach (var c in things) made.Add(Place(path, c, width));
             return true;
         }
-        foreach (var part in path.BetweenCorners(Sharp, depth))
+        var parts = path.BetweenCorners(Sharp, depth);
+        Chord first = default, last = default;
+        foreach (var part in parts)
         {
             var walls = Walls(part, width, depth, most - made.Count);
             if (walls is null) return false;
+            if (made.Count == 0) first = walls[0];
+            else Corner(last, walls[0], Place(part, walls[0], width));
             foreach (var c in walls) made.Add(Place(part, c, width));
+            last = walls[^1];
         }
-        return true;
+        if (path.Closed && !parts[0].Closed) Corner(last, first, made[0]);
+        return made.Count <= most;
+
+        // The walls on both sides of a corner reach past its point, but one that is a chord of a bend runs a little beside it: at a very
+        // sharp corner the two can miss each other. Then one more stands across, over the nearest points of both.
+        void Corner(Chord a, Chord b, LinePlace next)
+        {
+            if (Overlap(a, b, width, depth) > .01) return;
+            var ((ax, az), (bx, bz)) = Nearest(a, b, width / 2);
+            double dx = bx - ax, dz = bz - az, l = Math.Sqrt(dx * dx + dz * dz);
+            (dx, dz) = l > Eps ? (dx / l, dz / l) : (a.Dx, a.Dz);
+            double x = (ax + bx) / 2, z = (az + bz) / 2, half = width / 2;
+            var was = made[^1];
+            made.Add(new(x, z, Math.Min(was.Low, next.Low), Math.Max(was.High, next.High), (was.To.Y + next.From.Y) / 2, Yaw(dx, dz),
+                new(x - dx * half, was.To.Y, z - dz * half), new(x + dx * half, next.From.Y, z + dz * half)));
+        }
+    }
+
+    // The two points of their middle lines that are nearest to each other.
+    private static ((double X, double Z) A, (double X, double Z) B) Nearest(Chord a, Chord b, double half)
+    {
+        var best = double.PositiveInfinity;
+        ((double, double), (double, double)) found = default;
+        // two lines that don't cross are nearest at an end of one of them
+        foreach (double end in new[] { -half, half })
+        {
+            Try(a, b, end, false);
+            Try(b, a, end, true);
+        }
+        return found;
+
+        void Try(Chord from, Chord on, double end, bool swapped)
+        {
+            double x = from.X + from.Dx * end, z = from.Z + from.Dz * end;
+            double t = Math.Clamp((x - on.X) * on.Dx + (z - on.Z) * on.Dz, -half, half), ox = on.X + on.Dx * t, oz = on.Z + on.Dz * t;
+            double off = (ox - x) * (ox - x) + (oz - z) * (oz - z);
+            if (off >= best) return;
+            (best, found) = (off, swapped ? ((ox, oz), (x, z)) : ((x, z), (ox, oz)));
+        }
     }
 
     // As few as close the line, their starts spread evenly: the first begins where the line does and the last ends where it does.
@@ -211,7 +270,8 @@ public static class LinePlaces
             return On(path, a, ends ? path.Length : b, turn);
         }
 
-        for (int n = least; ; n++)
+        // a long line isn't tried with every number: a dozen steps, each a few more
+        for (int n = least, step = Math.Max(1, (enough - least) / 12); ; n = Math.Min(n + step, enough))
         {
             if (n > most) return null;
             var chords = new List<Chord>(n);
@@ -266,16 +326,28 @@ public static class LinePlaces
             var (b, turn) = path.Ahead(a, width);
             return [On(path, a, b, turn)];
         }
-        double low = 0, high = path.Length;
-        for (int i = 0; i < 30; i++)
+        // The room left behind the last one is shared out until less than a millimetre is left; round a loop there is a gap behind the last
+        // one too. On a bend the inner corners need some room there anyway, so a wider gap moves the last one less than that: how much it
+        // did is what the next step goes by.
+        int gaps = path.Closed ? fit.Count : fit.Count - 1;
+        double low = 0, high = path.Length / gaps, left = Left(fit, 0), rate = gaps;
+        for (int i = 0; i < 16 && left >= 1e-3 && high - low > 1e-5; i++)
         {
-            double gap = (low + high) / 2;
+            double gap = low + left / rate;
+            if (gap >= high) gap = (low + high) / 2;
             var tried = Laid(gap, fit.Count);
-            // round a loop there is a gap behind the last one too
-            if (tried.Count == fit.Count && (!path.Closed || tried[^1].A + Takes(tried[^1]) + gap <= path.Length + Eps)) (low, fit) = (gap, tried);
+            double now = tried.Count < fit.Count ? -1 : Left(tried, gap);
+            if (now >= -Eps)
+            {
+                // a little less than it takes: a step too far costs more than one more step
+                rate = Math.Clamp((left - now) / (gap - low) * 1.05, gaps / 64.0, gaps);
+                (low, left, fit) = (gap, now, tried);
+            }
             else high = gap;
         }
         return fit;
+
+        double Left(List<Chord> laid, double gap) => path.Length - laid[^1].A - Takes(laid[^1]) - (path.Closed ? gap : 0);
 
         double Takes(Chord c) => Math.Max(c.B - c.A, width);
 
@@ -292,16 +364,16 @@ public static class LinePlaces
             {
                 var chord = At(a);
                 // on a bend the inner corners need more room than the path gives: on to where the boxes are clear of each other
-                if (chords.Count > 0 && Overlap(chords[^1], chord, width, depth) > 1e-6)
+                if (chords.Count > 0 && Overlap(chords[^1], chord, width, depth) is var deep and > 1e-6)
                 {
                     double over = a, clear = a;
-                    for (double step = width / 16; clear < path.Length; step *= 2)
+                    for (double step = Math.Max(deep, .001); clear < path.Length; step *= 2)
                     {
                         clear = a + step;
                         if (Overlap(chords[^1], At(clear), width, depth) <= 1e-6) break;
                         over = clear;
                     }
-                    for (int i = 0; i < 20; i++)
+                    for (int i = 0; i < 8; i++)
                     {
                         double half = (over + clear) / 2;
                         if (Overlap(chords[^1], At(half), width, depth) <= 1e-6) clear = half; else over = half;
@@ -326,6 +398,12 @@ public static class LinePlaces
         public readonly double[] S;
         private readonly LinePoint[] points;
 
+        // For each piece (from a point to the next): which way it runs, the next one with a length (-1: none), and how much the
+        // path turns into that one.
+        private readonly (double X, double Z)[] ways;
+        private readonly int[] nexts;
+        private readonly double[] turns;
+
         public Path(IReadOnlyList<LinePoint> line, bool closed)
         {
             Closed = closed && line.Count > 2;
@@ -337,6 +415,7 @@ public static class LinePlaces
                 double dx = points[i].X - points[i - 1].X, dz = points[i].Z - points[i - 1].Z;
                 S[i] = S[i - 1] + Math.Sqrt(dx * dx + dz * dz);
             }
+            (ways, nexts, turns) = Pieces();
         }
 
         private Path(Path of)
@@ -344,6 +423,29 @@ public static class LinePlaces
             Closed = of.Closed;
             points = [.. of.points.Reverse()];
             S = [.. of.S.Reverse().Select(s => of.Length - s)];
+            (ways, nexts, turns) = Pieces();
+        }
+
+        private ((double X, double Z)[], int[], double[]) Pieces()
+        {
+            int pieces = points.Length - 1, first = -1, next = -1;
+            var way = new (double X, double Z)[pieces];
+            for (int i = 0; i < pieces; i++)
+            {
+                double dx = points[i + 1].X - points[i].X, dz = points[i + 1].Z - points[i].Z, l = Math.Sqrt(dx * dx + dz * dz);
+                way[i] = l > 0 ? (dx / l, dz / l) : (1, 0);
+                if (first < 0 && S[i + 1] - S[i] > Eps) first = i;
+            }
+            var after = new int[pieces];
+            var turn = new double[pieces];
+            if (Closed) next = first;
+            for (int i = pieces - 1; i >= 0; i--)
+            {
+                after[i] = next;
+                if (next >= 0) turn[i] = Angle(way[i], way[next]);
+                if (S[i + 1] - S[i] > Eps) next = i;
+            }
+            return (way, after, turn);
         }
 
         public bool Closed { get; }
@@ -374,16 +476,16 @@ public static class LinePlaces
                 var line = new List<LinePoint>();
                 bool before = Closed || c > 0, after = Closed || c < corners.Count;
                 int first = pieces[from % pieces.Count], end = pieces[(to - 1) % pieces.Count];
-                if (before) line.Add(Past(points[first], Direction(first), -Reach(Turn(from), depth)));
+                if (before) line.Add(On(points[first], Direction(first), -Past(Turn(from), depth)));
                 for (int k = from; k < to; k++) line.Add(points[pieces[k % pieces.Count]]);
                 line.Add(points[end + 1]);
-                if (after) line.Add(Past(points[end + 1], Direction(end), Reach(Turn(to % pieces.Count), depth)));
+                if (after) line.Add(On(points[end + 1], Direction(end), Past(Turn(to % pieces.Count), depth)));
                 parts.Add(new Path(line, false));
             }
             return parts;
 
             double Turn(int k) => Angle(Direction(pieces[(k + pieces.Count - 1) % pieces.Count]), Direction(pieces[k]));
-            static LinePoint Past(LinePoint p, (double X, double Z) way, double far) => new(p.X + way.X * far, p.Y, p.Z + way.Z * far);
+            static LinePoint On(LinePoint p, (double X, double Z) way, double far) => new(p.X + way.X * far, p.Y, p.Z + way.Z * far);
         }
 
         /// <summary>Whether it turns anywhere.</summary>
@@ -401,11 +503,7 @@ public static class LinePlaces
         }
 
         /// <summary>The way the piece from point <paramref name="i"/> to the next runs, on the level.</summary>
-        public (double X, double Z) Direction(int i)
-        {
-            double dx = points[i + 1].X - points[i].X, dz = points[i + 1].Z - points[i].Z, l = Math.Sqrt(dx * dx + dz * dz);
-            return l > 0 ? (dx / l, dz / l) : (1, 0);
-        }
+        public (double X, double Z) Direction(int i) => ways[i];
 
         private double Wrapped(double s)
         {
@@ -444,20 +542,24 @@ public static class LinePlaces
             return points[i].Y + (points[i + 1].Y - points[i].Y) * Part(i, s);
         }
 
-        /// <summary>The lowest height between two places along it (round the loop from a closed one's end).</summary>
-        public double Lowest(double from, double to)
+        /// <summary>The lowest and the highest height between two places along it (round the loop from a closed one's end).</summary>
+        public (double Low, double High) Heights(double from, double to)
         {
             if (Closed)
             {
                 if (from >= Length) (from, to) = (from - Length, to - Length);
-                if (to > Length) return Math.Min(Lowest(from, Length), Lowest(0, Math.Min(to - Length, Length)));
+                if (to > Length)
+                {
+                    var (one, two) = (Heights(from, Length), Heights(0, Math.Min(to - Length, Length)));
+                    return (Math.Min(one.Low, two.Low), Math.Max(one.High, two.High));
+                }
             }
-            double low = Math.Min(HeightAt(from), HeightAt(to));
+            double a = HeightAt(from), b = HeightAt(to), low = Math.Min(a, b), high = Math.Max(a, b);
             int i = Array.BinarySearch(S, from - Eps);
             if (i < 0) i = ~i;
             else while (i > 0 && S[i - 1] >= from - Eps) i--;
-            for (; i < points.Length && S[i] <= to + Eps; i++) low = Math.Min(low, points[i].Y);
-            return low;
+            for (; i < points.Length && S[i] <= to + Eps; i++) (low, high) = (Math.Min(low, points[i].Y), Math.Max(high, points[i].Y));
+            return (low, high);
         }
 
         /// <summary>Where the path is first <paramref name="far"/> from where it is at <paramref name="a"/>, and how much it turned
@@ -465,32 +567,28 @@ public static class LinePlaces
         public (double B, double Turn) Ahead(double a, double far)
         {
             var (ax, az) = At(a);
-            int i = SegmentAt(a), pieces = points.Length - 1;
-            double s = a, end = Closed ? a + Length : Length, turn = 0;
-            (double X, double Z) way = Direction(i);
+            int i = SegmentAt(a);
+            double s = a, qx = ax, qz = az, end = Closed ? a + Length : Length, turn = 0;
             double lap = Closed && a >= Length ? Math.Floor(a / Length) * Length : 0;
             while (s < end - Eps)
             {
-                double stop = Math.Min(end, lap + S[i + 1]), length = stop - s;
-                var (qx, qz) = At(s);
-                double ox = qx - ax, oz = qz - az, along = ox * way.X + oz * way.Z, gone = ox * ox + oz * oz - far * far;
-                double root = along * along - gone;
-                if (root >= 0)
+                double stop = Math.Min(end, lap + S[i + 1]), ex = points[i + 1].X, ez = points[i + 1].Z;
+                // a piece that begins and ends nearer than that is nearer all along
+                if (lap + S[i + 1] >= end || (ex - ax) * (ex - ax) + (ez - az) * (ez - az) >= far * far - Eps)
                 {
-                    double t = -along + Math.Sqrt(root);
-                    if (t >= -Eps && t <= length + Eps) return (s + Math.Max(0, t), turn);
+                    double ox = qx - ax, oz = qz - az, along = ox * ways[i].X + oz * ways[i].Z, gone = ox * ox + oz * oz - far * far;
+                    double root = along * along - gone;
+                    if (root >= 0)
+                    {
+                        double t = -along + Math.Sqrt(root);
+                        if (t >= -Eps && t <= stop - s + Eps) return (s + Math.Max(0, t), turn);
+                    }
                 }
-                s = stop;
-                if (s >= end - Eps) break;
-                // the next piece with a length
-                do
-                {
-                    if (++i >= pieces) { i = 0; lap += Length; }
-                }
-                while (S[i + 1] - S[i] <= Eps);
-                var next = Direction(i);
-                turn += Angle(way, next);
-                way = next;
+                (s, qx, qz) = (stop, ex, ez);
+                if (s >= end - Eps || nexts[i] < 0) break;
+                turn += turns[i];
+                if (nexts[i] <= i) lap += Length;
+                i = nexts[i];
                 if (turn > MostTurn) return (s, MostTurn);
             }
             return (end, turn);

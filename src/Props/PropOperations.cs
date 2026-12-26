@@ -37,8 +37,31 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
     private ISelection? AreaOf(OperationContext context) =>
         Id == "prop-place" || context.Args.Has("entity") || context.Args.GetBool("picked") ? null : context.Selection;
 
-    /// <summary>The marked area's cells, for the size limit alone (<see cref="AreaLimit"/>).</summary>
-    public Task? WarmUp(OperationContext context) => AreaLimit.WarmUp(context, AreaOf(context));
+    /// <summary>The marked area's cells, for the size limit alone (<see cref="AreaLimit"/>), or the places of a row that has no preview
+    /// to go by.</summary>
+    public Task? WarmUp(OperationContext context) => !IsRow(context) ? AreaLimit.WarmUp(context, AreaOf(context))
+        : context.PreviewOnly || !context.Args.Has("preview.token") ? WarmRow(context) : null;
+
+    private bool IsRow(OperationContext context) => Id == "prop-place" && context.Args.GetBool("line");
+
+    // What a row's places are worked out from, and the places.
+    private sealed record AskedRow(ISelection? Marked, bool Straight, RowThing? Thing);
+    private sealed record WarmedRow(AskedRow Of, LineRow Row);
+    private readonly ConditionalWeakTable<OperationContext, WarmedRow> rows = new();
+
+    // Off the tick: a long line that bends a lot takes a while with small things.
+    private async Task WarmRow(OperationContext context)
+    {
+        AskedRow asked;
+        try { asked = RowOf(context, Asked(context).Template); }
+        catch (ArgumentException) { return; } // the footprint says why
+        double cell = context.World.CellSize;
+        var origin = context.World.Origin;
+        rows.AddOrUpdate(context, new(asked, await context.OffTick("shaper.props.row", _ => Places(asked, cell, origin))));
+    }
+
+    private static LineRow Places(AskedRow asked, double cell, WorldPosition origin) =>
+        LineAlong.Row(LineAlong.Of(asked.Marked?.ToWire(), cell, origin, asked.Straight), asked.Thing);
 
     /// <summary>Remove objects over the marked area: Clear's sister on the Fill card, in its words ("objects", not "props").</summary>
     private bool ClearsObjects(OperationContext context) => Id == ShaperJobs.RemoveObjects && AreaOf(context) is not null;
@@ -192,7 +215,12 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         // A copy of a world's loot chest is told to stay empty, which can take a tick, so those copies come first.
         var early = new Dictionary<int, (EntityId Placed, PlacedProp? Copy)>();
         bool waited = false;
-        if (await LootCopies() is { } stopped) return FinishFailure(stopped);
+        // A row is one thing to the player: when it fails or is stopped halfway, nothing of it stays. A cancel puts it back at once: it can
+        // be the player leaving, whose history goes right after.
+        Task<bool>? putBack = null;
+        long putBackJournal = 0;
+        using var stopping = plan.Line is null ? default : context.Cancel.Register(() => putBack ??= PutRowBack());
+        if (await LootCopies() is { } stopped) return await FinishFailure(stopped);
         var pace = new CellIo.Pacer(context, CellIo.ObjectsPerTick(context), throwOnCancel: false);
         for (int step = 0; step < order.Length; step++)
         {
@@ -201,22 +229,22 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             if (removes) await pace.Step(withPrevious[step]);
             else if (plan.Line is not null) await pace.Step(); // a row of thousands goes down over ticks, as removals do
             // A cancel ends the wait: this says what was done, with its undo step.
-            if (context.Cancel.IsCancellationRequested) return FinishFailure(ShaperLocale.In(language, "ops.kernel.canceled"));
+            if (context.Cancel.IsCancellationRequested) return await FinishFailure(ShaperLocale.In(language, "ops.kernel.canceled"));
             // The checks above may be ticks old by now: each object is looked at again right before it changes, and one that
             // someone moved, filled or set up since stays as it is.
             if (change.Before is { } seen)
             {
                 if (Props.Get(seen.Entity) != seen || change.Remove && IdentityReason(seen, language) is not null)
                 {
-                    if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
-                    if (!DropEarly(at)) return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
+                    if (plan.Held is not null) return await FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
+                    if (!DropEarly(at)) return await FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
                     stayed++;
                     continue;
                 }
                 if (change.Remove && !confirmed && Props.ItemsInside(seen.Entity) is var inside && inside is not 0)
                 {
-                    if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
-                    if (!DropEarly(at)) return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
+                    if (plan.Held is not null) return await FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
+                    if (!DropEarly(at)) return await FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
                     if (inside is null) unreadable++;
                     else holds++;
                     continue;
@@ -230,7 +258,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 {
                     // prop-hands: the same entity moves (Build.SetPropTransform, once a Kiln has it): items, settings and holds stay.
                     var moved = Props.MoveInPlace(moving.Entity, change.Position, change.Rotation, PropScales.ToPlace(change.Scale), group.Options);
-                    if (!moved.Ok) return FinishFailure(moved.Text.Length > 0 ? moved.TextIn(language) : ShaperLocale.In(language, "props.failed.move"));
+                    if (!moved.Ok) return await FinishFailure(moved.Text.Length > 0 ? moved.TextIn(language) : ShaperLocale.In(language, "props.failed.move"));
                     lastPlaced = moving.Entity;
                     became[moving.Entity] = Props.Get(moving.Entity);
                     changed++;
@@ -240,7 +268,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 else if (change.Template is { } template)
                 {
                     placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
-                    if (placed == EntityId.None) return FinishFailure(ShaperLocale.In(language, "props.failed.place"));
+                    if (placed == EntityId.None) return await FinishFailure(ShaperLocale.In(language, "props.failed.place"));
                     copy = Props.Get(placed);
                 }
                 if (change.Remove && change.Before is { } old)
@@ -255,10 +283,10 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                         if (placed != EntityId.None && !Withdraw(placed, copy, waited))
                         {
                             changed++;
-                            return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
+                            return await FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
                         }
-                        if (!kept) return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
-                        if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
+                        if (!kept) return await FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
+                        if (plan.Held is not null) return await FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
                         if (removal == PropRemoval.HoldsItems) holds++;
                         else unreadable++;
                         continue;
@@ -276,7 +304,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 context.Services?.Log($"Shaper {Id} stopped at an object: {e.Message}");
                 if (placed != EntityId.None && !(change.Remove && change.Before is { } original && !Standing(original.Entity)) && !Withdraw(placed, copy, waited))
                     changed++;
-                return FinishFailure(placed == EntityId.None && change.Template is not null
+                return await FinishFailure(placed == EntityId.None && change.Template is not null
                     ? ShaperLocale.In(language, "props.failed.place") : ShaperLocale.In(language, "props.failed.remove"));
             }
             if (placed != EntityId.None) { lastPlaced = placed; stand.Add(change.Position); }
@@ -313,12 +341,18 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             if (removes) return null;
             bool allowed = context.Services?.Settings.AllowPastedChestLoot == true;
             var told = new List<Task<bool>>();
+            var paced = new CellIo.Pacer(context, CellIo.ObjectsPerTick(context), throwOnCancel: false);
             try
             {
                 for (int i = 0; i < plan.Changes.Length; i++)
                 {
                     var change = plan.Changes[i];
                     if (change.InPlace || change.Template is not { } template || !PastedChestLoot.Applies(template.Name, allowed)) continue;
+                    if (plan.Line is not null)
+                    {
+                        await paced.Step();
+                        if (context.Cancel.IsCancellationRequested) return ShaperLocale.In(language, "ops.kernel.canceled");
+                    }
                     var chest = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
                     if (chest == EntityId.None) return ShaperLocale.In(language, "props.failed.place");
                     early[i] = (chest, Props.Get(chest));
@@ -342,8 +376,34 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             return false;
         }
 
-        OperationOutcome FinishFailure(string text)
+        // Closes the row's undo step and takes it back; false: some of it still stands. With undo off Kiln would drop the step as it
+        // closes: it is kept until this is done, as in CellIo.WriteAsync.
+        async Task<bool> PutRowBack()
         {
+            var settings = context.Services?.Settings;
+            bool undoOff = settings is { HistoryEntries: <= 0 };
+            try
+            {
+                if (undoOff) context.World.ConfigureHistory(context.Edit.Owner, 1, settings!.HistoryCells);
+                putBackJournal = group.Commit();
+                return putBackJournal == 0 ? changed + early.Count == 0 : await context.World.UndoEntry(putBackJournal) is { Complete: true };
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                context.Services?.Log($"Kiln Shaper: a row of objects that stopped halfway couldn't be put back ({e.Message}).");
+                return false;
+            }
+            finally { if (undoOff) context.World.ConfigureHistory(context.Edit.Owner, settings!.HistoryEntries, settings.HistoryCells); }
+        }
+
+        async Task<OperationOutcome> FinishFailure(string text)
+        {
+            if (plan.Line is not null)
+            {
+                bool nothing = changed + early.Count == 0, back = await (putBack ??= PutRowBack());
+                if (!nothing || !back) text += " " + KernelOperation.PutBackWords(context, back);
+                return new(false, RefusalCode.WorldRefused, text, JournalId: back ? 0 : putBackJournal);
+            }
             foreach (int at in early.Keys.ToArray()) DropEarly(at);
             long journal = group.Commit();
             PropSelection.Follow(context.State, became);
@@ -521,32 +581,20 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
 
     /// <summary>A whole row along the player's marked Curve or Outline, one undo step. The places are worked out here, from the
     /// server's own copy of the area and never from points a client sends, with the player's turn: <c>line</c>, <c>straight</c> (a
-    /// curve from point to point), <c>lift</c> (up or down) and, for anything but an invisible piece, <c>box</c> (its model's box at
-    /// the size asked, as the client knows it, bounded here). Each place is checked as a single <c>prop-place</c> is.</summary>
+    /// curve from point to point), <c>front</c> (the line's cells lie in front of the surface the player clicked), <c>lift</c> (up or
+    /// down) and, for anything but an invisible piece, <c>box</c> (its model's box at the size asked, as the client knows it, bounded
+    /// here). Each place is checked as a single <c>prop-place</c> is.</summary>
     private Plan RowPlan(OperationContext c, bool refund)
     {
         var args = c.Args;
         string language = c.Language;
         var (template, size) = Asked(c);
-        var turn = Rotation(args);
         double lift = 0;
         if (args.Has("lift") && !(args.TryGetDouble("lift", out lift) && Math.Abs(lift) <= 64))
             throw new ArgumentException(ShaperLocale.In(language, "props.refusals.bad_position"));
-        RowThing? thing = null;
-        if (InvisiblePieces.Find(template.Id) is { } piece)
-        {
-            int quarter = args.GetBool("quarter") ? 1 : 0;
-            thing = LineAlong.Piece(piece, args.GetDouble("yaw"), args.GetBool("free"), PiecePlacing.Flat(PiecePlacing.Turned(turn, quarter)), quarter);
-        }
-        else
-        {
-            var box = args.GetString("box").Split(',');
-            var n = new float[6];
-            if (box.Length == 6 && box.Select((text, i) => float.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out n[i])).All(read => read))
-                thing = LineAlong.Prop(new(n[0], n[1], n[2]), new(n[3], n[4], n[5]), turn);
-        }
-        var marked = c.State.Selection;
-        var row = LineAlong.Row(LineAlong.Of(marked?.ToWire(), c.World.CellSize, c.World.Origin, args.GetBool("straight")), thing);
+        var asked = RowOf(c, template);
+        // worked out before the checks, unless the player marked something else meanwhile
+        var row = rows.TryGetValue(c, out var warm) && warm.Of == asked ? warm.Row : Places(asked, c.World.CellSize, c.World.Origin);
         if (row.Problem != RowProblem.None) throw new ArgumentException(LineRow.Words(row.Problem, language));
         var changes = new Change[row.Places.Length];
         for (int i = 0; i < changes.Length; i++)
@@ -558,7 +606,29 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         // checked round each place, as one alone is: not the box round them all
         var cells = changes.Select(change => BoxMath.Between(c.World.CellOf(new(change.Position.X - .5, change.Position.Y - .5, change.Position.Z - .5)),
             c.World.CellOf(new(change.Position.X + .5, change.Position.Y + .5, change.Position.Z + .5)))).ToArray();
-        return new(changes, footprint with { Scope = new FootprintScope(new PlacedCells(cells, footprint.Box!.Value), 0) }, "") { Line = marked };
+        return new(changes, footprint with { Scope = new FootprintScope(new PlacedCells(cells, footprint.Box!.Value), 0) }, "") { Line = asked.Marked };
+    }
+
+    // The line and the thing a row is asked for with.
+    private static AskedRow RowOf(OperationContext c, PropTemplate template)
+    {
+        var args = c.Args;
+        var turn = Rotation(args);
+        RowThing? thing = null;
+        if (InvisiblePieces.Find(template.Id) is { } piece)
+        {
+            int quarter = args.GetBool("quarter") ? 1 : 0;
+            thing = LineAlong.Piece(piece, args.GetDouble("yaw"), args.GetBool("free"), PiecePlacing.Flat(PiecePlacing.Turned(turn, quarter)),
+                quarter, c.World.CellSize);
+        }
+        else
+        {
+            var box = args.GetString("box").Split(',');
+            var n = new float[6];
+            if (box.Length == 6 && box.Select((text, i) => float.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out n[i])).All(read => read))
+                thing = LineAlong.Prop(new(n[0], n[1], n[2]), new(n[3], n[4], n[5]), turn);
+        }
+        return new(c.State.Selection, args.GetBool("straight"), thing is { } one ? one with { Front = args.GetBool("front") } : null);
     }
 
     /// <summary>The note for world loot chests nobody opened yet: a moved or turned one is a new, empty chest, and a removed

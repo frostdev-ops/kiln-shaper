@@ -325,14 +325,18 @@ your hand now goes to the place on the line nearest to where you aim, with its w
 
 Gold outlines show every place before you commit (on a very long line, the 256 nearest).
 
+- **They go by the ground you clicked.** Props and walls stand on it, and a floor's top is level with it. A wall that
+  **Holds water** goes half a metre into the ground, so half a metre less of it shows.
 - **Invisible walls and floors leave no gap**, at corners and around bends too: they overlap where they have to. With
-  **Holds water** on, a closed line of walls makes a basin. That goes for pieces you haven't turned out of the line. A wall stands upright with its foot at the lowest point of
-  the line under it. A floor lies level at the line's height, as a walkway.
+  **Holds water** on, a closed line of walls makes a basin.
+- **On a slope** each wall stands at the lowest point under it, and where it gets steep, more walls go on top. Floors
+  lie level and make steps. A row along an Outline is all at one height, that of its lowest point, so use a Curve on
+  uneven ground.
 - **Other props don't overlap.** As many as fit are spread evenly. A straight part at least half as long as the prop is
   wide still gets one, even if that one then reaches into the next part.
 
 A row is one change of that many objects. Rights, zones and bases are checked for every place, and the limit of objects
-in one change counts the whole row.
+in one change counts the whole row. If a row fails or you stop it halfway, what already stands is taken away again.
 
 ## The tools in detail
 

@@ -564,6 +564,14 @@ internal sealed class PropsWorldFake : IShaperWorld
     public Task<HistoryStep?> Redo(string owner) => Task.FromResult<HistoryStep?>(null);
     public IReadOnlyList<HistoryEntry> History(string owner) => [];
     public IReadOnlyList<HistoryEntry> RedoHistory(string owner) => [];
+    /// <summary>Entries put back by id (an edit that failed or was stopped partway), and whether all of one comes back.</summary>
+    public readonly List<long> UndoneEntries = [];
+    public bool UndoEntryCompletes = true;
+    public Task<HistoryStep?> UndoEntry(long journalId)
+    {
+        UndoneEntries.Add(journalId);
+        return Task.FromResult<HistoryStep?>(new(journalId, "", 0, 0, UndoEntryCompletes, ""));
+    }
     public void ConfigureHistory(string owner, int entries, long cells) { }
     public void ForgetHistory(string owner) { }
     public long Release(CellBox box) => 0;

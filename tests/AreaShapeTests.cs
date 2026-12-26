@@ -326,6 +326,7 @@ public sealed class AreaShapeTests
         public ShaperSelectionState Selection { get; private set; } = new(0, null, null, null, 0);
         public bool Temporary { get; set; }
         public CellPos? Aim => null;
+        public bool LineInFront { get; set; }
 
         public uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null, long seed = 0)
         {
@@ -414,7 +415,9 @@ public sealed class AreaShapeTests
         await session.Settle();
         Assert.Equal([new CellPos(0, 0, 0)], feature.View.Points);
         tool.Primary(At(6, 0, 0));
-        tool.Primary(At(6, 2, 6));
+        Assert.False(session.LineInFront); // no ground met: nothing is known of it
+        tool.Primary(At(6, 2, 6) with { Ray = new AimRay(default, -System.Numerics.Vector3.UnitY, Solid: new(6, 1, 6), Outside: new(6, 2, 6)) });
+        Assert.True(session.LineInFront);
         await session.Settle();
         Assert.Equal(SelectionShape.PolygonPrism, session.Selection.Selection!.Shape);
         tool.Secondary(At(0, 0, 0));

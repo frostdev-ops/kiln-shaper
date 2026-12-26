@@ -31,6 +31,7 @@ public sealed class CurveClientTests
         public ShaperGrant Grant { get; } = new(true, false, "builder", ShaperTabs.All, 256 * 1024, 60, 10, false, true, true, true, true, false, 64, "Ready");
         public ShaperSelectionState Selection { get; private set; } = new(0, null, null, null, 0);
         public bool Temporary { get; set; }
+        public bool LineInFront { get; set; }
         public CellPos? AimAt { get; set; }
         public CellPos? Aim => AimAt;
 
@@ -180,6 +181,28 @@ public sealed class CurveClientTests
         Assert.False(feature.Tool.TryWheel(1, KeyMods.None, false)); // the plain wheel stays Shaper's
         Assert.False(feature.Tool.TryWheel(1, KeyMods.Shift, true)); // Q + wheel too
         Assert.False(feature.Tool.TryWheel(1, KeyMods.Ctrl, false));
+    }
+
+    /// <summary>The game's point is a centimetre to either side of the ground: a row of props along the line has to know which.</summary>
+    [Fact]
+    public async Task A_point_says_whether_it_lies_in_the_ground_or_in_front_of_it()
+    {
+        await InCurveMode();
+        ShaperToolClick On(CellPos cell, KeyMods mods = KeyMods.None) => new(cell, false, mods, false)
+            { Ray = new AimRay(default, -System.Numerics.Vector3.UnitY, Solid: new(cell.X, 3, 0), Outside: new(cell.X, 4, 0)) };
+        feature.Tool.Primary(On(new(0, 4, 0)));
+        feature.Tool.Released();
+        Assert.True(session.LineInFront);
+        feature.Tool.Primary(On(new(6, 3, 0)));
+        feature.Tool.Released();
+        Assert.False(session.LineInFront);
+        await session.Settle();
+        feature.Tool.Secondary(On(new(6, 4, 0)));
+        Assert.True(session.LineInFront);
+        feature.Tool.Primary(At(9, 3, 0)); // it met no ground: what was known stays
+        feature.Tool.Released();
+        feature.Tool.Primary(On(new(6, 3, 0), KeyMods.Shift)); // takes a point back
+        Assert.True(session.LineInFront);
     }
 
     [Fact]

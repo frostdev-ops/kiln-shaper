@@ -16,6 +16,9 @@ internal sealed class PlacedCells(IReadOnlyList<CellBox> places, CellBox bounds)
     /// <inheritdoc/>
     public CellBox Bounds { get; } = bounds;
 
+    /// <summary>How many there are: what one look at a cell or a box costs.</summary>
+    public int Places => places.Count;
+
     /// <summary>The cells of all of them, one two share counted twice.</summary>
     public long CellCount => places.Sum(SafeCells.Count);
 

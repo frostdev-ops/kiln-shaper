@@ -37,6 +37,11 @@ public interface IShaperSession
     /// the player just chose before that is saved. Any thread.</summary>
     bool LineUpPieces { get => false; set { } }
 
+    /// <summary>Whether the points of the line the player marks lie in front of the ground they clicked (<see cref="ShaperToolClick.InFront"/>),
+    /// so that a row along it stands on their bottom face, not on their top one. The Curve and Outline tools set it with each point; before the
+    /// first one it is what the "snap to face" setting makes of a click. Any thread.</summary>
+    bool LineInFront { get => false; set { } }
+
     /// <summary>Sends a request; returns its id (0 when it could not be sent). <see cref="RequestFlags.Temporary"/> is added
     /// when <see cref="Temporary"/> is on.</summary>
     uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null,

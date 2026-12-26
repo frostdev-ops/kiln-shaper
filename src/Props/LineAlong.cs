@@ -14,11 +14,11 @@ internal sealed record PropLine(LinePoint[] Points, bool Closed, bool Bent);
 
 internal enum RowKind
 {
-    /// <summary>A standing invisible wall: no gap, its foot at the lowest of the line under it.</summary>
+    /// <summary>A standing invisible wall: no gap, its foot on the surface where the line is lowest under it.</summary>
     Wall,
-    /// <summary>A level invisible floor: no gap, at the line's height.</summary>
+    /// <summary>A level invisible floor: no gap, its top level with the surface.</summary>
     Floor,
-    /// <summary>Anything else: it stands on the line, and they don't overlap (but for one on a part too short for it).</summary>
+    /// <summary>Anything else: it stands on the surface, and they don't overlap (but for one on a part too short for it).</summary>
     Prop,
 }
 
@@ -28,15 +28,36 @@ internal enum RowKind
 /// <param name="Depth">How far it reaches across the line.</param>
 /// <param name="Centre">A prop's box's middle from its own point, turned.</param>
 /// <param name="HalfHeight">From a wall's middle to its foot.</param>
-internal readonly record struct RowThing(RowKind Kind, Quaternion Turn, double Width, double Depth, Vector3 Centre = default, float HalfHeight = 0);
+/// <param name="Below">How far a wall's foot goes under the surface: one that holds water stands in the ground, not on it.</param>
+internal readonly record struct RowThing(RowKind Kind, Quaternion Turn, double Width, double Depth, Vector3 Centre = default, float HalfHeight = 0,
+    double Below = 0)
+{
+    /// <summary>The line's cells lie in front of the surface the player clicked, so it is their bottom face; else they are the cells the
+    /// clicks met, and it is their top face.</summary>
+    public bool Front { get; init; }
+}
 
 /// <summary>Why nothing can go along the line.</summary>
 internal enum RowProblem { None, NoLine, UnknownSize, TooShort, TooLong }
+
+internal sealed record RowSpan(WorldPosition Low, WorldPosition High);
 
 /// <summary>Where a thing goes along the marked line: the places of a row of it.</summary>
 internal sealed record LineRow(RowProblem Problem, RowThing Thing, LinePlace[] Places)
 {
     public static LineRow Not(RowProblem why) => new(why, default, []);
+
+    /// <summary>The lowest and the highest of its places on each axis; worked out once, as it is asked for every tick.</summary>
+    public RowSpan Span => span ??= Measured();
+    private RowSpan? span;
+
+    private RowSpan Measured()
+    {
+        double lx = double.MaxValue, ly = lx, lz = lx, hx = double.MinValue, hy = hx, hz = hx;
+        foreach (var p in Places)
+            (lx, ly, lz, hx, hy, hz) = (Math.Min(lx, p.X), Math.Min(ly, p.Mid), Math.Min(lz, p.Z), Math.Max(hx, p.X), Math.Max(hy, p.Mid), Math.Max(hz, p.Z));
+        return new(new(lx, ly, lz), new(hx, hy, hz));
+    }
 
     /// <summary>What a player reads about it (the game's language, or <paramref name="language"/>).</summary>
     public static string Words(RowProblem problem, string? language = null) => problem switch
@@ -74,7 +95,7 @@ internal static class LineAlong
     }
 
     /// <summary>An invisible wall or floor: of the player's turn only left and right counts, so a wall stands and a floor lies level.</summary>
-    public static RowThing Piece(InvisiblePiece piece, double yaw, bool free, bool flat, int quarter)
+    public static RowThing Piece(InvisiblePiece piece, double yaw, bool free, bool flat, int quarter, double cellSize)
     {
         double turned = (free ? yaw % 360 : PropGeometry.SnapDegrees(yaw)) * Math.PI / 180;
         var turn = PiecePlacing.Turned(Quaternion.CreateFromYawPitchRoll((float)turned, flat ? MathF.PI / 2 : 0, 0), quarter);
@@ -83,8 +104,9 @@ internal static class LineAlong
         double across = flat ? other : InvisiblePieces.Thickness;
         double cos = Math.Abs(Math.Cos(turned)), sin = Math.Abs(Math.Sin(turned));
         // turned out of the line it covers less of it: closer together, so that no gap opens
-        double takes = sin < 1e-6 ? width : Math.Min(Math.Max(width * cos, across * sin), across / sin);
-        return new(flat ? RowKind.Floor : RowKind.Wall, turn, takes, across, HalfHeight: PiecePlacing.Extent(turn, piece.Half).Y);
+        double Covers(double along, double beside) => sin < 1e-6 ? along : Math.Min(Math.Max(along * cos, beside * sin), Math.Min(along / cos, beside / sin));
+        return new(flat ? RowKind.Floor : RowKind.Wall, turn, Covers(width, across), flat ? Covers(across, width) : across, HalfHeight: PiecePlacing.Extent(turn, piece.Half).Y,
+            Below: piece.Water && !flat ? cellSize : 0);
     }
 
     /// <summary>Another object, from its model's box at the size it gets (metres from its own point) and its turn before the line's.
@@ -105,8 +127,28 @@ internal static class LineAlong
         players * Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)(-PropGeometry.Angles(own).Yaw * Math.PI / 180)) * own);
 
     /// <summary>The places of a row of it; null: more than <paramref name="most"/>.</summary>
-    public static LinePlace[]? Places(PropLine line, in RowThing thing, int most = Most) =>
-        LinePlaces.Along(line.Points, line.Closed, line.Bent, thing.Width, thing.Depth, thing.Kind != RowKind.Prop, most);
+    public static LinePlace[]? Places(PropLine line, in RowThing thing, int most = Most)
+    {
+        var places = LinePlaces.Along(line.Points, line.Closed, line.Bent, thing.Width, thing.Depth, thing.Kind != RowKind.Prop, most);
+        return places is null || thing.Kind != RowKind.Wall ? places : Stacked(places, 2 * thing.HalfHeight, thing.Below, most);
+    }
+
+    // On a steep line the foot of a wall is far below its other end: more of them stand on it, until the top is at least this far over
+    // the line all along. Without them there would be a hole there, and the next wall would begin above this one.
+    private const double OverTheLine = .25;
+
+    private static LinePlace[]? Stacked(LinePlace[] places, double tall, double below, int most)
+    {
+        long High(in LinePlace p) => Math.Max(1, (long)Math.Ceiling(Math.Min((p.High - p.Low + below + OverTheLine) / tall - 1e-6, most + 1.0)));
+        long count = 0;
+        foreach (var place in places) count += High(place);
+        if (count > most) return null;
+        if (count == places.Length) return places;
+        var all = new List<LinePlace>((int)count);
+        foreach (var place in places)
+            for (int k = 0; k < High(place); k++) all.Add(place with { Low = place.Low + k * tall, Mid = place.Mid + k * tall });
+        return [.. all];
+    }
 
     /// <summary>The row, or why there is none.</summary>
     public static LineRow Row(PropLine? line, RowThing? thing)
@@ -118,18 +160,19 @@ internal static class LineAlong
             : new(RowProblem.None, one, places);
     }
 
-    /// <summary>Where its own point goes at a place, <paramref name="lift"/> higher, and how it is turned there. A wall or a prop stands
-    /// on the bottom face of the line's cells, where a flat curve's road does; a floor fills them.</summary>
+    /// <summary>Where its own point goes at a place, <paramref name="lift"/> higher, and how it is turned there. The surface the player
+    /// clicked counts: a prop and a wall stand on it, a floor's top is level with it.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Outside the world.</exception>
     public static (WorldPosition At, Quaternion Turn) Stand(in LinePlace place, in RowThing thing, double cellSize, double lift)
     {
         var line = Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)(place.Yaw * Math.PI / 180));
         var off = Vector3.Transform(thing.Centre, line);
-        double y = thing.Kind switch
+        // the line runs through the middle of its cells
+        double y = (thing.Front ? -cellSize : cellSize) / 2 + thing.Kind switch
         {
-            RowKind.Floor => place.Mid,
-            RowKind.Wall => place.Low - cellSize / 2 + thing.HalfHeight,
-            _ => place.Mid - cellSize / 2,
+            RowKind.Floor => place.Mid - InvisiblePieces.Thickness / 2,
+            RowKind.Wall => place.Low - thing.Below + thing.HalfHeight,
+            _ => place.Mid,
         };
         // a prop's box is kept on the line, wherever its own point is
         var at = new WorldPosition(place.X - off.X, y + lift, place.Z - off.Z);

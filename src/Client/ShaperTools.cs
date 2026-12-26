@@ -67,6 +67,11 @@ public readonly record struct ShaperToolClick(CellPos Cell, bool InAir, KeyMods 
     /// first ground or block, <see cref="Ops.BrushAim"/>). Null where the camera isn't known.</summary>
     public AimRay? Ray { get; init; }
 
+    /// <summary>Whether <see cref="Cell"/> lies in front of the ground the click met (its bottom face is the ground's level where that is
+    /// level), or is the ground's own cell (then its top face is). The game's point is a centimetre to either side of the surface, so with
+    /// "snap to face" off it can be both. Null: the click met no ground.</summary>
+    public bool? InFront => Ray?.Outside is { } outside ? Cell == outside : null;
+
     /// <summary>How long ago the button went down, in milliseconds. A game that hangs hands its clicks on late.</summary>
     public long AgoMs { get; init; }
 }

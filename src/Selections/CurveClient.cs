@@ -234,6 +234,7 @@ public sealed class CurveTool : IShaperTool
             Send(Act("undo"), quiet: false);
             return;
         }
+        if (click.InFront is { } front) session.LineInFront = front;
         stroking = true;
         stroke.Clear();
         stroke.Add(click.Cell);
@@ -245,7 +246,11 @@ public sealed class CurveTool : IShaperTool
     {
         if ((click.Mods & (KeyMods.Shift | KeyMods.Ctrl | KeyMods.Alt)) == KeyMods.Shift) Send(Act("toggle"), quiet: false);
         else if (Points == 0) say(ShaperLocale.Get("tools.curve.add_first"));
-        else if (Continues([click.Cell]) || replaceDrawn.Allows(session.Selection)) Send(Act("move").Set("pos", click.Cell), quiet: true);
+        else if (Continues([click.Cell]) || replaceDrawn.Allows(session.Selection))
+        {
+            if (click.InFront is { } front) session.LineInFront = front;
+            Send(Act("move").Set("pos", click.Cell), quiet: true);
+        }
         return true;
     }
 

@@ -437,10 +437,10 @@ public sealed class PropsPanelTab : IShaperPanelTab
         // The whole row: the placement tool takes the preview over, so that it stays with what the world shows.
         void StageRow()
         {
-            if (model.RowArgs(tool) is not { } args) return;
+            if (model.RowAsk(tool) is not { } row) return;
             uint before = ShaperPanelStaging.Host?.PreviewShown ?? 0;
-            if (!container.Preview(new PanelDraft("prop-place", Temporary: context.Session.Temporary, Parameters: args, Refund: tool.Refund))) return;
-            model.AskedByCard(new(args, context.Session.Selection.Selection), tool, before);
+            if (!container.Preview(new PanelDraft("prop-place", Temporary: context.Session.Temporary, Parameters: row.Args, Refund: tool.Refund))) return;
+            model.AskedByCard(row, tool, before);
             tool = tool with { Refund = false }; Commit();
         }
 

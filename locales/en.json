@@ -784,6 +784,10 @@
       "state": {
         // one short line on what is going on; no key names here
         "follows": "Follows your crosshair",
+        // a prop that goes along a marked line: one at a time, a whole row, and with no line marked
+        "on_line": "Goes to the nearest place on your line.",
+        "row": "Gold outlines show the whole row.",
+        "no_line": "Needs a Curve or an Outline first.",
         // {0} metres from the camera
         "in_air": "In the air, {0:0} m away",
         "building": "Building the preview…",

@@ -39,8 +39,8 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         public RowAsk? Row { get; init; }
     }
 
-    /// <summary>What a row was asked with. It is another one when the request or the marked line is.</summary>
-    internal sealed record RowAsk(IReadOnlyDictionary<string, string> Args, SelectionWire? Marked)
+    /// <summary>What a row was asked with, and the places it had then. It is another one when the request or the marked line is.</summary>
+    internal sealed record RowAsk(IReadOnlyDictionary<string, string> Args, SelectionWire? Marked, LineRow Row)
     {
         public bool Same(RowAsk other) => ReferenceEquals(Marked, other.Marked) && Args.Count == other.Args.Count &&
             Args.All(a => other.Args.GetValueOrDefault(a.Key) == a.Value);
@@ -49,7 +49,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     private readonly Func<PropHandKey, string?> keyName = keyName ?? DefaultKey;
     private volatile SetDown? down;
     private long? rebuiltAt;
-    private sealed record Line(PropsToolSettings Tool, PropHeld? Held, bool Floats, double CellSize, ShortcutMap Keys, string Language, HandTool Is);
+    private sealed record Line(PropsToolSettings Tool, PropHeld? Held, bool Floats, RowProblem? Row, double CellSize, ShortcutMap Keys, string Language, HandTool Is);
     private Line? line;
 
     /// <summary>The panel whose preview this is; null: none (nothing is ever set down then).</summary>
@@ -83,19 +83,27 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         {
             var (snapshot, tool, held) = model.ReadPreviewState();
             bool floats = Floats(tool);
+            RowProblem? row = tool.OnTheLine && (held is not null || tool.Template is not null) ? model.Row(tool, held).Problem : null;
             var keys = ShaperShortcuts.Display;
             string language = HandWords.Language;
-            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Tool, tool) && ReferenceEquals(kept.Held, held) && kept.Floats == floats &&
+            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Tool, tool) && ReferenceEquals(kept.Held, held) && kept.Floats == floats && kept.Row == row &&
                 kept.CellSize == snapshot.CellSize && ReferenceEquals(kept.Keys, keys) && kept.Language == language) return kept.Is;
             var made = new HandTool(held is null ? HandKind.Prop : HandKind.HeldObject, held is not null ? "prop-move" : tool.Template is null ? "" : "prop-place", NameOf(tool, held))
             {
                 Click = ClickOf(tool, held),
+                State = row switch
+                {
+                    null => null,
+                    RowProblem.NoLine => ShaperLocale.Get("panel.strip.state.no_line"),
+                    not RowProblem.None => LineRow.Words(row.Value),
+                    _ => tool.WholeRow(held) ? ShaperLocale.Get("panel.strip.state.row") : ShaperLocale.Get("panel.strip.state.on_line"),
+                },
                 Keys = HandKeys.Lift | (floats ? HandKeys.Distance : 0) | (tool.FreeHammer ? 0 : HandKeys.Turn | HandKeys.FineTurn),
                 Yaw = tool.FreeHammer ? 0 : tool.FreeRotation ? tool.Yaw : PropGeometry.SnapDegrees(tool.Yaw),
                 Lift = snapshot.CellSize > 0 ? (int)Math.Round(tool.Height / snapshot.CellSize) : 0,
                 Distance = floats ? tool.Distance : null,
             };
-            Volatile.Write(ref line, new(tool, held, floats, snapshot.CellSize, keys, language, made));
+            Volatile.Write(ref line, new(tool, held, floats, row, snapshot.CellSize, keys, language, made));
             return made;
         }
     }
@@ -182,11 +190,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         int at = aim is { } spot ? LineAlong.Nearest(row.Places, spot) : 0;
         if (model.StandAt(row, at, tool, held) is not { } stand) return;
         RowAsk? asked = null;
-        if (whole)
-        {
-            if (model.RowArgs(tool) is not { } args) return;
-            asked = new(args, session.Selection.Selection);
-        }
+        if (whole && (asked = model.RowAsk(tool)) is null) return;
         var down = new SetDown(0, click.Cell, aim ?? stand.At, tool, stand.At, held) { Turned = stand.Tool, Row = asked };
         if (Stage(down, keep) && held is null) model.Tool = model.Tool with { Refund = false };
     }
@@ -246,7 +250,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             if (model.OnLine(tool, held, it.Point) is not { } stand) return null;
             next = next with { Asked = stand.At, Turned = stand.Tool };
             if (!tool.WholeRow(held)) return next;
-            return model.RowArgs(tool) is { } args ? next with { Row = new(args, session.Selection.Selection) } : null;
+            return model.RowAsk(tool) is { } asked ? next with { Row = asked } : null;
         }
         try
         {
@@ -315,7 +319,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         if (shown != 0 && shown != card.Before)
         {
             model.CardRow = null;
-            if (model.Row(card.Tool, null) is not { Places.Length: > 0 } row || model.StandAt(row, 0, card.Tool, null) is not { } stand) return;
+            if (model.StandAt(card.Ask.Row, 0, card.Tool, null) is not { } stand) return;
             var made = new SetDown(shown, session.Grid.CellOf(stand.At), stand.At, card.Tool, stand.At, null) { Turned = stand.Tool, Row = card.Ask };
             down = made;
             Host()?.AskedBy(shown, () => Again(made));
@@ -339,14 +343,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     private CellBox? BoxOf(SetDown it)
     {
         var grid = session.Grid;
-        if (it.Row is not null && model.Row(it.Tool, null) is { Places.Length: > 0 } row)
-        {
-            var (low, high) = (row.Places[0], row.Places[0]);
-            foreach (var p in row.Places)
-                (low, high) = (low with { X = Math.Min(low.X, p.X), Mid = Math.Min(low.Mid, p.Mid), Z = Math.Min(low.Z, p.Z) },
-                    high with { X = Math.Max(high.X, p.X), Mid = Math.Max(high.Mid, p.Mid), Z = Math.Max(high.Z, p.Z) });
-            return CellBox.FromCorners(grid.CellOf(new(low.X, low.Mid, low.Z)), grid.CellOf(new(high.X, high.Mid, high.Z)));
-        }
+        if (it.Row is { } row) return CellBox.FromCorners(grid.CellOf(row.Row.Span.Low), grid.CellOf(row.Row.Span.High));
         if (it.Tool.IsPiece) return CellBox.FromCorners(grid.CellOf(it.Point), grid.CellOf(it.Point));
         var angles = it.Turned ?? it.Tool;
         var turn = it.Held?.Turned(angles) ?? PropGeometry.Rotation(angles.Yaw, angles.Pitch, angles.Roll, angles.FreeRotation);
@@ -444,6 +441,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         {
             hints.Add(ShaperHint.Left(aim switch
             {
+                HandAim.None when tool.WholeRow(held) => ShaperLocale.Get("props.panel.preview_line"),
                 HandAim.None => ShaperLocale.Get("props.hints.preview_here"),
                 HandAim.OnPreview => ShaperLocale.Get("props.hints.place_it"),
                 _ => ShaperLocale.Get("props.hints.move_preview"),
@@ -455,7 +453,8 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         else if (tool.FreeHammer) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.place")));
         // a held invisible piece has its sizes to say, moved or copied
         if (held is not null) return held.Copy || tool.IsPiece ? hints : null;
-        if (snapshot.Look is not { } look) return tool.IsPiece ? hints : null;
+        // a whole row takes every click for itself, wherever that is: Shaper's own words would say that it moves
+        if (snapshot.Look is not { } look) return tool.IsPiece || tool.WholeRow(held) ? hints : null;
         string name = look.Name; // whole: the hint row gets smaller when it needs more room
         if (keyName(PropHandKey.PickUp) is { } pick)
             hints.Add(ShaperHint.Press(pick, look.CanMove ? ShaperLocale.Get("props.hints.pick_up", name)

@@ -119,6 +119,8 @@ public readonly record struct HandTool(HandKind Kind, string Id, string Name)
     public string Summary { get; init; } = Name;
     /// <summary>What a left click does. Shown for a tool that has no values.</summary>
     public string? Click { get; init; }
+    /// <summary>What it does where it is, in place of "Follows your crosshair", for a tool that doesn't.</summary>
+    public string? State { get; init; }
     /// <summary>The keys that always work for it; the reader adds those of the moment.</summary>
     public HandKeys Keys { get; init; }
     public double? Size { get; init; }

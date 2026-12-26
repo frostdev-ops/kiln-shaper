@@ -151,7 +151,7 @@ public sealed class PropsClientModel : IDisposable
     internal LineRow Row(PropsToolSettings tool, PropHeld? held)
     {
         var (marked, grid) = (session.Selection.Selection, Snapshot);
-        var thing = ThingOf(tool, held);
+        var thing = ThingOf(tool, held, grid.CellSize);
         var kept = Volatile.Read(ref rows);
         bool line = kept is not null && ReferenceEquals(kept.Marked, marked) && kept.Straight == tool.Straight && kept.Cell == grid.CellSize &&
             kept.Origin == grid.Origin;
@@ -175,13 +175,14 @@ public sealed class PropsClientModel : IDisposable
         return (model.Min * scale, model.Max * scale);
     }
 
-    private RowThing? ThingOf(PropsToolSettings tool, PropHeld? held)
+    private RowThing? ThingOf(PropsToolSettings tool, PropHeld? held, double cellSize)
     {
+        bool front = session.LineInFront;
         if (tool.Piece is { } piece)
-            return LineAlong.Piece(piece, tool.Yaw, tool.FreeRotation, PiecePlacing.Flat(PiecePlacing.Turn(tool, held)), tool.Quarter);
+            return LineAlong.Piece(piece, tool.Yaw, tool.FreeRotation, PiecePlacing.Flat(PiecePlacing.Turn(tool, held)), tool.Quarter, cellSize) with { Front = front };
         if (BoxOf(tool, held) is not { } box) return null;
         var turn = PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
-        return LineAlong.Prop(box.Low, box.High, held is null ? turn : LineAlong.Held(held.Rotation, turn));
+        return LineAlong.Prop(box.Low, box.High, held is null ? turn : LineAlong.Held(held.Rotation, turn)) is { } thing ? thing with { Front = front } : null;
     }
 
     /// <summary>One place of a row: the tool turned as it stands there and where its own point goes, so that its ghost, its preview and
@@ -209,9 +210,10 @@ public sealed class PropsClientModel : IDisposable
 
     /// <summary>What <c>prop-place</c> is asked for a whole row: the server works the places out from its own copy of the marked line,
     /// with the player's own turn and lift. Null: there is no row (<see cref="Row"/> says why).</summary>
-    internal Dictionary<string, string>? RowArgs(PropsToolSettings tool)
+    internal PropsPlacementTool.RowAsk? RowAsk(PropsToolSettings tool)
     {
-        if (Row(tool, null).Problem != RowProblem.None || tool.Actual is not { } kind) return null;
+        var marked = session.Selection.Selection;
+        if (Row(tool, null) is not { Problem: RowProblem.None } row || tool.Actual is not { } kind) return null;
         var args = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["template"] = kind.Id.ToString("D"), ["free"] = tool.FreeRotation ? "1" : "0", ["line"] = "1",
@@ -219,12 +221,13 @@ public sealed class PropsClientModel : IDisposable
         static string Text(double value) => value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
         args["yaw"] = Text(tool.Yaw); args["pitch"] = Text(tool.Pitch); args["roll"] = Text(tool.Roll); args["lift"] = Text(tool.Height);
         if (tool.Straight) args["straight"] = "1";
+        if (row.Thing.Front) args["front"] = "1";
         if (tool.Quarter != 0) args["quarter"] = "1";
         if (!PropScales.IsNormal(tool.Scale)) args["scale"] = Text(tool.Scale);
         // the server has no model to measure
         if (!tool.IsPiece && BoxOf(tool, null) is var (low, high))
             args["box"] = string.Join(',', Text(low.X), Text(low.Y), Text(low.Z), Text(high.X), Text(high.Y), Text(high.Z));
-        return args;
+        return new(args, marked, row);
     }
 
     /// <summary>A whole row the card asked the panel to preview. The placement tool takes it over once that preview shows, and keeps it

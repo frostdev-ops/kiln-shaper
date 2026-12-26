@@ -65,6 +65,7 @@ public sealed class LinePlacesTests
         var places = Walls([P(0, 0, 1), P(8, 0, 5)], false, false, 4);
         Assert.Equal([1, 3], places.Select(p => Math.Round(p.Low, 6)));
         Assert.Equal([2, 4], places.Select(p => Math.Round(p.Mid, 6)));
+        Assert.Equal([3, 5], places.Select(p => Math.Round(p.High, 6)));
         // a dip between the ends of one counts too
         var dip = Assert.Single(Walls([P(0, 0, 3), P(2, 0, 1), P(4, 0, 3)], false, false, 4));
         Assert.Equal((1, 1), (dip.Low, dip.Mid));
@@ -153,6 +154,43 @@ public sealed class LinePlacesTests
                 for (int i = 0; i < places.Length; i++)
                     for (int k = i + 1; k < places.Length; k++)
                         Assert.False(Overlap(places[i], places[k], width, depth), $"{name} {width}x{depth}: {i} and {k} of {places.Length}");
+            }
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(40)]
+    [InlineData(100)]
+    public void At_a_sharp_corner_other_things_keep_clear_of_the_other_side(double degrees)
+    {
+        double angle = degrees * Math.PI / 180;
+        var places = Things([P(30, 0), P(0, 0), P(30 * Math.Cos(angle), 30 * Math.Sin(angle))], false, false, 1.5, 1);
+        Assert.True(places.Length > 25, places.Length.ToString());
+        for (int i = 0; i < places.Length; i++)
+            for (int k = i + 1; k < places.Length; k++)
+                Assert.False(Overlap(places[i], places[k], 1.5, 1), $"{i} and {k} of {places.Length}");
+    }
+
+    [Fact]
+    public void Wide_floors_dont_run_far_past_a_sharp_corner()
+    {
+        var floors = LinePlaces.Along([P(30, 0), P(0, 0), P(30, 3)], false, false, 4, 16, true, 1000)!;
+        Assert.InRange(floors.Min(p => Math.Min(p.From.X, p.To.X)), -8.01, -7);
+    }
+
+    [Fact]
+    public void Walls_that_meet_at_a_sharp_corner_between_two_bends_leave_no_gap_there()
+    {
+        // two arcs that end in one point, at an angle of 15 to 60 degrees
+        for (double open = 15; open <= 60; open += 5)
+            for (double radius = 5; radius <= 9; radius += 1)
+            {
+                LinePoint Arc(double turn, double side) => P(radius * Math.Sin(turn) * Math.Cos(open * Math.PI / 360) - side * radius * (1 - Math.Cos(turn)) * Math.Sin(open * Math.PI / 360),
+                    side * radius * Math.Sin(turn) * Math.Sin(open * Math.PI / 360) + radius * (1 - Math.Cos(turn)) * Math.Cos(open * Math.PI / 360));
+                LinePoint[] line = [.. Enumerable.Range(0, 40).Select(i => Arc((40 - i) * .03, 1)), P(0, 0), .. Enumerable.Range(1, 40).Select(i => Arc(i * .03, -1))];
+                var places = Walls(line, false, true, 4);
+                for (int i = 0; i + 1 < places.Length; i++)
+                    Assert.True(Overlap(places[i], places[i + 1], 4 + 1e-3, Thick + 1e-3), $"{open} degrees, radius {radius}: a gap after {i} of {places.Length}");
             }
     }
 
