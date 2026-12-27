@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Kiln Shaper has moved
+    url: https://github.com/Kiln-Team/kiln-shaper/issues
+    about: Please report bugs and ideas at the new address.
